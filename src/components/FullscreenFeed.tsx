@@ -3,6 +3,7 @@
 
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { downloadVideo } from '@/lib/downloadVideo';
 import { useTranslation } from 'react-i18next';
 import { Play, Repeat, Share, SkipBack, SkipForward } from '@phosphor-icons/react';
 import { FullscreenVideoItem } from '@/components/FullscreenVideoItem';
@@ -150,23 +151,13 @@ function FullscreenVideoWithMetrics({
     }
 
     try {
-      const response = await fetch(video.videoUrl);
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${video.title || video.id}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-
+      await downloadVideo(video);
       toast({
         title: t('fullscreenFeed.downloadingTitle'),
         description: t('fullscreenFeed.downloadingDescription'),
       });
     } catch {
-      window.open(video.videoUrl, '_blank');
+      toast({ title: t('videoCard.failedToLoad'), variant: 'destructive' });
     }
   };
 

@@ -324,7 +324,12 @@ Playback refusals do not turn on poster authentication. Protected posters
 and GIFs use the same HTTPS origin check as video playback. A failed
 public GIF can trigger a check and one authenticated load after verification.
 Defer GIF loading and signing until the same preparation threshold as video.
-Route previews and prefetch respect pending legacy gates. Keep a validated
+Route previews and the shared feed prefetcher respect pending legacy gates.
+An exact event without its address can still restrict the same feed or
+relay event. Never authorize a media request from that partial response.
+Inline and fullscreen downloads share [downloadVideo](./src/lib/downloadVideo.ts).
+Playback verification does not grant a download. Save only complete public
+media files, use the response type to name the file, and reject error pages. Keep a validated
 series coordinate from the same event when a detail response omits it. With hls.js a verified
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records

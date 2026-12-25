@@ -857,6 +857,42 @@ describe('VideoCard', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('keeps restricted downloads disabled after the viewer can play the clip', () => {
+    authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    render(<VideoCard video={makeVideo({ ageRestricted: true })} />);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+  });
+
+  it.each([403, 500, 200])('saves only successful GIF downloads and keeps the file type (%i)', async status => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('data', {
+      status, headers: { 'Content-Type': status === 200 ? 'image/gif' : 'text/html' },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={{ ...baseVideo, videoUrl: 'https://media.example/clip.gif?v=2' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalled());
+      if (status === 200) {
+        expect(click.mock.instances[0]).toHaveProperty('download', 'Test Video.gif');
+      } else {
+        expect(click).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+        expect(playbackMocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+      }
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      open.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('blocks downloads when playback discovers an age gate', () => {
     render(<VideoCard video={baseVideo} />);
     try {

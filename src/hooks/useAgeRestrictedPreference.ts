@@ -56,6 +56,10 @@ function readDiscoveredIds(): string[] {
   }
 }
 
+export function isDiscoveredAgeRestricted(video: AgeRestrictedVideo): boolean {
+  return hasDiscoveredGate(new Set(readDiscoveredIds()), video);
+}
+
 export function markAgeRestricted(video: string | AgeRestrictedVideo): void {
   const key = discoveryKey(video);
   const obsolete = typeof video !== 'string' && key !== video.id ? video.id : 'checked:' + key;

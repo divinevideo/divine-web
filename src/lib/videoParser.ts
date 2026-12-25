@@ -300,6 +300,12 @@ export function extractVideoMetadata(event: NostrEvent): VideoMetadata | null {
       return null;
     }
     bestImeta = { url: primaryUrl };
+    const declared = event.tags.some(([name, value]) => (name === 'url' || name === 'r') && value === primaryUrl);
+    const type = event.tags.find(([name]) => name === 'm')?.[1];
+    if (declared && /^application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$)/i.test(type ?? '')) {
+      bestImeta.hlsUrl = primaryUrl;
+      bestImeta.mimeType = type;
+    }
   }
 
   const metadata: VideoMetadata = { ...bestImeta };

@@ -135,7 +135,11 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
       const address = videoAddress(item);
       const known = address ? observed.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
-      const merged = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      const byAddress = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      // An addressless result can restrict only the event that supplied it.
+      const exact = !revision?.vineId && revision?.id === item.id && revision.pubkey === item.pubkey && revision.kind === item.kind
+        ? revision : undefined;
+      const merged = mergeKnownRestrictions(byAddress, exact);
       // A refusal observed by the player establishes a viewer gate only.
       if (!merged.ageRestricted && !merged.inheritedAgeRestriction &&
         hasDiscoveredGate(discoveries, item)) {
@@ -145,7 +149,7 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
     };
     const preserved = video ? reconcile(video) : previous;
     return { preserved, reconciledRows: rows?.map(row => mergeKnownRestrictions(reconcile(row), preserved ?? undefined)) };
-  }, [client, discoveries, observed, previous, rows, video]);
+  }, [client, discoveries, observed, previous, revision, rows, video]);
 }
 
 interface VideoPageCardActions {

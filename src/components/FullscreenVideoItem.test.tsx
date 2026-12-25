@@ -354,6 +354,13 @@ describe('FullscreenVideoItem content warnings', () => {
     }
   });
 
+  it('keeps restricted downloads disabled after the viewer can play the clip', () => {
+    authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    renderItem(undefined, { ageRestricted: true });
+    expect(screen.getByRole('button', { name: 'videoCard.ariaDownload' })).toBeDisabled();
+  });
+
   it('blocks downloads when playback discovers an age gate', () => {
     renderItem();
     try {

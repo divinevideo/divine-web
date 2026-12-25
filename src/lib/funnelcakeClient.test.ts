@@ -641,6 +641,22 @@ describe('funnelcakeClient', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it('selects HLS for an extensionless standalone URL with a playlist MIME tag', async () => {
+      const { getInitialHlsUrl } = await import('./divineMediaUrls');
+      const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const id = 'c'.repeat(64);
+      const url = 'https://media.example/stream';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [['d', 'clip'], ['url', url], ['m', 'application/vnd.apple.mpegurl']],
+        },
+        stats: {},
+      }));
+      const raw = await fetchVideoById(API_URL, id);
+      expect(getInitialHlsUrl(transformFunnelcakeVideo(raw!)!)).toBe(url);
+    });
+
     it('uses the video stream when a regular event lists an audio track first', async () => {
       const id = 'c'.repeat(64);
       vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({

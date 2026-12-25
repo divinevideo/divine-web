@@ -716,6 +716,18 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
             if (retained.videoUrl) return { status: 'matched', video: retained };
           }
         }
+        // On the first check there may be no address yet. Keep only
+        // event-level warnings for the exact feed or relay copy, never a source.
+        if (bareHexLookup && !video && raw && raw.id === videoId && typeof raw.pubkey === 'string'
+          && isHex64(raw.pubkey) && !raw.d_tag && !removed) {
+          const flags: ParsedVideoData = {
+            id: videoId, pubkey: raw.pubkey, kind: raw.kind, createdAt: raw.created_at,
+            vineId: null, videoUrl: '', content: '', hashtags: [], reposts: [], isVineMigrated: false,
+            inheritedAgeRestriction: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
+            ...getContentWarningFields(raw.tags),
+          };
+          return { status: 'other', video: flags, preservedRestrictions };
+        }
         // A 404 or an incomplete verification cannot undo an explicit 410.
         // Only an authoritative match or verified revision restores playback.
         if (!video && removed) return removed;
@@ -727,8 +739,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
         // An ordinary miss keeps the last match in preservedRestrictions.
         // A profile hit for that event can restore the match, never its stale URL.
-        if (profileFallback && !removed && preservedRestrictions
-          && (previous?.status === 'matched' || preservedRestrictions.id === video.id)) {
+        if (profileFallback && !removed && preservedRestrictions?.videoUrl) {
           const retained = sameClip ? mergeDuplicateRestrictions(preservedRestrictions, video) : preservedRestrictions;
           return { status: 'matched', video: retained };
         }

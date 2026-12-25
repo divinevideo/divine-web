@@ -114,6 +114,7 @@ export function FullscreenVideoItem({
   const warningKey = contentWarningRevealKey(video);
   const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
+  const downloadDisabled = showContentWarning || requiresAgeVerification(video) || discoveredAgeGate;
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
 
@@ -585,9 +586,9 @@ export function FullscreenVideoItem({
 
               {/* Download button */}
               <button
-                disabled={isMediaCovered}
+                disabled={downloadDisabled}
                 aria-label={t('videoCard.ariaDownload')}
-                onClick={(e) => { e.stopPropagation(); if (!isMediaCovered) onDownload(); }}
+                onClick={(e) => { e.stopPropagation(); if (!downloadDisabled) onDownload(); }}
                 className="flex flex-col items-center"
               >
                 <div className="w-12 h-12 rounded-full flex items-center justify-center bg-black/50 backdrop-blur-sm">

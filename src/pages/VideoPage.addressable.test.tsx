@@ -397,6 +397,41 @@ describe('VideoPage author-named video links', () => {
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('event=' + id));
   });
 
+  it.each(['search', 'relay'])('keeps an age gate on the first tagless exact lookup with a %s copy', async source => {
+    const id = 'd'.repeat(64);
+    const exact = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/playable.mp4', thumbnail: 'https://media.example/poster.jpg',
+    };
+    if (source === 'search') mockSearchVideos.mockResolvedValue({ videos: [exact] });
+    else relayEvents.push(videoEvent(AUTHOR, id));
+    mockFetchVideoById.mockResolvedValue({ ...exact, d_tag: '', tags: [], video_url: '', age_restricted: true });
+    client = renderAt('/video/' + id + (source === 'search' ? '?source=search&q=clip' : ''));
+    const card = await screen.findByText(id);
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    expect(card).toHaveAttribute('data-media-auth', 'false');
+    await waitFor(() => expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', '/og.avif'));
+  });
+
+  it('rejects a profile tag collision after a checked clip briefly goes missing', async () => {
+    const id = 'd'.repeat(64);
+    const exact = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/checked.mp4',
+    };
+    mockFetchVideoById.mockResolvedValueOnce(exact).mockResolvedValueOnce(null)
+      .mockImplementation(async (_url, _id, _author, _signal, options) => {
+        options?.onProfileFallback?.();
+        return { ...exact, id: 'e'.repeat(64), d_tag: id, video_url: 'https://media.example/unrelated.mp4' };
+      });
+    client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
+    await screen.findByText(id);
+    for (let i = 0; i < 2; i++) {
+      await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    }
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', exact.video_url);
+  });
+
   it.each([0, 2])('keeps checked media through %i misses before a profile fallback', async misses => {
     const id = 'd'.repeat(64);
     const exact = {
