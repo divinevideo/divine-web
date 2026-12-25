@@ -322,7 +322,10 @@ the same address can add warnings without replacing checked media.
 When a checked event leaves the source window, an exact Play all link
 can still open a single-clip queue. On a shared bare-ID Play all link, the
 event anchor follows the selected clip even when the path still names the
-first video. Check that selected event before restoring the queue. Reload
+first video. Share the selected row’s source index to load its neighbours.
+Check that selected event before restoring the queue. Keep its declared MP4
+mirrors and retain checked sources across a temporary miss. A direct 410
+still removes the clip. Reload
 the relay feed for neighbours when a shared compilation opens cold. A verified revision takes precedence over a stale feed match. The replaced
 row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.

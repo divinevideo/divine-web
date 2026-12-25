@@ -892,7 +892,7 @@ export async function fetchVideoById(
      */
     healthReadOnly?: boolean;
   },
-): Promise<FunnelcakeVideoRaw | null> {
+): Promise<(FunnelcakeVideoRaw & { fallbackVideoUrls?: string[] }) | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
   try {
@@ -964,6 +964,7 @@ export async function fetchVideoById(
           content: event.content,
           thumbnail: metadata ? metadata.thumbnailUrl || getTag('image') || getTag('thumb') : undefined,
           video_url: metadata?.url ?? '',
+          ...(!verifyMedia && metadata?.fallbackUrls && { fallbackVideoUrls: metadata.fallbackUrls }),
           hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
             ? metadata?.hlsUrl : undefined,
           author_name: stats.author_name,

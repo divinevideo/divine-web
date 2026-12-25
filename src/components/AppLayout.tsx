@@ -19,6 +19,7 @@ import {
   isCompilationPlayPath,
   parseCompilationPlaybackParams,
   stripCompilationPlayPath,
+  setDetailNavigationIndex,
   supportsCompilationPlayPath,
 } from '@/lib/compilationPlayback';
 
@@ -226,6 +227,7 @@ export function AppLayout() {
       nextParams.set('video', videoId);
     }
     nextParams.delete('start');
+    setDetailNavigationIndex(nextParams, livePathname, fullscreenState.videos[index]?.navigationIndex);
     const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
     if (nextSearch === window.location.search) {
       return;
@@ -236,7 +238,7 @@ export function AppLayout() {
       '',
       `${livePathname}${nextSearch}${window.location.hash}`,
     );
-  }, []);
+  }, [fullscreenState.videos]);
 
   const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number, activeVideoId?: string) => {
     const { pathname, search, hash } = window.location;
@@ -268,6 +270,9 @@ export function AppLayout() {
       if (activeVideoId) {
         if (preserveExactEventId) {
           params.set('event', activeVideoId);
+          if (activeIndex !== undefined) {
+            setDetailNavigationIndex(params, pathname, fullscreenState.videos[activeIndex]?.navigationIndex);
+          }
           params.delete('video');
         } else {
           params.set('video', activeVideoId);
@@ -282,7 +287,7 @@ export function AppLayout() {
     if (nextUrl !== `${pathname}${search}${hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl);
     }
-  }, [fullscreenOrigin?.exactEventId]);
+  }, [fullscreenOrigin?.exactEventId, fullscreenState.videos]);
 
   return (
     <>

@@ -217,6 +217,7 @@ function getCompilationShareUrl(
   activeIndex: number,
   activeVideoId?: string,
   preserveExactEventId = false,
+  navigationIndex?: number,
 ): string | undefined {
   if (typeof window === 'undefined') {
     return undefined;
@@ -232,7 +233,7 @@ function getCompilationShareUrl(
     : supportsCompilationPlayPath(pathname)
       ? (exactEventId && activeVideoId ? { videoId: activeVideoId, exactEventId: true } : { start: activeIndex })
       : { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), start: activeIndex };
-  return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, start)}`;
+  return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, { ...start, navigationIndex })}`;
 }
 
 export function FullscreenFeed({
@@ -473,16 +474,17 @@ export function FullscreenFeed({
     onAutoAdvanceChange?.(next, currentIndex, anchorId);
   }, [anchorId, currentIndex, isAutoAdvance, onAutoAdvanceChange]);
 
+  const navigationIndex = videos[currentIndex]?.navigationIndex;
   const compilationShareUrl = isAutoAdvance
-    ? getCompilationShareUrl(currentIndex, anchorId, preserveExactEventId)
+    ? getCompilationShareUrl(currentIndex, anchorId, preserveExactEventId, navigationIndex)
     : undefined;
   const handleShareCompilation = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    const url = getCompilationShareUrl(currentIndex, anchorId, preserveExactEventId);
+    const url = getCompilationShareUrl(currentIndex, anchorId, preserveExactEventId, navigationIndex);
     if (url) {
       void shareDirect({ url });
     }
-  }, [anchorId, currentIndex, preserveExactEventId, shareDirect]);
+  }, [anchorId, currentIndex, navigationIndex, preserveExactEventId, shareDirect]);
 
   // Only the active clip's report counts. Read the live id rather than
   // currentIndex: a handoff starts the next clip before its index renders.

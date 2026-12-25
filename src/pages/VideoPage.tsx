@@ -302,6 +302,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const anchor = searchParams.get('play') === 'compilation' ? searchParams.get('event') : null;
   const id = context && !archiveEventId && !restorations && !legacyAuthor && pathId && isHex64(pathId)
     && anchor && isHex64(anchor) ? anchor : pathId;
+  // Keep the inline page's own index intact when closing Play all.
+  const eventIndex = searchParams.get('eventIndex');
+  const sourceIndex = anchor && id === anchor && eventIndex && /^\d{1,9}$/.test(eventIndex)
+    ? Number(eventIndex) : context?.currentIndex;
   const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
     ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
     : parseVideoRouteId(id || '', legacyAuthor, search), [archiveEventId, id, legacyAuthor, search]);
@@ -346,7 +350,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     query: context?.source === 'search' ? context.query : undefined,
     featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
     sortMode: context?.sortMode,
-    currentIndex: context?.currentIndex,
+    currentIndex: sourceIndex,
     enabled: Boolean(lookupId) && (!isRestorations || Boolean(archiveEventId)),
     isVideoVisible: isContextPageVideoVisible,
     preserveContextVideos: Boolean(archiveEventId),

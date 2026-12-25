@@ -404,6 +404,24 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('?q=x&play=compilation&video=video-2');
   });
 
+  it('moves the detail search window with the fullscreen event', async () => {
+    const user = userEvent.setup();
+    const feed = vi.mocked(useFullscreenFeed)();
+    vi.mocked(useFullscreenFeed).mockReturnValue({
+      ...feed,
+      state: { ...feed.state, videos: [mockVideos[0], { ...mockVideos[1], navigationIndex: 22 }] },
+    });
+    renderLayout('/video/first?source=search&q=classic&index=0&play=compilation&event=video-1');
+    await user.click(await screen.findByRole('button', { name: 'report video 2' }));
+    expect(new URLSearchParams(window.location.search).get('eventIndex')).toBe('22');
+    await user.click(screen.getByRole('button', { name: 'disable autoplay' }));
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(new URLSearchParams(window.location.search).get('eventIndex')).toBe('22');
+    await user.click(screen.getByRole('button', { name: 'close fullscreen' }));
+    expect(new URLSearchParams(window.location.search).get('eventIndex')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('index')).toBe('0');
+  });
+
   it('updates the exact-event param as compilation advances so reopening resumes on the current clip', async () => {
     const user = userEvent.setup();
     const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));

@@ -707,6 +707,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         preservedRestrictions: previous?.status === 'matched' ? previous.video : previous?.preservedRestrictions,
       };
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
+      // Restore declared MP4 mirrors only from the checked event, never a
+      // stale row, a profile projection or an archive with a separate media check.
+      if (bareHexLookup && !distinguishNotFound && !profileFallback && video?.id === videoId && raw?.fallbackVideoUrls) {
+        video.fallbackVideoUrls = raw.fallbackVideoUrls.filter(videoUrl =>
+          hasDirectMedia({ ...video, videoUrl }, raw.tags));
+      }
       if (distinguishNotFound && raw && !video) {
         throw new ArchiveLookupRejectedError('Video lookup returned an unusable payload');
       }
@@ -750,6 +756,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         // A 404 or an incomplete verification cannot undo an explicit 410.
         // Only an authoritative match or verified revision restores playback.
         if (!video && removed) return removed;
+        // A temporary miss must not put a stale feed URL back into either player.
+        // A revision that disappears may still fall back to the exact relay event.
+        if (bareHexLookup && !distinguishNotFound && !raw && !profileOnly
+          && previous?.status === 'matched' && previous.video.id === videoId) {
+          return previous;
+        }
         if (!video) return {
           status: 'not_found', wasRemoved: true, profileOnly,
           ...(!distinguishNotFound && preservedRestrictions && { preservedRestrictions }),

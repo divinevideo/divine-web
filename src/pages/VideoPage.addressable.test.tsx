@@ -103,7 +103,7 @@ vi.mock('react-infinite-scroll-component', () => ({
 }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
-    <div data-testid="video-card" data-src={video.videoUrl} data-counts={[video.likeCount, video.commentCount, video.repostCount].join(',')} data-cc={video.textTrackContent} data-track={video.textTrackRef} data-pubkey={video.pubkey} data-share-url={shareUrl}
+    <div data-testid="video-card" data-src={video.videoUrl} data-mirrors={video.fallbackVideoUrls?.join(',')} data-counts={[video.likeCount, video.commentCount, video.repostCount].join(',')} data-cc={video.textTrackContent} data-track={video.textTrackRef} data-pubkey={video.pubkey} data-share-url={shareUrl}
       data-age-restricted={String(requiresAgeVerification(video))} data-media-auth={String(Boolean(video.ageRestricted))} data-warnings={video.contentWarnings?.join(',')}
       data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
@@ -1118,6 +1118,56 @@ describe('VideoPage author-named video links', () => {
     expect(card).toHaveTextContent(oldId);
     expect(card).toHaveAttribute('data-warnings', 'violence');
     expect(mockQuery).toHaveBeenCalledWith([expect.objectContaining({ ids: [oldId] })], expect.anything());
+  });
+
+  it('reopens the search window around the shared event without moving the original index', async () => {
+    const id = 'd'.repeat(64);
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/active.mp4',
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [row] });
+    mockFetchVideoById.mockResolvedValue(row);
+    client = renderAt('/video/' + 'b'.repeat(64) + '?source=search&q=clip&index=0&play=compilation&event=' + id + '&eventIndex=22');
+    await screen.findByText(id);
+    expect(mockSearchVideos).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ offset: 14 }));
+  });
+
+  it('keeps only the checked event mirrors on a restored relay row', async () => {
+    const id = 'd'.repeat(64);
+    const old = videoEvent(AUTHOR, id);
+    old.tags.push(['imeta', 'url https://media.example/stale.mp4', 'm video/mp4']);
+    relayEvents.push(old, videoEvent(SQUATTER, 'f'.repeat(64)));
+    const event = videoEvent(AUTHOR, id);
+    event.tags.push(['imeta', 'url https://media.example/mirror.mp4', 'm video/mp4']);
+    const { fetchVideoById } = await vi.importActual<typeof import('@/lib/funnelcakeClient')>('@/lib/funnelcakeClient');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ event, stats: {} }));
+    mockFetchVideoById.mockResolvedValue(await fetchVideoById('https://api.divine.video', id));
+    client = renderAt('/video/' + id + '?source=featured&featuredTabId=ft_removed&index=1');
+    const card = await screen.findByText(id);
+    expect(card).toHaveAttribute('data-src', 'https://media.example/' + id + '.mp4');
+    expect(card).toHaveAttribute('data-mirrors', 'https://media.example/mirror.mp4');
+  });
+
+  it('keeps a corrected search clip across a direct miss until an explicit removal', async () => {
+    const id = 'd'.repeat(64);
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/stale.mp4',
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [row] });
+    const fixed = 'https://media.example/fixed.mp4';
+    mockFetchVideoById.mockResolvedValueOnce({ ...row, video_url: fixed }).mockResolvedValueOnce(null)
+      .mockRejectedValue(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));
+    client = renderAt('/video/' + id + '?source=search&q=clip');
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', fixed);
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    expect(mockFetchVideoById).toHaveBeenCalledTimes(2);
+    // Let React Query notify observers of the miss before inspecting the card.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(screen.getByText(id)).toHaveAttribute('data-src', fixed);
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    await screen.findByText('Video not found');
   });
 
   it('replaces stale media on the relay fallback of a removed featured tab', async () => {

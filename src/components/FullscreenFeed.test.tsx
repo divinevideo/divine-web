@@ -457,7 +457,7 @@ describe('FullscreenFeed', () => {
   });
 
   it('keeps the verified route slot for history, auto-advance and sharing', () => {
-    const videos = [{ ...makeVideo('new'), compilationAnchorId: 'old' }, makeVideo('next')];
+    const videos = [{ ...makeVideo('new'), compilationAnchorId: 'old' }, { ...makeVideo('next'), navigationIndex: 22 }];
     const onVideoChange = vi.fn();
     const onAutoAdvanceChange = vi.fn();
     playbackState.activeId = 'fullscreen:new';
@@ -476,6 +476,10 @@ describe('FullscreenFeed', () => {
       expect(onAutoAdvanceChange).toHaveBeenLastCalledWith(true, 0, 'old');
       fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
       expect(onVideoChange).toHaveBeenLastCalledWith('next', 1);
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+      const shared = new URL(mockShareDirect.mock.calls.at(-1)![0].url);
+      expect(shared.searchParams.get('event')).toBe('next');
+      expect(shared.searchParams.get('eventIndex')).toBe('22');
     } finally {
       window.history.replaceState(null, '', '/');
     }
