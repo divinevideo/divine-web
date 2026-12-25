@@ -37,8 +37,9 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
 
 /**
  * Whether a Funnelcake request would currently be allowed, without claiming the
- * half-open probe. Use this during render (e.g. a query's `enabled`); call
- * `isFunnelcakeAvailable` right before making the request.
+ * half-open probe. Use this during render (e.g. a query's `enabled`) and before
+ * a `healthReadOnly` request, which would never answer the probe; call
+ * `isFunnelcakeAvailable` right before a request that reports its outcome here.
  */
 export function canAttemptFunnelcake(apiUrl: string): boolean {
   const status = getFunnelcakeStatus(apiUrl);

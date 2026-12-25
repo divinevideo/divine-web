@@ -742,6 +742,9 @@ export async function fetchPollResults(
 /**
  * Fetch statistics for a specific video
  *
+ * Leaves the shared circuit breaker as it is, so check `canAttemptFunnelcake`
+ * first and not `isFunnelcakeAvailable`: it would never answer a claimed probe.
+ *
  * @param apiUrl - Base URL of the Funnelcake API
  * @param eventId - Video event ID (hex)
  * @param signal - Optional abort signal
@@ -1325,9 +1328,8 @@ export interface FunnelcakeBulkStatsResponse {
 }
 
 /**
- * The server rejects a larger batch with `400 Maximum 100 pubkeys allowed`,
- * and that 400 records a circuit-breaker failure, so an oversized call does not
- * merely fail — three of them take the whole app off Funnelcake for 30 seconds.
+ * The server rejects a larger batch with `400 Maximum 100 pubkeys allowed`, so an
+ * oversized call returns no profiles at all.
  */
 const BULK_USERS_MAX_PUBKEYS = 100;
 const BULK_USERS_MAX_CONCURRENCY = 3;
