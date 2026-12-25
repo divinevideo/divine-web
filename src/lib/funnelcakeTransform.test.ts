@@ -863,6 +863,14 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
     expect(videos[0].contentWarnings).toEqual(['nudity']);
   });
 
+  it('retains the archive identity supplied only on the exact list row', () => {
+    const row = transformOk(makeRawVideo({ classic: true, loops: 45 }));
+    const direct = transformOk(makeRawVideo({ classic: false, video_url: 'https://media.example/new.mp4' }));
+    expect(restoreExactRow(direct, row)).toMatchObject({
+      isVineMigrated: true, origin: row.origin, loopCount: 45, videoUrl: direct.videoUrl,
+    });
+  });
+
   it('retains the validated series from a list row when restoring the same event', () => {
     const pubkey = 'a'.repeat(64);
     const series = '30005:' + pubkey + ':my-series';

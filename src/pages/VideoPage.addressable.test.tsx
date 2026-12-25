@@ -513,6 +513,29 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getByText(id)).toHaveAttribute('data-src', exact.video_url);
   });
 
+  it.each([0, 1])('refreshes profile-only media through %i misses without losing its warnings', async misses => {
+    const id = 'd'.repeat(64);
+    let calls = 0;
+    mockFetchVideoById.mockImplementation(async (_url, _id, _profile, _signal, options) => {
+      calls++;
+      if (misses && calls === 2) return null;
+      options.onProfileFallback();
+      return {
+        id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+        video_url: calls === 1 ? 'https://media.example/broken.mp4' : 'https://media.example/fixed.mp4',
+        age_restricted: calls === 1,
+      };
+    });
+    client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
+    await screen.findByText(id);
+    for (let i = 0; i <= misses; i++) {
+      await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    }
+    const card = await screen.findByText(id);
+    await waitFor(() => expect(card).toHaveAttribute('data-src', 'https://media.example/fixed.mp4'));
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+  });
+
   it('keeps the exact profile fallback outside the navigation window before any removal', async () => {
     const id = 'd'.repeat(64);
     mockFetchVideoById.mockImplementation(async (_url, _id, profile, _signal, options) => {
@@ -1113,7 +1136,7 @@ describe('VideoPage author-named video links', () => {
     expect(card).toHaveAttribute('data-warnings', 'violence');
   });
 
-  it.each(['same event', 'new revision'])('keeps checked media and adds warnings on an incomplete %s', async mode => {
+  it.each(['same event', 'new revision', 'original'])('keeps checked media and adds warnings on an incomplete %s', async mode => {
     const original = 'd'.repeat(64);
     const row = {
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -1123,15 +1146,15 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockResolvedValue(row);
     client = renderAt('/video/' + original);
     await screen.findByText(row.id);
-    const nextId = mode === 'same event' ? row.id : 'f'.repeat(64);
-    const tags = mode === 'same event' ? [] : [['d', SHARED_D_TAG]];
+    const nextId = mode === 'original' ? original : mode === 'same event' ? row.id : 'f'.repeat(64);
+    const tags = mode === 'new revision' ? [['d', SHARED_D_TAG]] : [];
     const { fetchVideoById } = await vi.importActual<typeof import('@/lib/funnelcakeClient')>('@/lib/funnelcakeClient');
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({
       event: { id: nextId, pubkey: AUTHOR, kind: row.kind, created_at: row.created_at, content: '', tags },
       stats: {}, age_restricted: true,
     }));
     const partial = await fetchVideoById('https://api.divine.video', original);
-    expect(partial).toMatchObject({ id: nextId, d_tag: mode === 'same event' ? '' : SHARED_D_TAG, video_url: '' });
+    expect(partial).toMatchObject({ id: nextId, d_tag: mode === 'new revision' ? SHARED_D_TAG : '', video_url: '' });
     mockFetchVideoById.mockResolvedValue(partial);
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', original] }); });
     await waitFor(() => expect(screen.getByText(row.id)).toHaveAttribute('data-age-restricted', 'true'));

@@ -89,6 +89,29 @@ describe('useAgeRestrictedPreference', () => {
     }
   });
 
+  it.each([200, 403])('treats a redirected %i from another origin as inconclusive', async status => {
+    const video = {
+      id: 'redirect-' + status, pubkey: 'a'.repeat(64), kind: 22, vineId: 'shared',
+      videoUrl: 'https://media.divine.video/redirect-' + status + '.mp4',
+    } as ParsedVideoData;
+    const key = 'discovered-age-restricted-video-ids';
+    const legacy = JSON.stringify([video.pubkey + ':22:shared']);
+    localStorage.setItem(key, legacy);
+    const response = Object.defineProperties(new Response(null, { status }), {
+      url: { value: 'https://media.example/redirected.mp4' }, redirected: { value: true },
+    });
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+    try {
+      const player = renderHook(() => usePlayerAgeGate(video));
+      await act(async () => { await verification.checkMediaAuth(video.videoUrl); });
+      expect(localStorage.getItem(key)).toEqual(legacy);
+      expect(player.result.current.discoveredAgeGate).toBe(true);
+      expect(await verification.checkMediaAuth(video.videoUrl)).toMatchObject({ status: 0 });
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('keeps the old gate when a public manifest can still have restricted segments', async () => {
     const video = {
       id: 'first', pubkey: 'a'.repeat(64), kind: 22, vineId: 'shared', videoUrl: 'https://media.divine.video/master.m3u8?v=2',

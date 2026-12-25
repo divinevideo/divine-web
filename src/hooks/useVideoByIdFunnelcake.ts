@@ -200,10 +200,11 @@ interface UseVideoByIdOptions {
   distinguishNotFound?: boolean;
 }
 
-type SingleVideoLookupResult =
+type SingleVideoLookupResult = { profileOnly?: boolean } & (
   | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
   | { status: 'other'; video: ParsedVideoData; originalGone?: true; verificationFailed?: true; relaySkipped?: boolean; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
-  | { status: 'not_found'; originalGone?: true; wasRemoved?: true; preservedRestrictions?: ParsedVideoData };
+  | { status: 'not_found'; originalGone?: true; wasRemoved?: true; preservedRestrictions?: ParsedVideoData }
+);
 
 // Repeating a lookup cannot improve a rejected archive answer or a malformed request.
 function isDeterministicLookupError(error: unknown) {
@@ -682,6 +683,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // The profile fallback can match an exact ID or d tag outside the
       // navigation window, but cannot reverse a previously recorded 410.
       const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
+      const profileOnly = previous?.profileOnly;
       const removed = previous?.status !== 'matched' && previous?.originalGone ? previous : undefined;
       let profileFallback = false;
       const raw = distinguishNotFound
@@ -720,7 +722,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           if (partial) {
             const retained = mergeDuplicateRestrictions(preservedRestrictions, partial);
             if (removed) return { ...removed, preservedRestrictions: retained };
-            if (retained.videoUrl) return { status: 'matched', video: retained };
+            if (retained.videoUrl) return { status: 'matched', video: retained, profileOnly };
           }
         }
         // On the first check there may be no address yet. Keep only
@@ -736,20 +738,27 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           const retained = preservedRestrictions?.id === flags.id && preservedRestrictions.pubkey === flags.pubkey
             && preservedRestrictions.kind === flags.kind ? mergeDuplicateRestrictions(flags, preservedRestrictions) : flags;
           if (removed) return { ...removed, preservedRestrictions: retained };
-          return { status: 'other', video: retained, preservedRestrictions: preservedRestrictions?.videoUrl ? preservedRestrictions : retained };
+          // A previously verified revision is already bound to this original.
+          // A mere tag match or profile result does not establish that link.
+          if (!profileOnly && preservedRestrictions?.videoUrl && !isTarget(preservedRestrictions)
+            && preservedRestrictions.pubkey === flags.pubkey && preservedRestrictions.kind === flags.kind) {
+            return { status: 'matched', video: mergeDuplicateRestrictions(preservedRestrictions, flags) };
+          }
+          return { status: 'other', video: retained, profileOnly,
+            preservedRestrictions: preservedRestrictions?.videoUrl ? preservedRestrictions : retained };
         }
         // A 404 or an incomplete verification cannot undo an explicit 410.
         // Only an authoritative match or verified revision restores playback.
         if (!video && removed) return removed;
         if (!video) return {
-          status: 'not_found', wasRemoved: true,
+          status: 'not_found', wasRemoved: true, profileOnly,
           ...(!distinguishNotFound && preservedRestrictions && { preservedRestrictions }),
         };
         const sameClip = !distinguishNotFound && preservedRestrictions &&
           (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
         // An ordinary miss keeps the last match in preservedRestrictions.
         // A profile hit for that event can restore the match, never its stale URL.
-        if (profileFallback && !removed && preservedRestrictions?.videoUrl) {
+        if (profileFallback && !profileOnly && !removed && preservedRestrictions?.videoUrl) {
           const retained = sameClip ? mergeDuplicateRestrictions(preservedRestrictions, video) : preservedRestrictions;
           return { status: 'matched', video: retained };
         }
@@ -761,11 +770,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
           if (sameClip && preservedRestrictions.videoUrl) {
-            return { status: 'matched', video: mergeDuplicateRestrictions(preservedRestrictions, candidate) };
+            return { status: 'matched', video: mergeDuplicateRestrictions(preservedRestrictions, candidate), profileOnly };
           }
-          return { status: 'other', video: candidate, preservedRestrictions };
+          return { status: 'other', video: candidate, preservedRestrictions, profileOnly };
         }
-        if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
+        if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate, profileOnly: profileFallback };
         let relaySkipped = false;
         if (!distinguishNotFound && videoId === routeTarget.lookupId
           && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
@@ -787,12 +796,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
               return { status: 'matched', video: candidate };
             }
             // Withhold playback but keep stricter flags for any exact relay copy.
-            return { status: 'other', video: candidate, verificationFailed: true, preservedRestrictions };
+            return { status: 'other', video: candidate, verificationFailed: true, preservedRestrictions, profileOnly };
           }
         }
         if (removed) return removed;
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
-        return { status: 'other', video, wasRemoved, preservedRestrictions, relaySkipped };
+        return { status: 'other', video, wasRemoved, preservedRestrictions, relaySkipped, profileOnly };
       }
       if (video && isTarget(video)) return { status: 'matched', video };
       // `/api/videos/{d}` found nothing, or answered with another account's

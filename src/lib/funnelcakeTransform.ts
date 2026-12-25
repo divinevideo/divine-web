@@ -214,6 +214,8 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
 export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
   return mergeDuplicateRestrictions({
     ...direct,
+    isVineMigrated: direct.isVineMigrated || row.isVineMigrated,
+    origin: direct.origin ?? row.origin,
     likeCount: row.likeCount ?? direct.likeCount,
     commentCount: row.commentCount ?? direct.commentCount,
     repostCount: row.repostCount ?? direct.repostCount,

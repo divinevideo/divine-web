@@ -311,10 +311,13 @@ during playback. Only addressable kinds share new discoveries across event IDs.
 Older regular-event tag entries stay gated until a player can check that
 individual event. Only contact Divine media for this check and leave the
 gate in place on uncertain results. A public HLS manifest does not establish
-that its segments are public. Store decisions by event ID.
+that its segments are public. A probe redirected to another origin leaves
+the decision unchanged. Store decisions by event ID.
 A checked exact event takes precedence over a tag-only match. A profile
 fallback can add restrictions without displacing a previously checked
-source. An incomplete refresh of the same event or a newer revision at
+source. When the profile is the only source, a refresh can update its URL.
+Keep archive metadata from an exact list row. An incomplete refresh of
+the same event or a newer revision at
 the same address can add warnings without replacing checked media.
 When a checked event leaves the source window, an exact Play all link
 can still open a single-clip queue. On a shared bare-ID Play all link, the
