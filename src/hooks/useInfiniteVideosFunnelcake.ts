@@ -95,7 +95,7 @@ function getUniqueVideoCount(pages: FunnelcakeVideoPage[]): number {
 
 function isPopularFallbackPageParam(
   pageParam: unknown
-): pageParam is { mode: 'popular'; offset: number } {
+): pageParam is { mode: 'popular'; offset: number; navigationOffset?: number } {
   return typeof pageParam === 'object'
     && pageParam !== null
     && 'mode' in pageParam
@@ -202,6 +202,7 @@ function isRecommendationsCursorPageParam(
   pageParam: unknown
 ): pageParam is {
   mode: 'recommendations';
+  navigationOffset?: number;
   cursor: string;
   seenVideoKeys: string[];
   popularOffset: number;
@@ -340,15 +341,15 @@ function consumeEdgeInjectedFeed(
   // page — the worker injects a v2 envelope for them instead.
   const edgeApiMatches = !edgeApi || normalizeIconicClassicsApiUrl(effectiveApiUrl) === edgeApi;
   const edgePayload = edgeApiMatches ? edgeData : [];
-  const page = transformToVideoPage(
-    Array.isArray(edgePayload) && edgeCursorType === 'timestamp'
-      ? normalizeVideoArrayResponse(edgePayload, {
-          sort: feedType === 'classics' ? 'loops' : 'recent',
-          limit: EDGE_INJECTED_FEED_LIMIT,
-        })
-      : edgePayload,
-    edgeCursorType
-  );
+  const payload = Array.isArray(edgePayload) && edgeCursorType === 'timestamp'
+    ? normalizeVideoArrayResponse(edgePayload, {
+        sort: feedType === 'classics' ? 'loops' : 'recent',
+        limit: EDGE_INJECTED_FEED_LIMIT,
+      })
+    : edgePayload;
+  const page = feedType === 'recommendations'
+    ? transformToVideoPage(payload, edgeCursorType, 0)
+    : transformToVideoPage(payload, edgeCursorType);
 
   // An empty or unparseable injected payload must never become the first
   // page (it would render the empty state and stop pagination) — fall
@@ -423,7 +424,7 @@ export function useInfiniteVideosFunnelcake({
     popularPeriod,
     hashtag,
     category,
-    pubkey,
+    feedType === 'recommendations' ? user?.pubkey : pubkey,
     pageSize,
     randomStartOffset,
   ] as const;
@@ -707,7 +708,10 @@ export function useInfiniteVideosFunnelcake({
 
       // Transform response to video page.
       const parseStart = performance.now();
-      let page = transformToVideoPage(response, cursorType);
+      const navigationOffset = feedType === 'recommendations'
+        ? ((isRecommendationsCursorParam || isPopularFallback) ? pageParam.navigationOffset ?? 0 : 0)
+        : undefined;
+      let page = transformToVideoPage(response, cursorType, navigationOffset);
 
       if (isArchiveClassicsParam && pageParam.seenVideoKeys.length > 0) {
         page = await dropSeenArchiveClassics(page, {
@@ -726,7 +730,7 @@ export function useInfiniteVideosFunnelcake({
           responseMode = 'popular';
           cursorType = 'offset';
           response = await fetchPopularFallback(pageParam.popularOffset);
-          page = transformToVideoPage(response, cursorType);
+          page = transformToVideoPage(response, cursorType, navigationOffset);
         }
       }
 
@@ -796,9 +800,12 @@ export function useInfiniteVideosFunnelcake({
           : undefined;
       }
       if (feedType === 'recommendations') {
+        // A cursor can skip or repeat rows. Seek by page and raw slot on
+        // shared links, independently of the popular feed's API offset.
+        const navigationOffset = allPages.length * pageSize;
         if (lastPage.mode === 'popular') {
           return lastPage.offset !== undefined
-            ? { mode: 'popular' as const, offset: lastPage.offset }
+            ? { mode: 'popular' as const, offset: lastPage.offset, navigationOffset }
             : undefined;
         }
 
@@ -806,6 +813,7 @@ export function useInfiniteVideosFunnelcake({
           return {
             mode: 'recommendations' as const,
             cursor: lastPage.recommendationsCursor,
+            navigationOffset,
             seenVideoKeys: allPages.flatMap(page => page.videos.map(videoAddress)),
             popularOffset: getUniqueVideoCount(allPages),
           };
@@ -813,6 +821,7 @@ export function useInfiniteVideosFunnelcake({
 
         return {
           mode: 'popular' as const,
+          navigationOffset,
           offset: getUniqueVideoCount(allPages),
         };
       }

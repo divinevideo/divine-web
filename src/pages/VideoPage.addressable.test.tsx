@@ -15,6 +15,7 @@ import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/Fullscreen
 import { ArchiveLookupRejectedError, checkArchiveMedia } from '@/lib/archiveMedia';
 import { initializeI18n } from '@/lib/i18n';
 import { requiresAgeVerification } from '@/lib/contentWarnings';
+import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -65,6 +66,7 @@ vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mockQuery
 vi.mock('@/lib/funnelcakeClient', () => ({
   fetchVideoById: mockFetchVideoById,
   fetchRecommendations: mockRecommendations,
+  fetchVideos: async () => ({ videos: [], has_more: false }),
   // The author's newest videos do not include this one, so after REST
   // answers with another account's video only the relay can find it.
   fetchUserVideos: mockFetchUserVideos,
@@ -106,7 +108,7 @@ vi.mock('react-infinite-scroll-component', () => ({
 }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
-    <div data-testid="video-card" data-src={video.videoUrl} data-mirrors={video.fallbackVideoUrls?.join(',')} data-counts={[video.likeCount, video.commentCount, video.repostCount].join(',')} data-cc={video.textTrackContent} data-track={video.textTrackRef} data-pubkey={video.pubkey} data-share-url={shareUrl}
+    <div data-testid="video-card" data-index={video.navigationIndex} data-src={video.videoUrl} data-mirrors={video.fallbackVideoUrls?.join(',')} data-counts={[video.likeCount, video.commentCount, video.repostCount].join(',')} data-cc={video.textTrackContent} data-track={video.textTrackRef} data-pubkey={video.pubkey} data-share-url={shareUrl}
       data-age-restricted={String(requiresAgeVerification(video))} data-media-auth={String(Boolean(video.ageRestricted))} data-warnings={video.contentWarnings?.join(',')}
       data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
@@ -1238,6 +1240,34 @@ describe('VideoPage author-named video links', () => {
     expect(screen.queryByText(trending)).toBeNull();
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + recommended)));
+  });
+
+  it('restores both neighbours of a third-page For You share after a duplicate row', async () => {
+    viewer.user = { pubkey: '1'.repeat(64) };
+    const rows = Array.from({ length: 5 }, (_, n) => ({
+      id: String(n + 1).repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: 'clip-' + n, video_url: 'https://media.example/' + n + '.mp4',
+    }));
+    const [first, second, before, selected, after] = rows;
+    mockRecommendations.mockImplementation(async (_url, { cursor }) => {
+      if (!cursor) return { videos: [first], has_more: true, next_cursor: 'two' };
+      if (cursor === 'two') return { videos: [second], has_more: true, next_cursor: 'three' };
+      return { videos: [before, before, selected, after], has_more: false };
+    });
+    mockFetchVideoById.mockResolvedValue(selected);
+    const path = '/video/' + first.id + '?source=foryou&index=0';
+    client = renderAt(path + '&play=compilation&event=' + selected.id + '&eventIndex=26');
+    await waitFor(() => expect(screen.getByText(selected.id)).toHaveAttribute('data-index', '26'));
+    const card = screen.getByText(selected.id);
+    const share = buildCompilationPlaybackUrl(path, {
+      videoId: selected.id, exactEventId: true, navigationIndex: Number(card.dataset.index),
+    });
+    cleanup();
+    client.clear();
+    client = renderAt(share);
+    await screen.findByText(after.id);
+    expect(screen.getByText(before.id)).toHaveAttribute('data-index', '24');
+    expect(screen.getByText(after.id)).toHaveAttribute('data-index', '27');
   });
 
   it('keeps a corrected search clip across a direct miss until an explicit removal', async () => {
