@@ -317,7 +317,9 @@ fallback can add restrictions without displacing a previously checked
 source. An incomplete refresh of the same event or a newer revision at
 the same address can add warnings without replacing checked media.
 When a checked event leaves the source window, an exact Play all link
-can still open a single-clip queue. A verified revision takes precedence over a stale feed match. The replaced
+can still open a single-clip queue. On a shared bare-ID Play all link, the
+event anchor follows the selected clip even when the path still names the
+first video. Check that selected event before restoring the queue. A verified revision takes precedence over a stale feed match. The replaced
 row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.
 Playback refusals do not turn on poster authentication. Protected posters
@@ -329,8 +331,9 @@ An exact event without its address can still restrict the same feed or
 relay event. Never authorize a media request from that partial response.
 Inline and fullscreen downloads share [downloadVideo](./src/lib/downloadVideo.ts).
 Playback verification does not grant a download. Save only complete public
-media files, use the response type to name the file, and reject error pages. Keep a validated
-series coordinate from the same event when a detail response omits it. With hls.js a verified
+media files, use the response type to name the file, and reject error pages.
+Keep a validated series coordinate from the same event when a detail
+response omits it. Use its text-track tag when no caption field is projected. With hls.js a verified
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records
 the viewer gate in either player layout, even for a verified viewer, only

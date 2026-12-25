@@ -42,6 +42,7 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   const gif = !revision && url.pathname.toLowerCase().endsWith('.gif');
   const explicitUrl = videoPath || (!revision && (bareBlob || gif || /\.(mpd|avi|mkv|ogv|ogg)$/i.test(url.pathname)));
   const isVideoMime = (value: string) => /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$))/i.test(value);
+  const explicitBlob = !revision && /^\/[a-f0-9]{64}$/i.test(url.pathname);
   const declaredType = !revision && tags?.find(tag => tag[0] === 'm')?.[1];
   // Some list and archive projections carry a standalone media field
   // alongside identity tags. Never treat a link parsed from prose as one.
@@ -50,13 +51,13 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   }
   return tags.some(tag => {
     if (tag[0] === 'url' || (!revision && tag[0] === 'r')) {
-      return tag[1] === video.videoUrl && (explicitUrl || (!!declaredType && isVideoMime(declaredType)));
+      return tag[1] === video.videoUrl && (explicitUrl || explicitBlob || (!!declaredType && isVideoMime(declaredType)));
     }
     const meta = parseImetaTag(tag);
     if (!meta || meta.url !== video.videoUrl) return false;
     if (!revision && !meta.mimeType && meta.hlsUrl === video.videoUrl) return true;
     if (gif && meta.mimeType?.toLowerCase() === 'image/gif') return true;
-    return meta.mimeType ? isVideoMime(meta.mimeType) : explicitUrl;
+    return meta.mimeType ? isVideoMime(meta.mimeType) : explicitUrl || explicitBlob;
   });
 }
 
@@ -719,14 +720,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         // On the first check there may be no address yet. Keep only
         // event-level warnings for the exact feed or relay copy, never a source.
         if (bareHexLookup && !video && raw && raw.id === videoId && typeof raw.pubkey === 'string'
-          && isHex64(raw.pubkey) && !raw.d_tag && !removed) {
+          && isHex64(raw.pubkey) && !raw.d_tag) {
           const flags: ParsedVideoData = {
             id: videoId, pubkey: raw.pubkey, kind: raw.kind, createdAt: raw.created_at,
             vineId: null, videoUrl: '', content: '', hashtags: [], reposts: [], isVineMigrated: false,
             inheritedAgeRestriction: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
             ...getContentWarningFields(raw.tags),
           };
-          return { status: 'other', video: flags, preservedRestrictions };
+          const retained = preservedRestrictions?.id === flags.id && preservedRestrictions.pubkey === flags.pubkey
+            && preservedRestrictions.kind === flags.kind ? mergeDuplicateRestrictions(flags, preservedRestrictions) : flags;
+          if (removed) return { ...removed, preservedRestrictions: retained };
+          return { status: 'other', video: retained, preservedRestrictions: preservedRestrictions?.videoUrl ? preservedRestrictions : retained };
         }
         // A 404 or an incomplete verification cannot undo an explicit 410.
         // Only an authoritative match or verified revision restores playback.
@@ -765,7 +769,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
               return relaySkipped ? null : readOriginalFromRelay(nostr, id, signal);
             });
             if (checked === 'gone') return { status: 'other', video: candidate, originalGone: true };
-            if (checked) return { status: 'matched', video: checked };
+            if (checked) {
+              const original = preservedRestrictions?.id === videoId && preservedRestrictions.pubkey === checked.pubkey
+                && preservedRestrictions.kind === checked.kind ? preservedRestrictions : null;
+              return { status: 'matched', video: original ? mergeDuplicateRestrictions(checked, original) : checked };
+            }
           } catch (error) {
             if (signal.aborted) throw error;
             if (removed) return removed;

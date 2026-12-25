@@ -219,6 +219,19 @@ describe('VideoPlayer', () => {
       expect(hlsTestState.moduleLoaded).toBe(false);
     });
 
+    it('reports playback when a prepared GIF becomes active so the card can remove its poster', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const playback = useVideoPlayback();
+      const onPlaybackStarted = vi.fn();
+      const props = { videoId: 'gif', src: 'https://example.com/clip.gif', prepareMedia: true, onPlaybackStarted };
+      const view = render(<VideoPlayer {...props} />);
+      fireEvent.load(view.container.querySelector('img')!);
+      expect(onPlaybackStarted).not.toHaveBeenCalled();
+      vi.mocked(useVideoPlayback).mockReturnValue({ ...playback, activeVideoId: 'gif' });
+      view.rerender(<VideoPlayer {...props} />);
+      await waitFor(() => expect(onPlaybackStarted).toHaveBeenCalledOnce());
+    });
+
     it('renders a GIF with its full query and fragment', () => {
       const src = 'https://example.com/clip.GIF?version=2#preview';
       const view = render(<VideoPlayer videoId="gif" src={src} />);

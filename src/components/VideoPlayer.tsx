@@ -148,10 +148,12 @@ interface VideoPlayerProps {
 
 // GIFs have no HTMLMediaElement to report an error. Probe a failed public
 // image once, then use the same authenticated blob path as protected posters.
-function GifPlayer({ src, className, restricted, onRefusal, onRetry, onRetryVisibleChange }: {
+function GifPlayer({ src, className, restricted, active, onStarted, onRefusal, onRetry, onRetryVisibleChange }: {
   src: string;
   className?: string;
   restricted: boolean;
+  active: boolean;
+  onStarted: () => void;
   onRefusal: () => void;
   onRetry: () => void;
   onRetryVisibleChange?: (visible: boolean) => void;
@@ -161,6 +163,9 @@ function GifPlayer({ src, className, restricted, onRefusal, onRetry, onRetryVisi
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const { mediaUrl, isLoading } = useAuthenticatedMediaUrl(src, { ageRestricted: restricted });
+  useEffect(() => {
+    if (active && loaded) onStarted();
+  }, [active, loaded, onStarted]);
   const locked = restricted && !isVerified;
   const error = failed || (!locked && !mediaUrl && !isLoading);
   useEffect(() => {
@@ -2104,6 +2109,16 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               src={currentUrl}
               className="w-full h-full"
               restricted={restricted}
+              active={isEffectivelyActive && !isUserPaused}
+              onStarted={() => {
+                if (playbackStartedRef.current) return;
+                playbackStartedRef.current = true;
+                setIsLoading(false);
+                setHasLoadedOnce(true);
+                allowWarming();
+                onLoadedData?.();
+                onPlaybackStarted?.();
+              }}
               onRefusal={() => {
                 markAgeRestricted(videoData ?? videoId);
                 onAuthRequired?.(currentUrl);

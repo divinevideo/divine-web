@@ -294,9 +294,14 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const { toast } = useToast();
   const { id: routeId, legacyVineId: legacyRouteId } = useParams<{ id: string; legacyVineId: string }>();
   const { pathname, search, state } = useLocation();
-  const id = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
+  const pathId = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
+  // Swiping in Play all updates the exact anchor without changing the
+  // detail path. Recheck that event on a cold visit, even without a feed.
+  const anchor = searchParams.get('play') === 'compilation' ? searchParams.get('event') : null;
+  const id = context && !archiveEventId && !restorations && !legacyAuthor && pathId && isHex64(pathId)
+    && anchor && isHex64(anchor) ? anchor : pathId;
   const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
     ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
     : parseVideoRouteId(id || '', legacyAuthor, search), [archiveEventId, id, legacyAuthor, search]);
@@ -523,7 +528,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
           if (!exact) return [{ ...funnelcakeVideo, navigationIndex: getNavigationIndex(row, index) }];
           return [funnelcakeVideos ? row : restoreExactRow(funnelcakeVideo, row)];
         }
-        return row.vineId === lookupId ? [] : [row];
+        return !exact && row.vineId === lookupId ? [] : [row];
       });
     }
     const original = queue?.find(item => item.id === lookupId && videoAddress(item) === videoAddress(funnelcakeVideo));

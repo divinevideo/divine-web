@@ -5,7 +5,7 @@ import { parseByteArrayId } from './funnelcakeClient';
 import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import { debugLog } from './debug';
-import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
+import { getProofModeData, getTextTrackRef, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
 import { resolveVideoProof } from '@/lib/proofVerdict';
 import { extractHashtagsFromTags } from '@/lib/hashtag';
@@ -90,6 +90,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   const isVineMigrated = raw.platform === 'vine' || raw.classic === true || taggedPlatform === 'vine' || originPlatform === 'vine';
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
+  const track = fullEvent ? getTextTrackRef(fullEvent) : undefined;
   const fullEventProofMode = fullEvent ? getProofModeData(fullEvent) : undefined;
 
   // Thin list payloads can omit the top-level d_tag while still carrying the
@@ -153,7 +154,8 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     } : undefined,
 
     // Subtitle / text track fields from API
-    textTrackRef: raw.text_track_ref,
+    textTrackRef: raw.text_track_ref ?? track?.ref,
+    textTrackLanguage: track?.language,
     textTrackContent: raw.text_track_content,
 
     // Clickable stickers and the video a reply answers, from the event's tags
