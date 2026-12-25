@@ -698,6 +698,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           } catch (error) {
             if (signal.aborted) throw error;
             if (removed) return removed;
+            if (previous?.status === 'matched' && previous.video.id === candidate.id) {
+              return { status: 'matched', video: candidate };
+            }
             // Withhold playback but keep stricter flags for any exact relay copy.
             return { status: 'other', video: candidate, verificationFailed: true, preservedRestrictions };
           }

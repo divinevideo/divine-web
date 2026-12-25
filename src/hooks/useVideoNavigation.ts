@@ -160,9 +160,9 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
     ...(directVideos ?? []),
     ...(legacyAuthor ? legacyAddressVideos ?? [] : []),
   ], blockedPubkeys).find(video => bareFeedMiss ? video.id === videoId : isTarget(video)) : undefined;
-  // Disabled queries can still expose a cached feed. A bare link must have
-  // a confirmed target before any of those rows can be mounted.
-  const currentVideo = bareFeedMiss && !enabled ? null : navigationVideo ?? directVideo ?? null;
+  // Disabled queries can still expose a cached feed. A bare link must match
+  // the requested target before any of those rows can be mounted.
+  const currentVideo = navigationVideo ?? directVideo ?? null;
   const videos = useMemo(() => {
     if (bareFeedMiss && !currentVideo) return undefined;
     if (!directVideo || navigationVideo) return filteredNavigationVideos;

@@ -461,6 +461,43 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(id)).toHaveAttribute('data-warnings', 'flashing-lights');
   });
 
+  it('keeps cached people-list neighbours when REST resolves the requested bare event ID', async () => {
+    const ids = ['1'.repeat(64), '2'.repeat(64), '3'.repeat(64)];
+    const listVideos = ids.map((id, i) => ({
+      id, pubkey: AUTHOR, kind: 34236, createdAt: 1_700_000_000 + i, content: '',
+      videoUrl: `https://media.example/${i}.mp4`, hashtags: [], vineId: `d-${i}`, isVineMigrated: false, reposts: [],
+    }));
+    peopleList.data = { pages: [{ videos: listVideos }] };
+    mockFetchVideoById.mockResolvedValue({
+      id: ids[1], pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_001,
+      d_tag: 'd-1', video_url: 'https://media.example/1.mp4',
+      tags: [['imeta', 'url https://media.example/1.mp4', 'm video/mp4']],
+    });
+    client = renderAt(`/video/${ids[1]}?source=people-list&pubkey=${AUTHOR}&listId=clips&index=1`);
+    expect(await screen.findByText(ids[1])).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(3));
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining(`/video/${ids[2]}`)));
+  });
+
+  it('keeps an already-verified replacement on screen when a later recheck fails temporarily', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    old.tags.push(['content-warning', 'violence']);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    mockFetchVideoById.mockResolvedValue(current);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(old));
+    client = renderAt(`/video/${old.id}`);
+    expect(await screen.findByText(current.id)).toHaveAttribute('data-warnings', 'violence');
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', old.id] });
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    expect(screen.getByText(current.id)).toHaveAttribute('data-warnings', 'violence');
+  });
+
   it('verifies a superseded event from the first exact relay result when the API has only the latest revision', async () => {
     const old = videoEvent(AUTHOR, 'd'.repeat(64));
     old.tags.push(['content-warning', 'violence']);
