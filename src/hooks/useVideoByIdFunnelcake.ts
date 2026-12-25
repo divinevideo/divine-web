@@ -670,6 +670,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       if (!author) {
         const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
         const preservedRestrictions = previous?.status === 'matched' ? previous.video : previous?.preservedRestrictions;
+        // A 404 or an incomplete verification cannot undo an explicit 410.
+        // Only an authoritative match or verified revision restores playback.
+        const removed = previous?.status !== 'matched' && previous?.originalGone ? previous : undefined;
+        if (!video && removed) return removed;
         if (!video) return {
           status: 'not_found', wasRemoved: true,
           ...(!distinguishNotFound && preservedRestrictions && { preservedRestrictions }),
@@ -689,10 +693,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
             if (checked) return { status: 'matched', video: checked };
           } catch (error) {
             if (signal.aborted) throw error;
+            if (removed) return removed;
             // Withhold playback but keep stricter flags for any exact relay copy.
             return { status: 'other', video: candidate, verificationFailed: true, preservedRestrictions };
           }
         }
+        if (removed) return removed;
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
         return { status: 'other', video, wasRemoved, preservedRestrictions };
       }

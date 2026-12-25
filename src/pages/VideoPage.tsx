@@ -93,17 +93,19 @@ function mergeKnownRestrictions(
 // A feed or relay may be the only source before the first direct lookup.
 // Keep just the moderation fields in this session's query cache. Neither the
 // route ID nor a shared d tag alone establishes that two clips are the same.
-function useRouteRestrictions({ video, previous, revision, context, rows }: {
+function useRouteRestrictions({ video, previous, revision, context, relayRows, rows }: {
   video?: ParsedVideoData | null;
   previous?: ParsedVideoData | null;
   revision?: ParsedVideoData | null;
   context?: ParsedVideoData[] | null;
+  relayRows?: ParsedVideoData[];
   rows?: ParsedVideoData[];
 }) {
   const client = useQueryClient();
   const observed = useMemo(() => {
     const restrictions = new Map<string, VideoRestrictions>();
-    for (const item of [video, previous, revision, ...(context ?? []), ...(rows === context ? [] : rows ?? [])]) {
+    for (const item of [video, previous, revision, ...(context ?? []), ...(relayRows ?? []),
+      ...(rows === context || rows === relayRows ? [] : rows ?? [])]) {
       if (!item || (!item.ageRestricted && !item.inheritedAgeRestriction && !item.contentWarnings?.length)) continue;
       const address = videoAddress(item);
       if (!address) continue;
@@ -120,7 +122,7 @@ function useRouteRestrictions({ video, previous, revision, context, rows }: {
       restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings, protectedMedia });
     }
     return restrictions;
-  }, [client, context, previous, revision, rows, video]);
+  }, [client, context, previous, relayRows, revision, rows, video]);
   useEffect(() => {
     for (const [address, flags] of observed) {
       client.setQueryData(['video-route-restrictions', address], flags);
@@ -471,6 +473,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     context: _wsContext,
     currentVideo: wsVideo,
     videos: wsVideos,
+    moderationRows: relayRows,
     hasNext: _wsHasNext,
     hasPrevious: _wsHasPrevious,
     goToNext: _wsGoToNext,
@@ -497,6 +500,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     previous: standardPlayback.directPreservedRestrictions,
     revision: standardPlayback.directRevision,
     context: standardPlayback.contextVideos,
+    relayRows,
     rows,
   });
   const rawVideos = archiveEventId ? rows : reconciledRows;

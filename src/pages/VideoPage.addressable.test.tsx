@@ -77,7 +77,8 @@ vi.mock('@/hooks/useFeaturedTabVideos', () => ({
 vi.mock('@/hooks/useFeedBlocklist', () => ({ useFeedBlocklist: () => new Set<string>() }));
 vi.mock('@/hooks/useFollowList', () => ({ useFollowList: () => ({ data: [] }) }));
 vi.mock('@/hooks/usePeopleLists', () => ({ usePeopleList: () => ({ data: null, isLoading: false }) }));
-vi.mock('@/hooks/usePeopleListVideos', () => ({ usePeopleListVideos: () => ({ data: null, isLoading: false }) }));
+const peopleList = vi.hoisted(() => ({ data: null as null | { pages: { videos: ParsedVideoData[] }[] }, isLoading: false }));
+vi.mock('@/hooks/usePeopleListVideos', () => ({ usePeopleListVideos: () => peopleList }));
 vi.mock('@/lib/funnelcakeFallbackReporting', () => ({ reportFunnelcakeFallback: vi.fn() }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => mockNavigate }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: undefined }) }));
@@ -144,6 +145,7 @@ describe('VideoPage author-named video links', () => {
     }));
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
+    peopleList.data = null;
     relayEvents.length = 0;
     mockFetchVideoById.mockReset();
     mockFetchUserVideos.mockReset().mockResolvedValue({ videos: [] });
@@ -362,6 +364,23 @@ describe('VideoPage author-named video links', () => {
     expect(mockQuery).toHaveBeenCalled();
   });
 
+  it('uses warnings from a cached people list without exposing the list as the replacement queue', async () => {
+    const oldId = 'd'.repeat(64);
+    const id = 'e'.repeat(64);
+    peopleList.data = { pages: [{ videos: [{
+      id: 'f'.repeat(64), kind: 34236, pubkey: AUTHOR, vineId: SHARED_D_TAG,
+      videoUrl: 'https://media.example/previous.mp4', contentWarnings: ['flashing-lights'],
+    } as ParsedVideoData] }] };
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    client = renderAt('/video/' + oldId + '?source=people-list&listId=clips&pubkey=' + AUTHOR);
+    expect(await screen.findByText(id)).toHaveAttribute('data-warnings', 'flashing-lights');
+    expect(screen.getAllByTestId('video-card')).toHaveLength(1);
+  });
+
   it('keeps a removed bare link closed when a stale exact relay copy exists', async () => {
     const old = videoEvent(AUTHOR, 'd'.repeat(64));
     relayEvents.push(old);
@@ -373,6 +392,11 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText('Video not found')).toBeInTheDocument();
     expect(screen.queryByTestId('video-card')).toBeNull();
     expect(mockQuery).not.toHaveBeenCalled();
+    mockFetchVideoById.mockResolvedValue(null);
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', old.id] }); });
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('video-card')).toBeNull();
   });
 
   it('withholds a cached trending replacement until the original warning check finishes', async () => {

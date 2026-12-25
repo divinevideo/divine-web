@@ -22,7 +22,7 @@ vi.mock('@/hooks/useAdultVerification', () => ({
 }));
 
 vi.mock('@/components/AgeVerificationOverlay', () => ({
-  AgeVerificationOverlay: () => <div data-testid="age-verification-overlay" />,
+  AgeVerificationOverlay: ({ thumbnailUrl }: { thumbnailUrl?: string }) => <div data-testid="age-verification-overlay" data-src={thumbnailUrl} />,
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
@@ -312,6 +312,19 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 });
 
 describe('FullscreenVideoItem content warnings', () => {
+  it('blocks downloads and media backdrops while the viewer gate is up', () => {
+    renderItem(undefined, { inheritedAgeRestriction: true, thumbnailUrl: video.videoUrl });
+    expect(screen.getByTestId('age-verification-overlay')).not.toHaveAttribute('data-src');
+    expect(screen.getByRole('button', { name: 'videoCard.ariaDownload' })).toBeDisabled();
+  });
+
+  it('remounts the fullscreen player on a changed manifest', () => {
+    const view = renderItem();
+    const player = screen.getByTestId('vp-video-1');
+    view.rerender(itemElement(undefined, { hlsUrl: 'https://media.example/new.m3u8' }));
+    expect(screen.getByTestId('vp-video-1')).not.toBe(player);
+  });
+
   it('covers a revealed fullscreen clip again when its warnings expand', () => {
     authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
     const view = renderItem(undefined, { contentWarnings: ['spoiler'] });

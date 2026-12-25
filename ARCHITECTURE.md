@@ -302,9 +302,13 @@ a replacement, check `/api/event/{id}` and retain the original warnings,
 including warnings that still apply after age verification. On a 404, ask
 the Divine video relay for the exact ID unless the viewer disabled it.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
-suppresses the stale event and its relay fallback. Only an original at the same address permits substitution. A miss or conflict keeps
+suppresses the stale event and its relay fallback through later misses
+until an authoritative match or verified revision restores playback.
+Only an original at the same address permits substitution. Otherwise a miss or conflict keeps
 the exact relay fallback, including an ID query when an ordinary feed or
-people list misses the clip. Cached relay rows wait for a confirmed target. An empty relay response never authorizes a replacement.
+people list misses the clip. Cached relay rows wait for a confirmed target
+but still contribute stricter flags. An empty relay response never authorizes
+a replacement.
 A temporary failure skips automatic retries and offers manual retry when no exact clip loads.
 If verification fails, a matching relay clip still inherits the current flags.
 A restriction from another revision keeps the adult viewer gate in place
@@ -313,7 +317,9 @@ The grid, player, series thumbnails and prefetch checks respect that gate.
 Remember media authentication only for matching event IDs and media
 sources, including the HLS manifest, fallback URLs, poster and text track.
 Inline and fullscreen reveals apply to the same event and warning set.
-A newly discovered warning covers the player again.
+A newly discovered warning covers the player again. Covered players block
+downloads and subtitle loads. Changed media sources remount the player
+so it cannot reuse authentication state from an earlier source.
 Fastly and Cloudflare omit media from HTML, previews and
 embeds for bare hex responses matching neither the event ID nor the d tag.
 Those embeds show a Watch on Divine link to the player that checks the

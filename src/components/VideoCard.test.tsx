@@ -856,6 +856,20 @@ describe('VideoCard', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('holds downloads until the warning is revealed', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['spoiler'] })} />);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+
+  it('remounts the player when only its fallback changes', () => {
+    const view = render(<VideoCard video={baseVideo} />);
+    const player = screen.getByTestId(`video-player-${baseVideo.id}`);
+    view.rerender(<VideoCard video={{ ...baseVideo, fallbackVideoUrls: ['https://media.example/new.mp4'] }} />);
+    expect(screen.getByTestId(`video-player-${baseVideo.id}`)).not.toBe(player);
+  });
+
   it('covers a revealed card again when its warnings expand', () => {
     const video = makeVideo({ contentWarnings: ['spoiler'] });
     const view = render(<VideoCard video={video} mode="thumbnail" />);

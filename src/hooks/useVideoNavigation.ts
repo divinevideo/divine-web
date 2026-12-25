@@ -35,6 +35,8 @@ interface VideoNavigationHook {
   context: VideoNavigationContext | null;
   videos: ParsedVideoData[] | undefined;
   currentVideo: ParsedVideoData | null;
+  /** Retain known flags even when a warm feed cannot supply the playback queue. */
+  moderationRows?: ParsedVideoData[];
   hasNext: boolean;
   hasPrevious: boolean;
   goToNext: () => void;
@@ -199,6 +201,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   return {
     context,
     videos,
+    moderationRows: filteredNavigationVideos,
     currentVideo,
     hasNext,
     hasPrevious,

@@ -27,7 +27,7 @@ import { useMuteItem } from '@/hooks/useModeration';
 import { useDeleteVideo } from '@/hooks/useDeleteVideo';
 import { useIsOwnVideo } from '@/hooks/useIsOwnVideo';
 import { useAdultVerification } from '@/hooks/useAdultVerification';
-import { contentWarningRevealKey, getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
+import { contentWarningRevealKey, getContentWarningBackdropUrl, mediaAuthKey, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useToast } from '@/hooks/useToast';
 import { enhanceAuthorData } from '@/lib/generateProfile';
 import { genUserName } from '@/lib/genUserName';
@@ -134,7 +134,7 @@ export function FullscreenVideoItem({
     setVideoElement(node);
   }, []);
   const { globalMuted, setGlobalMuted, setActiveVideo, getActiveVideoId, setUserPaused } = useVideoPlayback();
-  const { cues: subtitleCues, hasSubtitles } = useSubtitles(video);
+  const { cues: subtitleCues, hasSubtitles } = useSubtitles(isMediaCovered ? null : video);
   // Subtitles default to ON when available, independent of mute state
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
   const showSubtitles = subtitlesVisible && hasSubtitles;
@@ -290,6 +290,7 @@ export function FullscreenVideoItem({
       <div className="absolute inset-0 z-0 flex items-center justify-center">
         {isMediaCovered ? null : !videoError ? (
           <VideoPlayer
+            key={mediaAuthKey(video)}
             ref={setVideoElementRef}
             videoId={video.id}
             playbackId={playbackId}
@@ -347,7 +348,7 @@ export function FullscreenVideoItem({
         {isMediaCovered && (
           <div className="absolute inset-0 z-0 pointer-events-auto">
             {isAgeGated ? (
-              <AgeVerificationOverlay onVerified={noop} thumbnailUrl={video.thumbnailUrl} />
+              <AgeVerificationOverlay onVerified={noop} />
             ) : (
               <ContentWarningOverlay
                 labels={video.contentWarnings ?? []}
@@ -575,7 +576,9 @@ export function FullscreenVideoItem({
 
               {/* Download button */}
               <button
-                onClick={(e) => { e.stopPropagation(); onDownload(); }}
+                disabled={isMediaCovered}
+                aria-label={t('videoCard.ariaDownload')}
+                onClick={(e) => { e.stopPropagation(); if (!isMediaCovered) onDownload(); }}
                 className="flex flex-col items-center"
               >
                 <div className="w-12 h-12 rounded-full flex items-center justify-center bg-black/50 backdrop-blur-sm">
