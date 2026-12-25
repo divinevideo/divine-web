@@ -217,6 +217,7 @@ export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): 
     repostCount: row.repostCount ?? direct.repostCount,
     loopCount: row.loopCount ?? direct.loopCount,
     divineViewCount: row.divineViewCount ?? direct.divineViewCount,
+    seriesCoordinate: direct.seriesCoordinate ?? row.seriesCoordinate,
     textTrackContent: direct.textTrackContent ?? row.textTrackContent,
     textTrackRef: direct.textTrackRef ?? row.textTrackRef,
     textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,

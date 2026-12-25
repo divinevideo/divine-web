@@ -255,6 +255,28 @@ describe('VideoPlayer', () => {
       }
     });
 
+    it.each([true, false])('defers an inactive GIF until preparation (restricted %s)', async restricted => {
+      const { useAdultVerification, fetchWithAuth } = await import('@/hooks/useAdultVerification');
+      const getAuthHeader = vi.fn().mockResolvedValue('Nostr signed');
+      const restore = vi.mocked(useAdultVerification).getMockImplementation();
+      vi.mocked(useAdultVerification).mockReturnValue({ ...useAdultVerification(), isVerified: true, getAuthHeader });
+      const src = 'https://media.divine.video/clip.gif?v=3';
+      const videoData = { id: 'idle', videoUrl: src, ageRestricted: restricted } as ParsedVideoData;
+      vi.mocked(fetchWithAuth).mockResolvedValue(new Response(new Blob(['gif'], { type: 'image/gif' })));
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:idle');
+      try {
+        const props = { videoId: 'idle', src, manageVisibility: false, videoData };
+        const view = render(<VideoPlayer {...props} prepareMedia={false} />);
+        expect(getAuthHeader).not.toHaveBeenCalled();
+        expect(view.container.querySelector('img')).toBeNull();
+        view.rerender(<VideoPlayer {...props} prepareMedia />);
+        await waitFor(() => expect(view.container.querySelector('img')).toHaveAttribute('src', restricted ? 'blob:idle' : src));
+        expect(getAuthHeader).toHaveBeenCalledTimes(restricted ? 1 : 0);
+      } finally {
+        if (restore) vi.mocked(useAdultVerification).mockImplementation(restore);
+      }
+    });
+
     it('does not probe or sign failed GIFs on another origin', async () => {
       const { checkMediaAuth, fetchWithAuth } = await import('@/hooks/useAdultVerification');
       const view = render(<VideoPlayer videoId="external" src="https://media.divine.video:8443/clip.gif" />);

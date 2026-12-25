@@ -40,19 +40,23 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   const bareBlob = !!media?.hash && url.pathname.toLowerCase() === `/${media.hash}`;
   if (revision && (!tags || (!videoPath && !bareBlob))) return false;
   const gif = !revision && url.pathname.toLowerCase().endsWith('.gif');
-  const explicitUrl = videoPath || (!revision && bareBlob) || gif;
+  const explicitUrl = videoPath || (!revision && (bareBlob || gif || /\.(mpd|avi|mkv|ogv|ogg)$/i.test(url.pathname)));
+  const isVideoMime = (value: string) => /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$))/i.test(value);
+  const declaredType = !revision && tags?.find(tag => tag[0] === 'm')?.[1];
   // Some list and archive projections carry a standalone media field
   // alongside identity tags. Never treat a link parsed from prose as one.
   if (!tags || !tags.some(tag => ['imeta', 'url', 'r'].includes(tag[0]))) {
     return !revision && explicitUrl && !video.content.includes(video.videoUrl);
   }
   return tags.some(tag => {
-    if (tag[0] === 'url' || (!revision && tag[0] === 'r')) return explicitUrl && tag[1] === video.videoUrl;
+    if (tag[0] === 'url' || (!revision && tag[0] === 'r')) {
+      return tag[1] === video.videoUrl && (explicitUrl || (!!declaredType && isVideoMime(declaredType)));
+    }
     const meta = parseImetaTag(tag);
     if (!meta || meta.url !== video.videoUrl) return false;
     if (!revision && !meta.mimeType && meta.hlsUrl === video.videoUrl) return true;
     if (gif && meta.mimeType?.toLowerCase() === 'image/gif') return true;
-    return meta.mimeType ? /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl$)/i.test(meta.mimeType) : explicitUrl;
+    return meta.mimeType ? isVideoMime(meta.mimeType) : explicitUrl;
   });
 }
 
@@ -708,8 +712,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           const partial = transformFunnelcakeVideo({ ...raw, d_tag: preservedRestrictions.vineId });
           if (partial) {
             const retained = mergeDuplicateRestrictions(preservedRestrictions, partial);
-            if (previous?.status === 'matched') return { status: 'matched', video: retained };
-            if (previous) return { ...previous, preservedRestrictions: retained };
+            if (removed) return { ...removed, preservedRestrictions: retained };
+            if (retained.videoUrl) return { status: 'matched', video: retained };
           }
         }
         // A 404 or an incomplete verification cannot undo an explicit 410.
@@ -735,10 +739,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           : sameClip && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
         if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
-          if (previous?.status === 'matched' && sameClip && previous.video.videoUrl) {
-            return { status: 'matched', video: mergeDuplicateRestrictions(previous.video, candidate) };
+          if (sameClip && preservedRestrictions.videoUrl) {
+            return { status: 'matched', video: mergeDuplicateRestrictions(preservedRestrictions, candidate) };
           }
-          return { status: 'other', video: candidate };
+          return { status: 'other', video: candidate, preservedRestrictions };
         }
         if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
         let relaySkipped = false;

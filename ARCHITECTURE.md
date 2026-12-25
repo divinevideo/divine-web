@@ -322,7 +322,10 @@ row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.
 Playback refusals do not turn on poster authentication. Protected posters
 and GIFs use the same HTTPS origin check as video playback. A failed
-public GIF can trigger a check and one authenticated load after verification. With hls.js a verified
+public GIF can trigger a check and one authenticated load after verification.
+Defer GIF loading and signing until the same preparation threshold as video.
+Route previews and prefetch respect pending legacy gates. Keep a validated
+series coordinate from the same event when a detail response omits it. With hls.js a verified
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records
 the viewer gate in either player layout, even for a verified viewer, only

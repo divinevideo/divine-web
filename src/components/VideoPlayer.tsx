@@ -633,6 +633,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       [resolvedPlaybackId, videoId, inViewRef, nearViewRef, ref] // Removed registerVideo, unregisterVideo, globalMuted - use refs instead
     );
 
+    const observeGif = useCallback((node: HTMLDivElement | null) => {
+      inViewRef(node);
+      nearViewRef(node);
+    }, [inViewRef, nearViewRef]);
+
     // Set container ref
     const setContainerRef = useCallback((node: HTMLDivElement | null) => {
       containerRef.current = node;
@@ -2091,19 +2096,25 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const currentUrl = allUrls[currentUrlIndex] || src;
     if (/^[^?#]*\.gif(?:[?#]|$)/i.test(currentUrl)) {
       const restricted = isDivineMediaOrigin(currentUrl) && (videoData?.ageRestricted === true || retryUrl === currentUrl);
-      return <GifPlayer
-        key={JSON.stringify([videoId, currentUrl, restricted, isAdultVerified, authRetryCount])}
-        src={currentUrl}
-        className={className}
-        restricted={restricted}
-        onRefusal={() => {
-          markAgeRestricted(videoData ?? videoId);
-          onAuthRequired?.(currentUrl);
-          setDiscoveredUrl(currentUrl);
-        }}
-        onRetry={() => setAuthRetryCount(count => count + 1)}
-        onRetryVisibleChange={onRetryVisibleChange}
-      />;
+      return (
+        <div ref={observeGif} className={cn('relative overflow-hidden', className)}>
+          {shouldPrepareMedia && (
+            <GifPlayer
+              key={JSON.stringify([videoId, currentUrl, restricted, isAdultVerified, authRetryCount])}
+              src={currentUrl}
+              className="w-full h-full"
+              restricted={restricted}
+              onRefusal={() => {
+                markAgeRestricted(videoData ?? videoId);
+                onAuthRequired?.(currentUrl);
+                setDiscoveredUrl(currentUrl);
+              }}
+              onRetry={() => setAuthRetryCount(count => count + 1)}
+              onRetryVisibleChange={onRetryVisibleChange}
+            />
+          )}
+        </div>
+      );
     }
 
     return (

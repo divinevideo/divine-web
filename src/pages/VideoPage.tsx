@@ -16,7 +16,7 @@ import { isPopularRestorationsEnabled } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
-import { useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
+import { hasDiscoveredGate, useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useBatchedVideoInteractions } from '@/hooks/useBatchedVideoInteractions';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
@@ -138,7 +138,7 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
       const merged = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
       // A refusal observed by the player establishes a viewer gate only.
       if (!merged.ageRestricted && !merged.inheritedAgeRestriction &&
-        (discoveries.has(address) || discoveries.has(item.id))) {
+        hasDiscoveredGate(discoveries, item)) {
         return { ...merged, inheritedAgeRestriction: true };
       }
       return merged;

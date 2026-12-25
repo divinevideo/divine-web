@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeVideoStats, parseFullEvent, transformFunnelcakeResponse, transformFunnelcakeVideo, transformToVideoPage } from './funnelcakeTransform';
+import { mergeVideoStats, parseFullEvent, restoreExactRow, transformFunnelcakeResponse, transformFunnelcakeVideo, transformToVideoPage } from './funnelcakeTransform';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -861,6 +861,14 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
     expect(videos[0].inheritedAgeRestriction).toBe(true);
     expect(videos[0].ageRestricted).toBeFalsy();
     expect(videos[0].contentWarnings).toEqual(['nudity']);
+  });
+
+  it('retains the validated series from a list row when restoring the same event', () => {
+    const pubkey = 'a'.repeat(64);
+    const series = '30005:' + pubkey + ':my-series';
+    const row = transformOk(makeRawVideo({ pubkey, series }));
+    const direct = transformOk(makeRawVideo({ pubkey, video_url: 'https://media.example/new.mp4' }));
+    expect(restoreExactRow(direct, row)).toMatchObject({ seriesCoordinate: series, videoUrl: direct.videoUrl });
   });
 
   it('extracts valid same-author seriesCoordinate from API series field or marked event tags', () => {

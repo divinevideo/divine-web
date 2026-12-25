@@ -405,6 +405,7 @@ describe('VideoPage author-named video links', () => {
     };
     mockFetchVideoById.mockResolvedValueOnce(exact);
     for (let i = 0; i < misses; i++) mockFetchVideoById.mockResolvedValueOnce(null);
+    if (misses) mockFetchVideoById.mockResolvedValueOnce({ ...exact, video_url: '', age_restricted: true });
     mockFetchVideoById.mockImplementation(async (_url, _id, _author, _signal, options) => {
       options?.onProfileFallback?.();
       return { ...exact, age_restricted: true, video_url: 'https://media.example/stale.mp4' };
@@ -415,6 +416,11 @@ describe('VideoPage author-named video links', () => {
       await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     }
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    if (misses) {
+      expect(await screen.findByText(id)).toHaveAttribute('data-age-restricted', 'true');
+      expect(screen.getByText(id)).toHaveAttribute('data-src', exact.video_url);
+      await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    }
     await waitFor(() => expect(screen.getByText(id)).toHaveAttribute('data-age-restricted', 'true'));
     expect(screen.getByText(id)).toHaveAttribute('data-src', exact.video_url);
   });
@@ -648,6 +654,34 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockResolvedValue({ ...video, video_url: '' });
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     expect(screen.getByText(id)).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
+  });
+
+  it.each([['stream', 'video/mp4'], ['clip.ogv', 'video/ogg']])('plays an exact event with a declared %s URL', async (path, mime) => {
+    const id = 'd'.repeat(64);
+    const url = 'https://media.example/' + path;
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG, video_url: url,
+      tags: [['d', SHARED_D_TAG], ['url', url], ['m', mime]],
+    });
+    client = renderAt('/video/' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', url);
+  });
+
+  it('keeps a pending regular-event gate on the route and its preview', async () => {
+    const id = 'd'.repeat(64);
+    const key = 'discovered-age-restricted-video-ids';
+    localStorage.setItem(key, JSON.stringify([AUTHOR + ':22:' + SHARED_D_TAG]));
+    try {
+      mockFetchVideoById.mockResolvedValue({
+        id, pubkey: AUTHOR, kind: 22, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+        video_url: 'https://media.example/movie.mp4', thumbnail: 'https://media.example/poster.jpg',
+      });
+      client = renderAt('/video/' + id);
+      expect(await screen.findByText(id)).toHaveAttribute('data-age-restricted', 'true');
+      await waitFor(() => expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', '/og.avif'));
+    } finally {
+      localStorage.removeItem(key);
+    }
   });
 
   it('plays an exact event with a declared extensionless HLS source and no relay copy', async () => {
