@@ -392,6 +392,59 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
   });
 
+  it.each(['removed', 'corrected', 'revision'])('honours an earlier direct check for a Play all neighbour (%s)', async mode => {
+    const first = {
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/stale.mp4',
+    };
+    const next = { ...first, id: 'e'.repeat(64), d_tag: 'next', video_url: 'https://media.example/next.mp4' };
+    const checked = {
+      ...first, id: mode === 'revision' ? 'f'.repeat(64) : first.id, video_url: 'https://media.example/checked.mp4',
+      tags: [['imeta', 'url https://media.example/checked.mp4', 'm video/mp4']],
+    };
+    if (mode === 'removed') mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { videoGone: true }));
+    else mockFetchVideoById.mockResolvedValueOnce(checked);
+    mockFetchVideoById.mockResolvedValue(next);
+    const last = { ...next, id: 'a'.repeat(64), d_tag: 'last' };
+    mockSearchVideos.mockResolvedValue({ videos: [first, next, last] });
+    const path = '/video/' + first.id + '?source=search&q=clip';
+    client = renderAt(path);
+    if (mode === 'removed') await screen.findByText('Video not found');
+    else expect(await screen.findByText(checked.id)).toHaveAttribute('data-src', checked.video_url);
+    cleanup();
+    renderAt(path + '&play=compilation&event=' + next.id, client);
+    expect(await screen.findByText(next.id)).toHaveAttribute('data-src', next.video_url);
+    await screen.findByText(last.id);
+    if (mode !== 'removed') expect(await screen.findByText(checked.id)).toHaveAttribute('data-src', checked.video_url);
+    if (mode !== 'corrected') expect(screen.queryByText(first.id)).toBeNull();
+    expect(mockFetchVideoById).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['hashtag', 'profile'])('preserves the source sort and Classic successor in Play all (%s)', async source => {
+    const first = {
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/first.mp4',
+    };
+    const native = { ...first, id: 'e'.repeat(64), d_tag: 'native' };
+    const classic = { ...first, id: 'f'.repeat(64), d_tag: 'archive' };
+    mockFetchVideoById.mockResolvedValue(first);
+    const results = (options: { sort?: string; classic?: boolean; platform?: string }) => ({
+      videos: [first, options.sort === 'loops' && options.classic && options.platform === 'vine' ? classic : native],
+    });
+    mockSearchVideos.mockImplementation((_url, options) => results(options));
+    mockFetchUserVideos.mockImplementation((_url, _author, options) => results(options));
+    const params = source === 'hashtag' ? 'hashtag&hashtag=clip' : 'profile&pubkey=' + AUTHOR;
+    const path = '/video/' + first.id + '?source=' + params + '&play=compilation&event=' + first.id;
+    client = renderAt(path + '&sort=top');
+    await screen.findByText(native.id);
+    cleanup();
+    renderAt(path + '&sort=classic', client);
+    await screen.findByText(classic.id);
+    expect(screen.queryByText(native.id)).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + classic.id)));
+  });
+
   it.each(['cold', 'warm', 'relay'])('holds an exact Play all anchor to the event despite a tag collision (%s)', async state => {
     const id = 'd'.repeat(64);
     const unrelated = {

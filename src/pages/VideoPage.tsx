@@ -546,8 +546,10 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
+  const { reconcileNeighbours } = standardPlayback;
   const rows = useMemo(() => {
-    const queue = funnelcakeVideos || wsVideos || (loadCompilationQueue ? relayRows : undefined);
+    const source = funnelcakeVideos || wsVideos || (loadCompilationQueue ? relayRows : undefined);
+    const queue = source && reconcileNeighbours ? reconcileNeighbours(source) : source;
     if (loadCompilationQueue && wsLoading && !queue?.length) return undefined;
     if (!resolvedRevision || !funnelcakeVideo) {
       if (archiveEventId || isRestorations || !funnelcakeVideo || routeAuthor
@@ -575,7 +577,7 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     return queue.flatMap(item => item === slot ? [replacement]
       : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
   }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision, routeAuthor,
-    loadCompilationQueue, relayRows, searchParams, standardPlayback.directVideo?.id, wsLoading, wsVideos]);
+    loadCompilationQueue, reconcileNeighbours, relayRows, searchParams, standardPlayback.directVideo?.id, wsLoading, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,
@@ -751,7 +753,7 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
       try {
         const fetched = await fetchNextFunnelcakePage();
         if (fetched) {
-          nextVideos = applyArchiveQueue(fetched, prependedFallbackArchive) ?? fetched;
+          nextVideos = reconcileNeighbours?.(fetched) ?? applyArchiveQueue(fetched, prependedFallbackArchive) ?? fetched;
         }
       } catch {
         nextVideos = videos;
@@ -777,6 +779,7 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     if (isRestorations) navigate(nextUrl, { replace: true, state });
     else navigate(nextUrl);
   }, [
+    reconcileNeighbours,
     hasNext,
     isRestorations,
     videos,

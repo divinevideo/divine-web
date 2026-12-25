@@ -1,7 +1,7 @@
 // ABOUTME: Hook to fetch a single video by ID via Funnelcake REST API
 // ABOUTME: Provides fast video lookup for VideoPage with profile and hashtag context support
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import { relayUrlKey } from '@/lib/relayUrlPolicy';
@@ -229,6 +229,7 @@ interface UseVideoByIdResult {
   directPreservedRestrictions: ParsedVideoData | null;
   /** For moderation only. The feed can contain a revision before we know the requested address. */
   contextVideos: ParsedVideoData[] | null;
+  reconcileNeighbours?: (rows: ParsedVideoData[]) => ParsedVideoData[];
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -424,8 +425,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   // Determine API URL from current relay
   const funnelcakeUrl = getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl();
 
-  const userQueryKey = ['funnelcake-user-videos', pubkey, funnelcakeUrl];
-  const hashtagQueryKey = ['funnelcake-hashtag-videos', hashtag, funnelcakeUrl];
+  const userQueryKey = ['funnelcake-user-videos', pubkey, funnelcakeUrl, sortMode];
+  const hashtagQueryKey = ['funnelcake-hashtag-videos', hashtag, funnelcakeUrl, sortMode];
   const searchQueryKey = ['funnelcake-search-videos', searchValue, sortMode, funnelcakeUrl];
   const contextQueryKey = pubkey ? userQueryKey : hashtag ? hashtagQueryKey : searchQueryKey;
   const contextKey = JSON.stringify(contextQueryKey);
@@ -463,6 +464,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     ? featuredTabId
     : undefined;
 
+  // Play all can continue on the detail page. Match the source feed's
+  // ordering and archive filter, including Hot's empty hashtag fallback.
+  const sourceSort = sortMode === 'hot' ? 'watching' : mapSearchSortModeToFunnelcakeSort(sortMode);
+  const archiveFilter = sortMode === 'classic' ? { classic: true, platform: 'vine' } : {};
   const userVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
     queryKey: [...userQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
@@ -474,7 +479,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       const response = await fetchUserVideos(funnelcakeUrl, pubkey, {
         limit: NAVIGATION_WINDOW_SIZE,
         offset: Number(pageParam),
-        sort: 'recent',
+        sort: sortMode === 'relevance' ? 'recent' : sourceSort,
+        ...archiveFilter,
         signal,
       });
 
@@ -495,12 +501,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       }
 
       debugLog(`[useVideoByIdFunnelcake] Fetching hashtag videos for #${hashtag}`);
-      const response = await searchVideos(funnelcakeUrl, {
-        tag: hashtag,
+      const request = {
+        tag: hashtag.toLowerCase(),
         limit: NAVIGATION_WINDOW_SIZE,
         offset: Number(pageParam),
+        ...archiveFilter,
         signal,
-      });
+      };
+      let response = await searchVideos(funnelcakeUrl, { ...request, sort: sourceSort });
+      if (sourceSort === 'watching' && !response.videos.length) {
+        response = await searchVideos(funnelcakeUrl, { ...request, sort: 'loops' });
+      }
 
       return transformToVideoPage(response, 'offset', Number(pageParam));
     },
@@ -916,6 +927,30 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     });
     return changed ? merged : baseVideos;
   }, [bareHexLookup, baseVideos, directModerationSources, directVideo]);
+  // Switching the active event must not undo an earlier direct check.
+  // Read only this API's bare event cache. Never promote a tag-only hit.
+  const reconcileNeighbours = useCallback((rows: ParsedVideoData[]) => {
+    const lookup = (id: string) => queryClient.getQueryData<SingleVideoLookupResult>(
+      ['funnelcake-video', id, funnelcakeUrl, { lookupId: id, address: null }],
+    );
+    const queued = new Set(rows.map(row => row.id));
+    return rows.flatMap((row, index) => {
+      if (row.id === videoId || row.id === directVideo?.id || row.compilationAnchorId) return [row];
+      const cached = lookup(row.id);
+      if (cached?.status !== 'matched') return cached?.originalGone ? [] : [row];
+      const checked = cached.video;
+      if (checked.id === row.id) return [restoreExactRow(checked, row)];
+      if (checked.vineId === row.id || videoAddress(checked) !== videoAddress(row)) return [row];
+      const revision = lookup(checked.id);
+      if (queued.has(checked.id) || (revision?.status !== 'matched' && revision?.originalGone)) return [];
+      const current = revision?.status === 'matched' && revision.video.id === checked.id
+        ? restoreExactRow(revision.video, checked) : checked;
+      return [{
+        ...mergeDuplicateRestrictions(current, row), compilationAnchorId: row.id,
+        navigationIndex: row.navigationIndex ?? index,
+      }];
+    });
+  }, [directVideo?.id, funnelcakeUrl, queryClient, videoId]);
   const featuredPagesLoaded = pagedFeedData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';
@@ -966,6 +1001,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     directRevision,
     directPreservedRestrictions,
     contextVideos,
+    reconcileNeighbours: bareHexLookup ? reconcileNeighbours : undefined,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,
