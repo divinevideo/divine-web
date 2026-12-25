@@ -3,8 +3,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { checkFunnelcakeAvailable, fetchUserProfile } from './funnelcakeClient';
-import { isFunnelcakeAvailable, recordFunnelcakeFailure, resetAllFunnelcakeCircuits } from './funnelcakeHealth';
+import { checkFunnelcakeAvailable, fetchUserProfile, fetchVideoStats } from './funnelcakeClient';
+import { getFunnelcakeStatus, isFunnelcakeAvailable, recordFunnelcakeFailure, resetAllFunnelcakeCircuits } from './funnelcakeHealth';
 
 vi.mock('./debug', () => ({ debugLog: vi.fn(), debugError: vi.fn() }));
 
@@ -42,6 +42,19 @@ describe('recovery probe', () => {
 
     expect(isFunnelcakeAvailable(API_URL)).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps optional counters from opening or resetting the feed circuit', async () => {
+    resetAllFunnelcakeCircuits();
+    vi.mocked(fetch).mockRejectedValue(new DOMException('deadline', 'TimeoutError'));
+    for (let i = 0; i < 3; i++) {
+      await expect(fetchVideoStats(API_URL, PUBKEY)).rejects.toMatchObject({ isTimeout: true });
+    }
+    expect(getFunnelcakeStatus(API_URL).errorCount).toBe(0);
+    recordFunnelcakeFailure(API_URL, 'feed timeout');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ views: 10 }));
+    expect(await fetchVideoStats(API_URL, PUBKEY)).toMatchObject({ views: 10 });
+    expect(getFunnelcakeStatus(API_URL).errorCount).toBe(1);
   });
 
   it('is not claimed by a check that sends nothing', async () => {

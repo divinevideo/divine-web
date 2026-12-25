@@ -118,6 +118,12 @@ pause. A paused active video stays paused through overlays, rerenders, and mute
 changes; moving another video into the active position clears the pause so feed
 autoplay resumes when the user scrolls back.
 
+Per-video view and loop counters respect the Funnelcake cooldown without claiming
+a recovery probe or changing feed health. When the circuit breaker counts a failed
+core read, its breadcrumb records the configured operation name, failure category
+and elapsed milliseconds. Dynamic identifiers and query values stay out of the
+operation name.
+
 ### Notifications
 
 Notification targets retain `root_event_kind` (or the referenced kind when it

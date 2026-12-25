@@ -7,7 +7,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { useInteractionSource } from '@/hooks/useInteractionSource';
 import { getFunnelcakeUrl, hasFunnelcake } from '@/config/relays';
 import { fetchVideoStats } from '@/lib/funnelcakeClient';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { canAttemptFunnelcake } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 import { emptySocialMetrics } from '@/lib/videoSocialMetrics';
 import { videoUserInteractionsQuery } from '@/lib/videoUserInteractions';
@@ -43,7 +43,7 @@ export function useVideoSocialMetrics(
     queryFn: async ({ signal }) => {
       const emptyMetrics = emptySocialMetrics();
 
-      if (!isFunnelcakeAvailable(apiUrl)) {
+      if (!canAttemptFunnelcake(apiUrl)) {
         return emptyMetrics;
       }
 

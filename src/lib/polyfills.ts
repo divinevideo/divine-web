@@ -27,6 +27,22 @@ try {
 }
 
 /**
+ * Polyfill for AbortSignal.reason (Safari before 15.4)
+ *
+ * Those browsers ignore the argument to abort(). Without the reason a missed
+ * deadline looks like the user cancelling, and code that rethrows signal.reason
+ * throws undefined.
+ */
+if (!('reason' in AbortSignal.prototype)) {
+  const nativeAbort = AbortController.prototype.abort;
+  AbortController.prototype.abort = function (reason: unknown = new DOMException('The operation was aborted', 'AbortError')) {
+    // Set it first: abort listeners read the reason while abort() runs.
+    if (!this.signal.aborted) Object.defineProperty(this.signal, 'reason', { value: reason });
+    nativeAbort.call(this, reason);
+  };
+}
+
+/**
  * Polyfill for AbortSignal.any()
  * 
  * AbortSignal.any() creates an AbortSignal that will be aborted when any of the
@@ -104,3 +120,12 @@ if (!AbortSignal.timeout) {
     return controller.signal;
   };
 }
+if (!AbortSignal.prototype.throwIfAborted) {
+  AbortSignal.prototype.throwIfAborted = function () {
+    if (!this.aborted) return;
+    if ('reason' in this) throw this.reason;
+    throw new DOMException('The operation was aborted', 'AbortError');
+  };
+}
+
+export {};

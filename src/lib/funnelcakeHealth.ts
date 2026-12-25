@@ -9,6 +9,9 @@ import type { FunnelcakeHealthStatus } from '@/types/funnelcake';
 const CIRCUIT_BREAKER_THRESHOLD = 3;  // Open circuit after N consecutive failures
 const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 
+/** What went wrong with a request the circuit breaker counted as a failure. */
+export type FunnelcakeFailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
+
 // In-memory health status (one per API base URL)
 const healthStatusByUrl = new Map<string, FunnelcakeHealthStatus>();
 
@@ -34,8 +37,9 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
 
 /**
  * Whether a Funnelcake request would currently be allowed, without claiming the
- * half-open probe. Use this during render (e.g. a query's `enabled`); call
- * `isFunnelcakeAvailable` right before making the request.
+ * half-open probe. Use this during render (e.g. a query's `enabled`) and before
+ * a `healthReadOnly` request, which would never answer the probe; call
+ * `isFunnelcakeAvailable` right before a request that reports its outcome here.
  */
 export function canAttemptFunnelcake(apiUrl: string): boolean {
   const status = getFunnelcakeStatus(apiUrl);
@@ -114,7 +118,11 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
  * Record a failed Funnelcake API call
  * Increments error count and may open circuit
  */
-export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
+export function recordFunnelcakeFailure(apiUrl: string, error: string, details?: {
+  operation: string;
+  failure: FunnelcakeFailureCategory;
+  elapsedMs: number;
+}): void {
   claimedProbes.delete(apiUrl);
   const status = getFunnelcakeStatus(apiUrl);
   const newErrorCount = status.errorCount + 1;
@@ -133,13 +141,18 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
   if (status.available && !newStatus.available) {
     debugError(`[FunnelcakeHealth] Circuit opened for ${apiUrl} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
-    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, lastError: error } });
+    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error, ...details });
+    // Tags can be searched and counted in Sentry; extra can't.
+    Sentry.captureMessage('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      tags: details && { operation: details.operation, failure: details.failure },
+      extra: { apiUrl, lastError: error, elapsedMs: details?.elapsedMs },
+    });
     return;
   }
 
   debugLog(`[FunnelcakeHealth] Funnelcake error ${newErrorCount}/${CIRCUIT_BREAKER_THRESHOLD} for ${apiUrl}: ${error}`);
-  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, errorCount: newErrorCount, error });
+  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, errorCount: newErrorCount, error, ...details });
 }
 
 /**
