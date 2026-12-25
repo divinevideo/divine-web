@@ -939,7 +939,9 @@ export async function fetchVideoById(
         // A replacement can carry stricter flags, but its blob cannot establish
         // that the pinned event was removed. Let the hook reconcile the IDs.
         const verifyMedia = options?.verifyArchiveMedia && event.id === identifier;
-        const mediaHash = verifyMedia ? archiveMediaHash(response, metadata?.url) : undefined;
+        // Bind the hash to the selected URL. A different rendition can
+        // declare a different hash even on the same event.
+        const mediaHash = archiveMediaHash(response, metadata?.url);
         const mediaDecision = verifyMedia
           ? await checkArchiveMedia(mediaHash, url => fetch(url, {
             signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
@@ -964,6 +966,7 @@ export async function fetchVideoById(
           content: event.content,
           thumbnail: metadata ? metadata.thumbnailUrl || getTag('image') || getTag('thumb') : undefined,
           video_url: metadata?.url ?? '',
+          ...(mediaHash && { sha256: mediaHash }),
           ...(!verifyMedia && metadata?.fallbackUrls && { fallbackVideoUrls: metadata.fallbackUrls }),
           hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
             ? metadata?.hlsUrl : undefined,

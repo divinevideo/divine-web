@@ -641,6 +641,34 @@ describe('funnelcakeClient', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
+    it.each(['matching', 'changed', 'missing', 'conflicting'])('preserves the selected rendition hash for proof comparison (%s)', async state => {
+      const { restoreExactRow, transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const id = 'c'.repeat(64);
+      const url = 'https://media.example/clip.mp4';
+      const sha256 = 'a'.repeat(64);
+      const other = 'b'.repeat(64);
+      const hash = state === 'changed' ? other : sha256;
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [
+            ['d', 'clip'], ['imeta', 'url https://media.example/other.webm', 'm video/webm', 'x ' + other],
+            ['imeta', 'url ' + url, 'm video/mp4', ...(state === 'missing' ? [] : ['x ' + hash]),
+              ...(state === 'conflicting' ? ['x ' + other] : [])],
+          ],
+        },
+        stats: {},
+      }));
+      const raw = await fetchVideoById(API_URL, id);
+      const direct = transformFunnelcakeVideo(raw!)!;
+      expect(direct.videoUrl).toBe(url);
+      expect(direct.sha256).toBe(state === 'missing' || state === 'conflicting' ? undefined : hash);
+      const restored = restoreExactRow(direct, {
+        ...direct, sha256, proofVerdict: 'verified', proofMode: { level: 'verified_web' },
+      });
+      expect(restored.proofVerdict).toBe(state === 'matching' ? 'verified' : undefined);
+    });
+
     it.each(['standalone', 'imeta'])('selects HLS for an extensionless %s URL with a playlist MIME tag', async form => {
       const { getInitialHlsUrl } = await import('./divineMediaUrls');
       const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
