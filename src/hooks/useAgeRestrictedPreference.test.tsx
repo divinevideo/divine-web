@@ -89,6 +89,27 @@ describe('useAgeRestrictedPreference', () => {
     }
   });
 
+  it('keeps the old gate when a public manifest can still have restricted segments', async () => {
+    const video = {
+      id: 'first', pubkey: 'a'.repeat(64), kind: 22, vineId: 'shared', videoUrl: 'https://media.divine.video/master.m3u8?v=2',
+    } as ParsedVideoData;
+    const key = 'discovered-age-restricted-video-ids';
+    localStorage.setItem(key, JSON.stringify([video.pubkey + ':22:shared']));
+    const probe = vi.spyOn(verification, 'checkMediaAuth').mockResolvedValue({ authorized: true, status: 200 });
+    try {
+      const player = renderHook(() => usePlayerAgeGate(video));
+      await act(async () => { await Promise.all(probe.mock.results.map(call => call.value)); });
+      expect(probe.mock.calls[0]?.[0]).toBe(video.videoUrl);
+      expect(player.result.current.discoveredAgeGate).toBe(true);
+      expect(JSON.parse(localStorage.getItem(key)!)).not.toContain('checked:' + video.id);
+      const { result } = renderHook(() => useAgeRestrictedPreference());
+      act(() => result.current.markAgeRestricted(video));
+      expect(JSON.parse(localStorage.getItem(key)!)).toContain(video.id);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   it('keeps new regular event discoveries independent of shared tags', () => {
     const original = { id: 'first', pubkey: 'a'.repeat(64), kind: 22, vineId: 'same-tag' };
     const { result } = renderHook(() => useAgeRestrictedPreference());

@@ -505,12 +505,15 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const rows = useMemo(() => {
     const queue = funnelcakeVideos || wsVideos;
     if (!resolvedRevision || !funnelcakeVideo) {
-      if (archiveEventId || isRestorations || !queue || !funnelcakeVideo || routeAuthor
+      if (archiveEventId || isRestorations || !funnelcakeVideo || routeAuthor
         || standardPlayback.directVideo?.id !== lookupId || funnelcakeVideo.id !== lookupId) return queue;
       // A tag-only hit from another author cannot stand in for a checked ID.
-      const exact = queue.find(row => row.id === lookupId);
-      const slot = exact ?? queue.find(row => row.vineId === lookupId);
-      if (!slot) return queue;
+      const exact = queue?.find(row => row.id === lookupId);
+      const slot = exact ?? queue?.find(row => row.vineId === lookupId);
+      if (!queue || !slot) {
+        const anchored = searchParams.get('play') === 'compilation' && searchParams.get('event') === lookupId;
+        return anchored ? [funnelcakeVideo] : queue;
+      }
       return queue.flatMap((row, index) => {
         if (row === slot) {
           if (!exact) return [{ ...funnelcakeVideo, navigationIndex: getNavigationIndex(row, index) }];
@@ -527,7 +530,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     return queue.flatMap(item => item === slot ? [replacement]
       : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
   }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision, routeAuthor,
-    standardPlayback.directVideo?.id, wsVideos]);
+    searchParams, standardPlayback.directVideo?.id, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,

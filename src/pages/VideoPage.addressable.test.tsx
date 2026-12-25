@@ -495,14 +495,14 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + ids[2])));
   });
 
-  it.each(['original', 'current', 'missing'])('opens and releases the checked fullscreen slot when the source row is %s', async slot => {
+  it.each(['original', 'current', 'missing', 'exact missing'])('opens and releases the checked fullscreen slot when the source row is %s', async slot => {
     const id = 'd'.repeat(64);
     const current = {
-      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      id: slot === 'exact missing' ? id : 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
       tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
     };
-    mockSearchVideos.mockResolvedValue({ videos: slot === 'missing' ? [] : [
+    mockSearchVideos.mockResolvedValue({ videos: slot.endsWith('missing') ? [] : [
       { ...current, id: slot === 'original' ? id : current.id },
     ] });
     mockFetchVideoById.mockResolvedValue(current);
@@ -655,7 +655,7 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockResolvedValueOnce(row);
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     expect(screen.queryByTestId('video-card')).toBeNull();
-    const url = form === 'gif' ? 'https://media.example/image.gif'
+    const url = form === 'gif' ? 'https://media.example/image.gif?version=2'
       : form === 'divine path' ? 'https://media.divine.video/abc123/file.mp4' : 'https://media.example/restored.mp4';
     const tag = form === 'reference' ? ['r', url] : ['imeta', 'url ' + url, form === 'gif' ? 'm image/gif' : 'm video/mp4'];
     mockFetchVideoById.mockResolvedValue({ ...row, id, video_url: url, tags: [['d', id], tag] });
@@ -949,7 +949,7 @@ describe('VideoPage author-named video links', () => {
     expect(card).toHaveAttribute('data-warnings', 'violence');
   });
 
-  it('keeps a checked replacement and adds warnings when its refresh has no media', async () => {
+  it.each(['same event', 'new revision'])('keeps checked media and adds warnings on an incomplete %s', async mode => {
     const original = 'd'.repeat(64);
     const row = {
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -959,10 +959,25 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockResolvedValue(row);
     client = renderAt('/video/' + original);
     await screen.findByText(row.id);
-    mockFetchVideoById.mockResolvedValue({ ...row, video_url: '', tags: [], age_restricted: true });
+    const nextId = mode === 'same event' ? row.id : 'f'.repeat(64);
+    const tags = mode === 'same event' ? [] : [['d', SHARED_D_TAG]];
+    const { fetchVideoById } = await vi.importActual<typeof import('@/lib/funnelcakeClient')>('@/lib/funnelcakeClient');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      event: { id: nextId, pubkey: AUTHOR, kind: row.kind, created_at: row.created_at, content: '', tags },
+      stats: {}, age_restricted: true,
+    }));
+    const partial = await fetchVideoById('https://api.divine.video', original);
+    expect(partial).toMatchObject({ id: nextId, d_tag: mode === 'same event' ? '' : SHARED_D_TAG, video_url: '' });
+    mockFetchVideoById.mockResolvedValue(partial);
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', original] }); });
     await waitFor(() => expect(screen.getByText(row.id)).toHaveAttribute('data-age-restricted', 'true'));
     expect(screen.getByText(row.id)).toHaveAttribute('data-src', row.video_url);
+    mockFetchVideoById.mockResolvedValue({ ...row, id: nextId });
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', original] }); });
+    expect(await screen.findByText(nextId)).toHaveAttribute('data-age-restricted', 'true');
+    mockFetchVideoById.mockRejectedValue(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', original] }); });
+    await screen.findByText('Video not found');
   });
 
   it('opens the resolved revision even when a removed featured tab has unrelated fallback rows', async () => {

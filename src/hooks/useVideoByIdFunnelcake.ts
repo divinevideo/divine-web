@@ -39,7 +39,7 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(url.pathname);
   const bareBlob = !!media?.hash && url.pathname.toLowerCase() === `/${media.hash}`;
   if (revision && (!tags || (!videoPath && !bareBlob))) return false;
-  const gif = !revision && video.videoUrl.toLowerCase().endsWith('.gif');
+  const gif = !revision && url.pathname.toLowerCase().endsWith('.gif');
   const explicitUrl = videoPath || (!revision && bareBlob) || gif;
   // Some list and archive projections carry a standalone media field
   // alongside identity tags. Never treat a link parsed from prose as one.
@@ -698,6 +698,19 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       }
       if (!author) {
         const preservedRestrictions = previous?.status === 'matched' ? previous.video : previous?.preservedRestrictions;
+        // The detail client derives the address from tags. An incomplete
+        // refresh of the identical event can still add restrictions, but its
+        // media cannot replace a checked source or reverse a removal.
+        if (bareHexLookup && !video && raw && !raw.d_tag && preservedRestrictions?.vineId
+          && raw.id === preservedRestrictions.id && raw.pubkey === preservedRestrictions.pubkey
+          && raw.kind === preservedRestrictions.kind) {
+          const partial = transformFunnelcakeVideo({ ...raw, d_tag: preservedRestrictions.vineId });
+          if (partial) {
+            const retained = mergeDuplicateRestrictions(preservedRestrictions, partial);
+            if (previous?.status === 'matched') return { status: 'matched', video: retained };
+            if (previous) return { ...previous, preservedRestrictions: retained };
+          }
+        }
         // A 404 or an incomplete verification cannot undo an explicit 410.
         // Only an authoritative match or verified revision restores playback.
         if (!video && removed) return removed;
@@ -713,9 +726,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
-        const sameCheckedEvent = previous?.status === 'matched' && previous.video.id === video.id;
         const partial = isTarget(video) ? !hasDirectMedia(video, raw?.tags)
-          : sameCheckedEvent && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
+          : sameClip && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
         if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
           if (previous?.status === 'matched' && sameClip && previous.video.videoUrl) {

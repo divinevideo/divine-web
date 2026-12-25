@@ -218,6 +218,12 @@ describe('VideoPlayer', () => {
       expect(hlsTestState.moduleLoaded).toBe(false);
     });
 
+    it('renders a GIF with its full query and fragment', () => {
+      const src = 'https://example.com/clip.GIF?version=2#preview';
+      const view = render(<VideoPlayer videoId="gif" src={src} />);
+      expect(view.container.querySelector('img')).toHaveAttribute('src', src);
+    });
+
     it('does not attach HLS after a player unmounts during runtime loading', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const view = render(<VideoPlayer videoId={'b'.repeat(64)} src="https://example.com/video.mp4" hlsUrl="https://example.com/video.m3u8" />);

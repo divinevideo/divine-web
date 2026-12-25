@@ -2032,7 +2032,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
     // Handle GIF format (use img tag)
     const currentUrl = allUrls[currentUrlIndex] || src;
-    if (currentUrl.toLowerCase().endsWith('.gif')) {
+    if (/^[^?#]*\.gif(?:[?#]|$)/i.test(currentUrl)) {
       return (
         <div className={cn('relative overflow-hidden', className)}>
           <img
