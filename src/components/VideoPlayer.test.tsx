@@ -1058,6 +1058,9 @@ describe('VideoPlayer', () => {
           expect(vi.mocked(Hls).mock.calls[0][0]?.loader).toBeUndefined();
           deny(0);
           await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+          const { useDiscoveredAgeRestrictedIds } = await import('@/hooks/useAgeRestrictedPreference');
+          const nextVisit = renderHook(() => useDiscoveredAgeRestrictedIds());
+          expect(nextVisit.result.current.has('gated')).toBe(true);
         }
         const index = known ? 0 : 1;
         expect(vi.mocked(Hls).mock.calls[index][0]?.loader).toBeTypeOf('function');

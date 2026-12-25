@@ -460,6 +460,43 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + ids[2])));
   });
 
+  it('closes the registered fullscreen replacement after a direct 410', async () => {
+    const id = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [{ ...current, id }] });
+    mockFetchVideoById.mockResolvedValue(current);
+    function Queue() {
+      const { state, requestFullscreen } = useFullscreenFeed();
+      return <button onClick={requestFullscreen}>{state.isOpen ? state.videos[0]?.id : 'Closed'}</button>;
+    }
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UnheadProvider head={createHead()}>
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <Queue />
+            <MemoryRouter initialEntries={['/video/' + id + '?source=search&q=clip']}>
+              <Routes><Route path="/video/:id" element={<VideoPage />} /></Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      </UnheadProvider>,
+    );
+    await screen.findByTestId('video-card');
+    fireEvent.click(screen.getByRole('button', { name: 'Closed' }));
+    expect(screen.getByRole('button', { name: current.id })).toBeInTheDocument();
+    mockFetchVideoById.mockRejectedValue(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    await screen.findByText('Video not found');
+    const closed = await screen.findByRole('button', { name: 'Closed' });
+    fireEvent.click(closed);
+    expect(closed).toHaveTextContent('Closed');
+  });
+
   it('plays a verified replacement after a removal even when search still has the old media', async () => {
     const id = 'd'.repeat(64);
     const video = {

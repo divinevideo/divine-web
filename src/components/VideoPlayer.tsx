@@ -332,7 +332,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       refusedHlsUrl === hlsUrl;
     const effectiveHlsUrl = skipHls ? undefined : availableHlsUrl;
     const [protectedManifest, setProtectedManifest] = useState<string>();
-    const needsHlsAuth = isKnownAgeRestricted || (!!effectiveHlsUrl && protectedManifest === effectiveHlsUrl);
+    const manifestRefused = !!effectiveHlsUrl && protectedManifest === effectiveHlsUrl;
+    const needsHlsAuth = isKnownAgeRestricted || manifestRefused;
+    useEffect(() => {
+      if (manifestRefused) markAgeRestricted(videoData ?? videoId);
+    }, [manifestRefused, videoData, videoId]);
 
     // Mobile-specific state
     const [touchState, setTouchState] = useState<TouchState | null>(null);

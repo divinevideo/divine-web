@@ -311,9 +311,12 @@ during playback. Only addressable kinds share discoveries across event IDs.
 A verified revision takes precedence over a stale feed match. The replaced
 row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.
-Playback refusals do not turn on poster authentication. A verified viewer
-can retry a refused unsigned Divine HLS manifest once with authentication.
-A matching cached feed slot keeps its neighbours when replaced.
+Playback refusals do not turn on poster authentication. With hls.js a verified
+viewer gets one automatic authenticated retry after a refused unsigned
+Divine manifest. Native HLS cannot attach these headers. A refusal records
+the viewer gate in either player layout, even for a verified viewer.
+A matching cached feed slot keeps its neighbours when replaced. Removal
+releases the registered fullscreen queue and closes the replacement.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses
 until an authoritative match or verified revision restores playback.

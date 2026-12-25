@@ -1093,7 +1093,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Filled by PlaybackStateMirror; the page itself stays off the context.
   const playbackRef = useRef<VideoPlaybackContextType | null>(null);
   const [autoPlayActiveVideoId, setAutoPlayActiveVideoId] = useState<string | null>(null);
-  const { state: fullscreenState, enterFullscreen, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
+  // Let useCompilationFullscreen release its own queue when removal empties
+  // it. Registering an empty queue here would invalidate its close callback.
+  const { state: fullscreenState, enterFullscreen, exitFullscreen } = useFullscreenFeed();
   useEffect(() => {
     if (!isRequestedVideoRemoved) return;
     if (
@@ -1102,7 +1104,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ) {
       exitFullscreen(fullscreenState.requestId);
     }
-    setVideosForFullscreen([], undefined, false);
   }, [
     lookupId,
     standardPlayback.directRevision?.id,
@@ -1111,7 +1112,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     fullscreenState.requestId,
     fullscreenState.videos,
     isRequestedVideoRemoved,
-    setVideosForFullscreen,
   ]);
 
   // Tracked only with Auto-play on. Play all reads the live clip when clicked.
