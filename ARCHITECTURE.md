@@ -512,10 +512,10 @@ five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
 divine-router sends the apex and every vanity subdomain to this worker under
 one backend `Host`, passing the visitor's host in `X-Original-Host` and
-`X-Forwarded-Host`. `/sw.js`, `/api/report` and `/api/auth/persist-cookie` are
-answered before the subdomain branch, so they work the same on every host. The
-subdomain branch then answers every other path, so `index.js`
-adds both headers to `Vary` on every response
+`X-Forwarded-Host`. `/sw.js`, `/api/auth/time`, `/api/report` and
+`/api/auth/persist-cookie` are answered before the subdomain branch, so they
+work the same on every host. The subdomain branch then answers every other
+path, so `index.js` adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
