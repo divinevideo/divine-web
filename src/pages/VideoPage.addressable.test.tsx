@@ -61,6 +61,7 @@ function matchesFilter(event: NostrEvent, filter: NostrFilter): boolean {
 
 const mockClassics = vi.hoisted(() => vi.fn());
 vi.mock('@/data/iconicClassics', () => ({ getPreburnedIconicClassics: mockClassics }));
+const mockTrending = vi.hoisted(() => vi.fn());
 const mockRecommendations = vi.hoisted(() => vi.fn());
 const viewer = vi.hoisted(() => ({ user: undefined as { pubkey: string } | undefined }));
 const mockReq = vi.hoisted(() => vi.fn());
@@ -69,6 +70,7 @@ vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mockQuery
 vi.mock('@/lib/funnelcakeClient', () => ({
   fetchVideoById: mockFetchVideoById,
   fetchRecommendations: mockRecommendations,
+  fetchVideosV2: mockTrending,
   fetchVideos: async () => ({ videos: [], has_more: false }),
   // The author's newest videos do not include this one, so after REST
   // answers with another account's video only the relay can find it.
@@ -156,6 +158,7 @@ describe('VideoPage author-named video links', () => {
     Element.prototype.scrollIntoView = vi.fn();
     viewer.user = undefined;
     mockClassics.mockReset().mockReturnValue([]);
+    mockTrending.mockReset().mockResolvedValue({ videos: [], has_more: false });
     mockRecommendations.mockReset();
     peopleList.data = null;
     relayEvents.length = 0;
@@ -411,6 +414,46 @@ describe('VideoPage author-named video links', () => {
     expect(screen.queryByText(muted.id)).toBeNull();
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + next.id)));
+  });
+
+  it('pages past the first Trending relay window without replacing the checked clip', async () => {
+    const rows = Array.from({ length: 21 }, (_, index) => ({
+      id: (index + 1).toString(16).padStart(64, '0'), pubkey: AUTHOR, kind: 34236,
+      created_at: 1_700_000_000, d_tag: 'clip-' + index, video_url: 'https://media.example/' + index + '.mp4',
+    }));
+    const checked = { ...rows[0], video_url: 'https://media.example/checked.mp4' };
+    mockFetchVideoById.mockResolvedValue(checked);
+    mockTrending.mockImplementation(async (_url, { before, sort }) => {
+      if (sort !== 'loops') return { videos: [] };
+      if (!before) return { videos: rows.slice(0, 12), next_cursor: 'next-page', has_more: true };
+      return { videos: before === 'next-page' ? rows.slice(12) : [], has_more: false };
+    });
+    function Queue() {
+      const { state, onLoadMore, hasMore } = useFullscreenFeed();
+      return <button disabled={!hasMore} onClick={onLoadMore}
+        data-selected={state.videos[state.startIndex]?.videoUrl} data-last={state.videos.at(-1)?.id}>Continue</button>;
+    }
+    client = new QueryClient();
+    render(
+      <UnheadProvider head={createHead()}>
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <Queue />
+            <MemoryRouter initialEntries={['/video/' + checked.id + '?source=trending&sort=top&play=compilation&event=' + checked.id]}>
+              <Routes><Route path="/video/:id" element={<VideoPage />} /></Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      </UnheadProvider>,
+    );
+    const queue = screen.getByRole('button', { name: 'Continue' });
+    await waitFor(() => expect(queue).toHaveAttribute('data-selected', checked.video_url));
+    expect(queue).toBeEnabled();
+    fireEvent.click(queue);
+    await waitFor(() => expect(queue).toHaveAttribute('data-last', rows[20].id));
+    expect(queue).toHaveAttribute('data-selected', checked.video_url);
+    expect(queue).toBeDisabled();
+    expect(reportFallback).not.toHaveBeenCalled();
   });
 
   it.each(['hot', 'top'])('keeps the selected Trending sort in the checked queue (%s)', async sort => {

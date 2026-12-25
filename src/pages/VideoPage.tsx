@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { VideoCard } from '@/components/VideoCard';
 import { MobileAppLink } from '@/components/MobileAppLink';
-import { isPopularRestorationsEnabled } from '@/config/feed';
+import { isPopularRestorationsEnabled, mapToFunnelcakeSortMode } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { getFunnelcakeUrl } from '@/config/relays';
@@ -270,7 +270,7 @@ type VideoPageProps =
 export function VideoPage(props: VideoPageProps = {}) {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
-  if (context?.source === 'foryou' || context?.source === 'classics') {
+  if (context && ['foryou', 'classics', 'trending', 'discovery', 'recent', 'home'].includes(context.source)) {
     return <DiscoveryVideoPage context={context} {...props} />;
   }
   if (context?.source === 'restorations') {
@@ -284,12 +284,26 @@ export function VideoPage(props: VideoPageProps = {}) {
 function DiscoveryVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
   const { config } = useAppContext();
   const { user } = useCurrentUser();
-  const isPersonalized = context.source === 'foryou';
+  const [params] = useSearchParams();
+  const { id } = useParams<{ id: string }>();
+  const { source, sortMode } = context;
+  const discovery = source === 'foryou' || source === 'classics';
+  const compilation = params.get('play') === 'compilation' && isHex64(params.get('event') ?? '')
+    && !params.get('author') && !props.archiveEventId && isHex64(props.videoId ?? id ?? '');
+  const enabled = (discovery || compilation) && ((source !== 'foryou' && source !== 'home') || !!user?.pubkey);
+  const feedType = source === 'foryou' ? 'recommendations'
+    : source === 'classics' || source === 'home' || source === 'recent' ? source : 'trending';
   const feed = useInfiniteVideosFunnelcake({
-    feedType: isPersonalized ? 'recommendations' : 'classics',
+    feedType,
+    enabled,
+    pubkey: source === 'home' ? user?.pubkey : undefined,
+    sortMode: discovery || sortMode === 'relevance' ? undefined : mapToFunnelcakeSortMode(sortMode),
     apiUrl: getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl(),
   });
-  const discoveryFeed = isPersonalized && !user?.pubkey ? undefined : feed;
+  // Keep the relay fallback if the source is unavailable. A populated
+  // source retains its own cursor and can continue past the relay window.
+  const discoveryFeed = enabled && (discovery || feed.isLoading || feed.data?.pages.some(page => page.videos.length))
+    ? feed : undefined;
   return <VideoPageContent context={context} discoveryFeed={discoveryFeed} {...props} />;
 }
 
