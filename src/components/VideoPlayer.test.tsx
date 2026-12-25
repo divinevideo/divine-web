@@ -1488,6 +1488,30 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it.each([401, 403])('keeps an external signed MP4 redirect (%i) off the next public revision', async status => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const { isDiscoveredAgeRestricted } = await import('@/hooks/useAgeRestrictedPreference');
+      const verification = { ...useAdultVerification(), isVerified: true, getAuthHeader: vi.fn().mockResolvedValue('Nostr test') };
+      const video = {
+        id: 'old-clip', pubkey: 'author', kind: 34236, vineId: 'mp4-redirect', createdAt: 0, content: '',
+        videoUrl: 'https://media.divine.video/old.mp4', hashtags: [], reposts: [], isVineMigrated: false,
+      };
+      const response = new Response(null, { status });
+      Object.defineProperties(response, { redirected: { value: true }, url: { value: 'https://other.example/file.mp4' } });
+      const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+      try {
+        await vi.mocked(useAdultVerification).withImplementation(() => verification, async () => {
+          render(<VideoPlayer videoId={video.id} src={video.videoUrl} videoData={{ ...video, ageRestricted: true }} />);
+          await screen.findByRole('button', { name: 'Retry' });
+          expect(request).toHaveBeenCalledTimes(1);
+          expect(isDiscoveredAgeRestricted({ ...video, id: 'new-clip' })).toBe(false);
+          expect(screen.queryByTestId('age-restricted-media-placeholder')).toBeNull();
+        });
+      } finally {
+        request.mockRestore();
+      }
+    });
+
     it('does not retry age verification indefinitely for already verified viewers when media fetch returns 401', async () => {
       const getAuthHeader = vi.fn().mockResolvedValue('Nostr test-auth-header');
       const fetchSpy = vi.fn().mockResolvedValue({

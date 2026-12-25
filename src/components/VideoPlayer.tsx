@@ -1918,11 +1918,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     };
                   } else if (response.status === 401 || response.status === 403) {
                     debugError(`[VideoPlayer ${videoId}] Auth failed even with NIP-98 (${response.status})`);
-                    if (isAdultVerified) {
-                      setDenial('protected');
-                    } else {
-                      setAuthRequiredUrl(currentUrl);
-                    }
+                    if (abortController.signal.aborted) return;
+                    const finalUrl = response.url || (response.redirected ? '' : currentUrl);
+                    setDenial(isDivineMediaOrigin(finalUrl) ? 'protected' : 'external');
                     setIsLoading(false);
                   } else if (currentUrlIndex < allUrls.length - 1) {
                     debugError(`[VideoPlayer ${videoId}] Fetch failed: ${response.status}, trying next URL`);
