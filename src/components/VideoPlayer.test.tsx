@@ -1073,14 +1073,18 @@ describe('VideoPlayer', () => {
       }
     });
 
-    it('removes both posters when verified HLS playback needs a retry', async () => {
+    it.each([
+      ['https://example.com/video.m3u8', 'https://example.com/piece.ts', false],
+      ['https://media.divine.video/video.m3u8', 'https://example.com/piece.ts', false],
+      ['https://media.divine.video/video.m3u8', 'https://media.divine.video/piece.ts', true],
+    ] as const)('removes posters and classifies the refused HLS resource on %s (%s)', async (manifest, resource, gated) => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       const verification = useAdultVerification();
       hlsTestState.isSupported.mockReturnValue(true);
       const posterUrl = 'https://example.com/hls-auth-poster.jpg';
       await vi.mocked(useAdultVerification).withImplementation(() => ({ ...verification, isVerified: true }), async () => {
         const { container } = render(<VideoPlayer videoId="hls-auth-poster" src="https://example.com/video.mp4"
-          hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+          hlsUrl={manifest} poster={posterUrl} isPriority />);
 
         await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
         const video = container.querySelector('video');
@@ -1088,12 +1092,12 @@ describe('VideoPlayer', () => {
         expect(video).toHaveAttribute('poster', posterUrl);
         expect(container.querySelector(posterSelector)).toBeInTheDocument();
 
-        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { response: { code: 403 } }));
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { details: 'fragLoadError', response: { code: 403, url: resource } }));
 
         expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
         expect(video).not.toHaveAttribute('poster');
         expect(container.querySelector(posterSelector)).not.toBeInTheDocument();
-        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('hls-auth-poster');
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]').includes('hls-auth-poster')).toBe(gated);
       });
     });
 

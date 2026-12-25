@@ -529,7 +529,7 @@ describe('VideoPage author-named video links', () => {
     };
     const path = '/video/' + id + '?source=search&q=clip';
     mockFetchVideoById.mockResolvedValue(video);
-    mockSearchVideos.mockResolvedValue({ videos: [video] });
+    mockSearchVideos.mockResolvedValue({ videos: [{ ...video, age_restricted: true }] });
     client = renderAt(path);
     await screen.findByText(id);
     await waitFor(() => expect(client?.isFetching()).toBe(0));
@@ -542,8 +542,12 @@ describe('VideoPage author-named video links', () => {
     await act(async () => { reject(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true })); });
     await screen.findByText('Video not found');
     expect(screen.queryByTestId('video-card')).toBeNull();
+    mockFetchVideoById.mockResolvedValue({ ...video, video_url: 'https://media.example/restored.mp4' });
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
-    expect(await screen.findByText(id)).toBeInTheDocument();
+    const restored = await screen.findByText(id);
+    expect(restored).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
+    expect(restored).toHaveAttribute('data-age-restricted', 'true');
+    expect(restored).toHaveAttribute('data-media-auth', 'false');
   });
 
   it('keeps a 410 through a direct miss even if a stale profile row could match', async () => {

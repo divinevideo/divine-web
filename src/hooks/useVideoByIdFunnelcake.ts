@@ -743,7 +743,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     [directPreservedRestrictions, directRevision, directVideo],
   );
   const video = useMemo(() => {
-    if (directVideo && routeTarget && !matchesVideoTarget(directVideo, routeTarget)) {
+    if (directVideo && routeTarget && (!matchesVideoTarget(directVideo, routeTarget)
+      || (bareHexLookup && directVideo.id === contextVideo?.id))) {
       // A verified revision replaces even a cached exact row. The old row
       // can still contribute restrictions, never its stale media URL.
       let merged = directVideo;
@@ -764,13 +765,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       return merged;
     }
     return directVideo;
-  }, [contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
+  }, [bareHexLookup, contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
     if (!baseVideos || directModerationSources.length === 0) return baseVideos;
     let changed = false;
     const merged = baseVideos.map((item) => {
-      let next = item;
+      // A restored direct event can carry corrected URLs even with the same ID.
+      const restored = bareHexLookup && directVideo && directVideo.id === item.id;
+      let next = restored
+        ? mergeDuplicateRestrictions({ ...directVideo, navigationIndex: (item as NavigationVideo).navigationIndex }, item)
+        : item;
       const itemKey = videoAddress(item);
       for (const source of directModerationSources) {
         if (next.id === source.id || itemKey === videoAddress(source)) {
@@ -781,7 +786,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       return next;
     });
     return changed ? merged : baseVideos;
-  }, [baseVideos, directModerationSources]);
+  }, [bareHexLookup, baseVideos, directModerationSources, directVideo]);
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';

@@ -8,6 +8,16 @@ import { getPrimaryHlsUrl } from '@/lib/videoParser';
 import type { ParsedVideoData } from '@/types/video';
 
 const DIVINE_MEDIA_HOSTNAME = 'media.divine.video';
+export function isDivineMediaOrigin(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === 'https://' + DIVINE_MEDIA_HOSTNAME && parsed.protocol === 'https:'
+      && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
 const ORIGINAL_BLOB_PATH = /^\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 const PROGRESSIVE_RENDITION_PATH = /^\/([0-9a-f]{64})\/(480p|720p)\.mp4$/i;
 const HLS_PLAYLIST_PATH = /^\/[0-9a-f]{64}\/hls\/[^/]+\.m3u8$/i;

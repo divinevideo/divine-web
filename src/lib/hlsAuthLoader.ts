@@ -1,6 +1,7 @@
 // ABOUTME: Custom HLS.js loader that adds viewer auth headers to each request
 // ABOUTME: Delegates protocol choice (Blossom vs NIP-98) to the passed-in generator
 
+import { isDivineMediaOrigin } from './divineMediaUrls';
 import Hls, { type HlsConfig, type LoaderContext, type LoaderConfiguration, type LoaderCallbacks, type Loader } from 'hls.js';
 
 type AuthHeaderGenerator = (url: string, method?: string) => Promise<string | null>;
@@ -29,6 +30,11 @@ export function createAuthLoader(getAuthHeader: AuthHeaderGenerator): LoaderCons
       config: LoaderConfiguration,
       callbacks: LoaderCallbacks<LoaderContext>
     ): void {
+      // The manifest and its individual resources can have different origins.
+      if (!isDivineMediaOrigin(context.url)) {
+        super.load(context, config, callbacks);
+        return;
+      }
       // Generate auth header for this specific URL (fire and forget, then call parent)
       // Segments are URL-addressed; no sha256 hint is available per segment.
       this.authHeaderGenerator(context.url, 'GET')

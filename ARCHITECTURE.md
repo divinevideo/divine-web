@@ -314,7 +314,11 @@ after verification only for the refused event and source combination.
 Playback refusals do not turn on poster authentication. With hls.js a verified
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records
-the viewer gate in either player layout, even for a verified viewer.
+the viewer gate in either player layout, even for a verified viewer, only
+when the failed resource belongs to Divine media. Other hosts can retry
+without setting an age gate. The hls.js loader checks the HTTPS media
+origin separately for each request. A restored exact event also uses its
+direct media URLs and keeps stricter warnings from its original slot.
 A matching cached feed slot keeps its neighbours when replaced. Play all
 uses the checked detail queue with an exact event anchor. Removal
 releases the registered fullscreen queue and closes the replacement.
