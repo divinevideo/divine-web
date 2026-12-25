@@ -510,7 +510,7 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   // window arrives. Only use the relay for neighbours on relay-backed feeds.
   const loadCompilationQueue = !!effectiveNavigationContext && !archiveEventId && !routeAuthor
     && !routeTarget.eventId && anchor === lookupId && !standardPlayback.contextVideos
-    && !['profile', 'hashtag', 'search', 'featured', 'foryou', 'classics', 'video-list'].includes(effectiveNavigationContext.source);
+    && ['home', 'trending', 'discovery', 'recent', 'people-list'].includes(effectiveNavigationContext.source);
   const shouldEnableWebsocketNavigation = (!resolvedRevision || loadCompilationQueue) && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo || loadCompilationQueue ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)

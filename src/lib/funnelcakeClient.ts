@@ -25,7 +25,7 @@ import type { NostrEvent, NostrSigner } from '@nostrify/nostrify';
 import { createNip98AuthHeader } from '@/lib/nip98Auth';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 import { extractVideoMetadata } from '@/lib/videoParser';
-import { ArchiveLookupRejectedError, archiveMediaHash, checkArchiveMedia, divineMediaHash } from './archiveMedia';
+import { ArchiveLookupRejectedError, checkArchiveMedia, divineMediaHash, resolveMediaHash } from './archiveMedia';
 import { shareRequest } from '@/lib/sharedRequest';
 
 /**
@@ -941,7 +941,8 @@ export async function fetchVideoById(
         const verifyMedia = options?.verifyArchiveMedia && event.id === identifier;
         // Bind the hash to the selected URL. A different rendition can
         // declare a different hash even on the same event.
-        const mediaHash = archiveMediaHash(response, metadata?.url);
+        const selectedHash = resolveMediaHash(response, metadata?.url);
+        const mediaHash = selectedHash ?? undefined;
         const mediaDecision = verifyMedia
           ? await checkArchiveMedia(mediaHash, url => fetch(url, {
             signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
@@ -967,6 +968,7 @@ export async function fetchVideoById(
           thumbnail: metadata ? metadata.thumbnailUrl || getTag('image') || getTag('thumb') : undefined,
           video_url: metadata?.url ?? '',
           ...(mediaHash && { sha256: mediaHash }),
+          ...(selectedHash === null && { mediaHashConflict: true }),
           ...(!verifyMedia && metadata?.fallbackUrls && { fallbackVideoUrls: metadata.fallbackUrls }),
           hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
             ? metadata?.hlsUrl : undefined,

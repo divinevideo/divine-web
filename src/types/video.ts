@@ -161,6 +161,7 @@ export interface ParsedVideoData {
   title?: string;
   duration?: number;
   dimensions?: string; // Video dimensions from imeta dim tag (e.g., "1080x1920")
+  mediaHashConflict?: boolean; // Conflicting evidence cannot support a copied proof verdict.
   sha256?: string; // Content hash from imeta x or Divine-hosted media URL
   ageRestricted?: boolean;
   // A different revision needs an adult viewer. It cannot authorize this media.

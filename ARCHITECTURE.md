@@ -317,7 +317,7 @@ the decision unchanged. Store decisions by event ID.
 A checked exact event takes precedence over a tag-only match. A profile
 fallback can add restrictions without displacing a previously checked
 source. When the profile is the only source, a refresh can update its URL.
-Keep archive metadata from an exact list row. If a direct lookup omits the proof verdict, keep a verified verdict only for the same event and unchanged playable sources. An incomplete refresh of
+Keep archive metadata from an exact list row. If a direct lookup omits the proof verdict, keep a verified verdict only for the same event and unchanged playable sources. Conflicting hash declarations block proof reuse even when the filename resembles a hash. An incomplete refresh of
 the same event or a newer revision at
 the same address can add warnings without replacing checked media.
 When a checked event leaves the source window, an exact Play all link
@@ -328,6 +328,8 @@ its neighbours. Featured, Classics and For You links use the page number and raw
 slot within the page so an opaque cursor can be replayed within the five-page
 limit. Cache recommendations by viewer. Retain the original page position on
 grid and feed links even when the visible list has fewer rows.
+Popular and Category links lack the original feed settings. Play the
+selected clip alone instead of attaching unrelated relay results.
 Check that selected event before restoring the queue. Keep its declared MP4
 mirrors and retain checked sources across a temporary miss. A direct 410
 still removes the clip. Reload
@@ -350,7 +352,7 @@ response omits it. Use its text-track tag when no caption field is projected. Wi
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records
 the viewer gate in either player layout, even for a verified viewer, only
-when the failed resource belongs to Divine media. Other hosts can retry
+when the final response after redirects belongs to Divine media. Other hosts can retry
 without setting an age gate. The hls.js loader checks the HTTPS media
 origin separately for each request. Progressive retries resume at the refused
 URL and check the same origin before authentication. A restored exact

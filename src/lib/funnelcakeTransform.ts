@@ -119,6 +119,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     // Validated before it wins: a truthy but malformed backend hash would
     // otherwise shadow the URL-derived one, and downstream moderation lookups
     // silently no-op on anything that is not 64 hex.
+    ...(raw.mediaHashConflict && { mediaHashConflict: true }),
     sha256: normalizeSha256(raw.sha256) ?? extractSha256FromVideoUrl(raw.video_url),
     ageRestricted: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
     hashtags,
@@ -215,6 +216,7 @@ export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): 
   // A projection may omit the backend verdict. Only reuse verified proof
   // for the exact event and playable sources it described.
   const keepProof = !direct.proofVerdict && row.proofVerdict === 'verified'
+    && !direct.mediaHashConflict && !row.mediaHashConflict
     && direct.pubkey === row.pubkey && direct.kind === row.kind && !!direct.videoUrl
     && mediaAuthKey({ ...direct, thumbnailUrl: undefined, textTrackRef: undefined })
       === mediaAuthKey({ ...row, thumbnailUrl: undefined, textTrackRef: undefined });

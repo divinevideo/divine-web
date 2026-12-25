@@ -1783,7 +1783,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                   debugError(`[VideoPlayer ${videoId}] Auth required (${data.response.code})`);
                   if (abortController.signal.aborted || hlsRef.current !== hls) return;
                   const manifestFailed = data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR;
-                  const failedUrl = data.response.url || data.url || data.context?.url || data.frag?.url
+                  // hls.js may report the original request URL for XHR errors.
+                  // Classify the server that actually returned the refusal.
+                  const network = data.networkDetails as { responseURL?: string; url?: string } | null | undefined;
+                  const failedUrl = network?.responseURL || network?.url || data.response.url
+                    || data.url || data.context?.url || data.frag?.url
                     || (manifestFailed ? effectiveHlsUrl : undefined);
                   const divineRefusal = failedUrl && isDivineMediaOrigin(failedUrl);
                   if (!divineRefusal && isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {

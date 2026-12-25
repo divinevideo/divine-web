@@ -96,8 +96,8 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const feedTypeForWebSocket: WebSocketFeedType | undefined = (() => {
     if (!context) return undefined;
     if (isPeopleListContext || isVideoListContext) return 'discovery';
-    if (context.source === 'foryou' || context.source === 'classics') return undefined;
-    if (context.source === 'popular') return 'trending';
+    if (context.source === 'foryou' || context.source === 'classics'
+      || context.source === 'popular' || context.source === 'category') return undefined;
     if (context.source === 'search') return 'discovery';
     if (
       context.source === 'hashtag' ||
@@ -105,8 +105,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
       context.source === 'discovery' ||
       context.source === 'home' ||
       context.source === 'trending' ||
-      context.source === 'recent' ||
-      context.source === 'category'
+      context.source === 'recent'
     ) {
       return context.source;
     }

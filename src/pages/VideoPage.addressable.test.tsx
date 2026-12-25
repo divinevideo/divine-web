@@ -851,6 +851,19 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(id)).toHaveAttribute('data-src', url);
   });
 
+  it.each(['url', 'imeta'])('plays an explicit MP4 with a generic binary MIME in %s', async form => {
+    const id = 'd'.repeat(64);
+    const url = 'https://media.example/clip.mp4';
+    const mime = 'application/octet-stream; charset=binary';
+    const tags = form === 'url' ? [['url', url], ['m', mime]] : [['imeta', 'url ' + url, 'm ' + mime]];
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG, video_url: url,
+      tags: [['d', SHARED_D_TAG], ...tags],
+    });
+    client = renderAt('/video/' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', url);
+  });
+
   it('plays an exact event with a declared extensionless HLS source and no relay copy', async () => {
     const id = 'd'.repeat(64);
     const url = 'https://media.example/stream';
@@ -1222,6 +1235,21 @@ describe('VideoPage author-named video links', () => {
     const expected = profile ? 'profile' : id;
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveAttribute('data-src', 'https://media.example/' + expected + '.mp4'));
     expect(window.__DIVINE_FEED__).toBeUndefined();
+  });
+
+  it.each(['popular', 'category'])('does not attach an unrelated relay queue to a shared %s clip', async source => {
+    const id = 'd'.repeat(64);
+    const unrelated = 'f'.repeat(64);
+    relayEvents.push(videoEvent(AUTHOR, id), videoEvent(SQUATTER, unrelated));
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/checked.mp4',
+    });
+    client = renderAt('/video/' + id + '?source=' + source + '&play=compilation&event=' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', 'https://media.example/checked.mp4');
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(screen.queryByText(unrelated)).toBeNull();
   });
 
   it('restores the Classics queue on a cold compilation without unrelated relay uploads', async () => {

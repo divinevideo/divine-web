@@ -1120,6 +1120,24 @@ describe('VideoPlayer', () => {
   });
 
   describe('protected media auth failures', () => {
+    it.each(['responseURL', 'url'])('uses the final HLS response origin from %s on a redirect', async field => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const verification = { ...useAdultVerification(), isVerified: true };
+      const manifest = 'https://media.divine.video/clip/hls/master.m3u8';
+      hlsTestState.isSupported.mockReturnValue(true);
+      await vi.mocked(useAdultVerification).withImplementation(() => verification, async () => {
+        render(<VideoPlayer videoId="redirected" src={manifest} hlsUrl={manifest} isPriority />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', {
+          details: 'manifestLoadError', response: { code: 403, url: manifest },
+          networkDetails: { [field]: 'https://other.example/stream.m3u8' },
+        }));
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(hlsTestState.instances).toHaveLength(1);
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).not.toContain('redirected');
+      });
+    });
+
     it('records a refused Divine segment under an alternate playlist', async () => {
       const { getCachedBunnyPlaybackPaths } = await import('@/lib/bunnyPlayback');
       const path = '/' + 'b2'.repeat(32) + '/hls/master.m3u8';

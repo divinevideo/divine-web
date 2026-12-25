@@ -669,6 +669,28 @@ describe('funnelcakeClient', () => {
       expect(restored.proofVerdict).toBe(state === 'matching' ? 'verified' : undefined);
     });
 
+    it.each(['media.example', 'media.divine.video'])('does not inherit proof from a filename after an ambiguous hash on %s', async host => {
+      const { restoreExactRow, transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const id = 'c'.repeat(64);
+      const sha256 = 'a'.repeat(64);
+      const url = 'https://' + host + '/' + sha256 + '.mp4';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [['d', 'clip'], ['imeta', 'url ' + url, 'm video/mp4', 'x ' + sha256, 'x ' + 'b'.repeat(64)]],
+        },
+        stats: {},
+      }));
+      const direct = transformFunnelcakeVideo((await fetchVideoById(API_URL, id))!)!;
+      const row = transformFunnelcakeVideo({
+        id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, d_tag: 'clip', video_url: url, sha256,
+        hls_url: direct.hlsUrl,
+      })!;
+      expect(restoreExactRow(direct, {
+        ...row, proofVerdict: 'verified', proofMode: { level: 'verified_web' },
+      }).proofVerdict).toBeUndefined();
+    });
+
     it.each(['standalone', 'imeta'])('selects HLS for an extensionless %s URL with a playlist MIME tag', async form => {
       const { getInitialHlsUrl } = await import('./divineMediaUrls');
       const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');

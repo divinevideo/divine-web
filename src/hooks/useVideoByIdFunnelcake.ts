@@ -41,7 +41,12 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   if (revision && (!tags || (!videoPath && !bareBlob))) return false;
   const gif = !revision && url.pathname.toLowerCase().endsWith('.gif');
   const explicitUrl = videoPath || (!revision && (bareBlob || gif || /\.(mpd|avi|mkv|ogv|ogg)$/i.test(url.pathname)));
-  const isVideoMime = (value: string) => /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$))/i.test(value);
+  const isVideoMime = (value: string) => {
+    const mime = value.split(';', 1)[0].trim().toLowerCase();
+    return mime.startsWith('video/') || /^application\/(?:vnd\.apple\.|x-)?mpegurl$/.test(mime)
+      || (!revision && explicitUrl && mime === 'application/octet-stream')
+      || (gif && mime === 'image/gif');
+  };
   // The event parser supports extensionless media. A named source on
   // the exact event is stronger evidence than a URL found in its caption.
   const namedSource = !revision && !/\.(jpe?g|png|webp|avif|svg|html?|json|vtt|srt)$/i.test(url.pathname);
@@ -57,12 +62,11 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   return tags.some(tag => {
     if (tag[0] === 'url' || (!revision && tag[0] === 'r')) {
       if (tag[1] !== video.videoUrl) return false;
-      if (declaredType) return isVideoMime(declaredType) || (gif && declaredType.toLowerCase() === 'image/gif');
+      if (declaredType) return isVideoMime(declaredType);
       return explicitUrl || (tag[0] === 'url' && namedSource);
     }
     const meta = parseImetaTag(tag);
     if (!meta || meta.url !== video.videoUrl) return false;
-    if (gif && meta.mimeType?.toLowerCase() === 'image/gif') return true;
     return meta.mimeType ? isVideoMime(meta.mimeType) : explicitUrl || namedSource;
   });
 }
