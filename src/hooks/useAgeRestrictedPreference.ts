@@ -11,6 +11,7 @@ const NEVER_HIDE = () => false;
 export interface AgeRestrictedVideo {
   id: string;
   ageRestricted?: boolean;
+  inheritedAgeRestriction?: boolean;
   contentWarnings?: readonly ContentWarningLabel[];
   pubkey?: string;
   kind?: number;
@@ -82,7 +83,7 @@ export function useAgeRestrictedPreference() {
   const { hideAgeRestricted, setHideAgeRestricted } = useAgeRestrictedHideChoice();
   const discoveredIds = useDiscoveredAgeRestrictedIds(hideAgeRestricted);
   const shouldHideVideo = useMemo(() => hideAgeRestricted
-    ? (video: AgeRestrictedVideo) => video.ageRestricted === true || contentWarningsRequireAge(video.contentWarnings) || discoveredIds.has(discoveryKey(video)) || discoveredIds.has(video.id)
+    ? (video: AgeRestrictedVideo) => video.ageRestricted === true || video.inheritedAgeRestriction === true || contentWarningsRequireAge(video.contentWarnings) || discoveredIds.has(discoveryKey(video)) || discoveredIds.has(video.id)
     : NEVER_HIDE, [hideAgeRestricted, discoveredIds]);
 
   return { hideAgeRestricted, setHideAgeRestricted, markAgeRestricted, shouldHideVideo };

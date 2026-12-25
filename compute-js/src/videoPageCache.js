@@ -1,6 +1,7 @@
 // ABOUTME: KV stale-while-revalidate handler for edge-rendered video pages
 // ABOUTME: Purges cached entries on definite 404/410 takedowns while serving stale only on transient errors
 
+import { decodeRouteId } from './videoMetadata.js';
 import { getStaticAssetCacheKey } from './staticContent.js';
 
 const VIDEO_PAGE_CACHE_TTL_SECONDS = 300;
@@ -29,9 +30,11 @@ export async function resolveCachedVideoPage({
 }) {
   // An author-held page has its own prefix, so no plain video ID can be spelled
   // to read or overwrite it.
+  // Old bare-ID entries may contain autoplay markup for an unchecked revision.
+  const bareHex = !isLegacyAlias && /^[0-9a-f]{64}$/i.test(decodeRouteId(videoId));
   const CACHE_KEY = author
     ? `page:video-by:${author}:${videoId}`
-    : `page:${isLegacyAlias ? 'v' : 'video'}:${videoId}`;
+    : `page:${isLegacyAlias ? 'v' : bareHex ? 'video-verified' : 'video'}:${videoId}`;
   const assetKey = getStaticAssetCacheKey(staticAssets);
 
   let staleEntry = null;

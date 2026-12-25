@@ -159,6 +159,8 @@ export interface ParsedVideoData {
   dimensions?: string; // Video dimensions from imeta dim tag (e.g., "1080x1920")
   sha256?: string; // Content hash from imeta x or Divine-hosted media URL
   ageRestricted?: boolean;
+  // A different revision needs an adult viewer. It cannot authorize this media.
+  inheritedAgeRestriction?: boolean;
   // The creator's own content-warning labels (absent when none); see src/lib/contentWarnings.ts
   contentWarnings?: ContentWarningLabel[];
   hashtags: string[];

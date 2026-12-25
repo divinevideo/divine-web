@@ -98,6 +98,11 @@ vi.mock('@/components/ui/badge', () => ({
   Badge: ({ children, ...props }: HTMLAttributes<HTMLSpanElement>) => <span {...props}>{children}</span>,
 }));
 
+function VideoRouteProbe() {
+  const location = useLocation();
+  return <div data-testid="video-page">{location.pathname}</div>;
+}
+
 function PeopleListRouteProbe() {
   const location = useLocation();
   return <div data-testid="people-list-page">People list page {location.search}</div>;
@@ -118,7 +123,7 @@ function renderPage(initialEntries: string[]) {
           <Route path="/event/a/:kind/:pubkey/:identifier" element={<EventPage />} />
           <Route path="/list/:pubkey/:listId" element={<div data-testid="list-page">List page</div>} />
           <Route path="/people-lists/:pubkey/:listId" element={<PeopleListRouteProbe />} />
-          <Route path="/video/:id" element={<div data-testid="video-page">Video page</div>} />
+          <Route path="/video/:id" element={<VideoRouteProbe />} />
           <Route path="/profile/:npub" element={<div data-testid="profile-page">Profile page</div>} />
           <Route path="/t/:tag" element={<div data-testid="tag-page">Tag page</div>} />
         </Routes>
@@ -175,6 +180,28 @@ describe('EventPage', () => {
     renderPage([`/event/a/30023/${'f'.repeat(64)}/my-post/`]);
     await waitFor(() => expect(mockFetchAddressableEvent).toHaveBeenCalled());
     expect(mockFetchAddressableEvent.mock.calls[0][1]).toMatchObject({ identifier: 'my-post' });
+  });
+
+  it('keeps an exact event link pinned through the video redirect', async () => {
+    const id = 'b'.repeat(64);
+    mockFetchEventById.mockResolvedValue({
+      id, pubkey: 'a'.repeat(64), created_at: 1_700_000_000, kind: 34236,
+      tags: [['d', 'clip']], content: '', sig: '1'.repeat(128),
+    });
+    renderPage([`/event/${id}`]);
+    expect(await screen.findByTestId('video-page')).toHaveTextContent(`/video/${nip19.noteEncode(id)}`);
+  });
+
+  it('retains the admitted relay from a kindless event link in the exact video route', async () => {
+    const id = 'b'.repeat(64);
+    const relay = 'wss://relay.example';
+    mockFetchEventById.mockResolvedValue({
+      id, pubkey: 'a'.repeat(64), created_at: 1_700_000_000, kind: 34236,
+      tags: [['d', 'clip']], content: '', sig: '1'.repeat(128),
+    });
+    renderPage([`/event/${id}?relays=${encodeURIComponent(relay)}`]);
+    const ref = nip19.neventEncode({ id, relays: [relay] });
+    expect(await screen.findByTestId('video-page')).toHaveTextContent(`/video/${ref}`);
   });
 
   it('redirects video lists to the existing list page', async () => {

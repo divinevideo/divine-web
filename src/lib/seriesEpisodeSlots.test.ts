@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import type { ParsedVideoData } from '@/types/video';
-import { buildSeriesEpisodeSlots } from './seriesEpisodeSlots';
+import { buildSeriesEpisodeSlots, shouldMaskSeriesEpisodeThumbnail } from './seriesEpisodeSlots';
 
 const CREATOR = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
@@ -130,4 +130,8 @@ describe('buildSeriesEpisodeSlots', () => {
 
     expect(slots.map((slot) => slot.progress)).toEqual(['playing', 'unwatched', 'unwatched']);
   });
+});
+
+it('masks the series thumbnail when a different revision needs an adult viewer', () => {
+  expect(shouldMaskSeriesEpisodeThumbnail(makeVideo(1, 100, { inheritedAgeRestriction: true }))).toBe(true);
 });

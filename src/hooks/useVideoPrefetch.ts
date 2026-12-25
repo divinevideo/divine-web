@@ -38,7 +38,7 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
   const imageUrls: string[] = [];
   const videoUrls: string[] = [];
   for (const video of nextVideos) {
-    if (video.ageRestricted) continue;
+    if (video.ageRestricted || video.inheritedAgeRestriction) continue;
     // A video behind a content warning loads nothing until the viewer reveals it,
     // apart from the backdrop image its overlay shows.
     const isCovered = !!video.contentWarnings?.length;

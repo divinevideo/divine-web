@@ -96,14 +96,14 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByTestId('video-thumbnail-restricted')).not.toBeInTheDocument();
   });
 
-  it('renders a logged-out gated tile without mounting restricted media elements', () => {
+  it.each(['ageRestricted', 'inheritedAgeRestriction'])('keeps a logged-out %s tile covered without mounting media', flag => {
     renderGrid(
       <VideoGrid
         videos={[
           makeVideo({
             id: 'restricted-video',
             title: 'Constructive criticism',
-            ageRestricted: true,
+            [flag]: true,
           }),
         ]}
       />
@@ -225,6 +225,27 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByTestId('video-grid-item'), { key: 'Enter' });
     expect(confirmAdult).not.toHaveBeenCalled();
+  });
+
+  it('keeps a discovered gate across revisions but signs only the refused poster', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    vi.mocked(checkMediaAuth).mockResolvedValueOnce({ authorized: false, status: 401 });
+    const clip = makeVideo();
+    const view = renderGrid(<VideoGrid videos={[clip]} />);
+    fireEvent.error(screen.getByTestId('video-thumbnail-video-1'));
+    await screen.findByText('Log in to view');
+    view.rerender(<MemoryRouter><VideoGrid videos={[{ ...clip, id: 'revision' }]} /></MemoryRouter>);
+    expect(screen.getByText('Log in to view')).toBeInTheDocument();
+
+    const getAuthHeader = vi.fn().mockResolvedValue('Nostr grid-auth-header');
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    mockUseAdultVerification.mockReturnValue({ isVerified: true, getAuthHeader });
+    const changed = { ...clip, thumbnailUrl: 'https://media.divine.video/public.jpg' };
+    view.rerender(<MemoryRouter><VideoGrid videos={[changed]} /></MemoryRouter>);
+    expect(getAuthHeader).not.toHaveBeenCalled();
+    expect(screen.getByTestId('video-thumbnail-video-1')).toHaveAttribute('src', changed.thumbnailUrl);
+    view.rerender(<MemoryRouter><VideoGrid videos={[clip]} /></MemoryRouter>);
+    await waitFor(() => expect(getAuthHeader).toHaveBeenCalledWith(clip.thumbnailUrl));
   });
 
   it('shows the age-restricted gate when a thumbnail media error probes as 401', async () => {

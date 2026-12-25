@@ -56,7 +56,7 @@ import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
-import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
+import { contentWarningRevealKey, getContentWarningBackdropUrl, mediaAuthKey, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 import { LazyOverlay } from '@/components/LazyOverlay';
 import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
@@ -196,6 +196,7 @@ export function VideoCard({
 
   const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
+  const sourceKey = mediaAuthKey(video);
   const [mp4Failed, setMp4Failed] = useState(false);
   // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
   const hlsFallbackUrl = video.videoUrl?.includes('media.divine.video')
@@ -339,10 +340,6 @@ export function VideoCard({
   const { toast } = useToast();
   const muteUser = useMuteItem();
   const { activeVideoId, setActiveVideo, globalMuted, setGlobalMuted } = useVideoPlayback();
-  const { cues: subtitleCues, hasSubtitles } = useSubtitles(video);
-  // Subtitles default to ON when available, independent of mute state
-  const [subtitlesVisible, setSubtitlesVisible] = useState(true);
-  const showSubtitles = subtitlesVisible && hasSubtitles;
   const unmuteLabel = t('videoCard.ariaUnmute');
   const soundControlsRef = useRef<HTMLDivElement>(null);
   const unmuteLabelRef = useRef<HTMLSpanElement>(null);
@@ -400,8 +397,13 @@ export function VideoCard({
   const date = new Date(timestamp * 1000);
   const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
   // Nothing behind a content warning loads or plays until the viewer reveals it.
-  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const warningKey = contentWarningRevealKey(video);
+  const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
+  const { cues: subtitleCues, hasSubtitles } = useSubtitles(isMediaCovered ? null : video);
+  // Subtitles default to ON when available, independent of mute state
+  const [subtitlesVisible, setSubtitlesVisible] = useState(true);
+  const showSubtitles = subtitlesVisible && hasSubtitles;
 
   useEffect(() => {
     if (activeVideoId === video.id && (isMediaCovered || videoError)) {
@@ -533,7 +535,7 @@ export function VideoCard({
     setVideoError(false);
     setMp4Failed(false);
     setRetryAttempt(0);
-  }, [video.id, video.videoUrl]);
+  }, [sourceKey]);
 
   const handlePlaybackStarted = () => {
     setShowThumbnailDuringStartup(false);
@@ -615,6 +617,7 @@ export function VideoCard({
   };
 
   const handleDownload = async () => {
+    if (isMediaCovered) return;
     if (!video.videoUrl) {
       toast({
         title: t('videoCard.toast.noDownloadUrl.title'),
@@ -752,7 +755,7 @@ export function VideoCard({
                 <ContentWarningOverlay
                   labels={video.contentWarnings ?? []}
                   thumbnailUrl={getContentWarningBackdropUrl(video)}
-                  onReveal={() => setRevealedWarningsFor(video.id)}
+                  onReveal={() => setRevealedWarningsFor(warningKey)}
                 />
               ) : !isPlaying ? (
                 <ThumbnailPlayer
@@ -773,7 +776,7 @@ export function VideoCard({
               ) : !videoError ? (
                 <>
                   <VideoPlayer
-                    key={`${video.id}-${video.videoUrl}-${retryAttempt}-${mp4Failed ? 'hls' : 'direct'}`}
+                    key={`${sourceKey}-${effectiveHlsUrl}-${retryAttempt}-${mp4Failed ? 'hls' : 'direct'}`}
                     videoId={video.id}
                     src={video.videoUrl}
                     hlsUrl={effectiveHlsUrl}
@@ -1139,6 +1142,7 @@ export function VideoCard({
               "gap-2",
               !isHorizontal && "px-2"
             )}
+            disabled={isMediaCovered}
             onClick={handleDownload}
             aria-label={t('videoCard.ariaDownload')}
           >

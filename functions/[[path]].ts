@@ -18,6 +18,7 @@ import {
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
 import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../src/lib/archiveMedia';
+import { revisionEmbed } from '../src/lib/revisionEmbed';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
@@ -165,6 +166,7 @@ function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
     videoId
     && path.startsWith('/video/')
     && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))
+    && (!HEX_PUBKEY.test(safeDecodeURIComponent(videoId)) || meta.ogType === 'video.other')
     // The oEmbed API ignores author hints and can resolve another account's d tag.
     && !authorParam(url)
   ) {
@@ -176,7 +178,7 @@ function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
   return updatedHtml;
 }
 
-async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
+async function fetchVideoMeta(url: URL, encodedId: string): Promise<(PageMeta & { revisionId?: string }) | null> {
   const identifier = safeDecodeURIComponent(encodedId);
   const isLegacyAlias = url.pathname.startsWith('/v/');
   if (isAddressableVideoRoute(identifier)) {
@@ -197,6 +199,13 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     }
     if (author && !isAuthorsVideo(payload.event, identifier, author)) {
       return null;
+    }
+
+    // The SPA must check the original event's labels before showing a revision.
+    if (!isLegacyAlias && HEX_PUBKEY.test(identifier)
+      && payload.event.id?.toLowerCase() !== identifier.toLowerCase()
+      && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier) {
+      return url.pathname.startsWith('/embed/') ? { ...getDefaultPageMeta(url), revisionId: identifier } : null;
     }
 
     // Reconcile archive aliases against the resolved exact-event endpoint so
@@ -459,6 +468,7 @@ export async function onRequest(context: {
   const embedMatch = path.match(/^\/embed\/([^/]+)$/);
   if (embedMatch) {
     const meta = await fetchVideoMeta(url, embedMatch[1]);
+    if (meta?.revisionId) return revisionEmbed(meta.revisionId);
     if (!meta?.videoUrl) {
       return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }

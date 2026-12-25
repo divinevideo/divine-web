@@ -192,7 +192,7 @@ export function EventPage() {
   const referenceTags = event
     ? event.tags.filter(tag => ['a', 'e', 'p', 't'].includes(tag[0]) && tag[1])
     : [];
-  const redirectPath = event ? buildResolvedEventRoute(event) : null;
+  const redirectPath = event ? buildResolvedEventRoute(event, { exactVideo: Boolean(eventId), relayHints }) : null;
 
   if (isLoading) {
     return <EventLoadingState />;

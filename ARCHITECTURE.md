@@ -289,7 +289,55 @@ renders, instead of looping at 6.3 seconds. `VideoPage` rejects a REST answer
 by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
-resolves by event id or `d` tag. The mobile app accepts the same coordinate as
+resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
+API can also return a current kind 34236 revision by the old event’s author,
+kind and `d` tag. Only non-archive revisions with a tagged HTTPS video source
+qualify. Caption links and image fields cannot establish a match. Feed, relay
+and direct results contribute moderation flags to the query cache by full
+video address, even before the requested address is known. Regular events
+use the event ID. These flags follow the same identity across ordinary video
+routes until cache eviction.
+Only the direct bare-ID lookup may substitute a revision. A profile fallback
+can recover a matching ID or d tag beyond the navigation window until a 410
+has been recorded. It cannot clear that removal. Before displaying a replacement, check the
+raw or wrapped event at `/api/event/{id}` and retain the original warnings,
+including warnings that still apply after age verification. On a 404, ask
+the Divine video relay for the exact ID unless the viewer disabled it.
+Retry a skipped relay check on the next visit. Viewer gates discovered by the
+player or grid follow the address. Poster authentication stays with the
+exact media that returned a refusal.
+Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
+suppresses the stale event and its relay fallback through later misses
+until an authoritative match or verified revision restores playback.
+Only an original at the same address permits substitution. Otherwise a miss or conflict keeps
+the exact relay fallback, including an ID query when an ordinary feed or
+people list misses the clip. Cached relay rows wait for a confirmed target
+but still contribute stricter flags. An empty relay response never authorizes
+a replacement.
+A temporary failure skips automatic retries and offers manual retry when no exact clip loads.
+If verification fails, a matching relay clip still inherits the current flags.
+A restriction from another revision keeps the adult viewer gate in place
+without enabling authenticated requests for the replacement’s media.
+The grid, player, series thumbnails and prefetch checks respect that gate.
+Remember media authentication only for matching event IDs and media
+sources, including the HLS manifest, fallback URLs, poster and text track.
+Inline and fullscreen reveals apply to the same event and warning set.
+A newly discovered warning covers the player again. Covered players block
+downloads and subtitle loads. Changed media sources remount the player
+so it cannot reuse authentication state from an earlier source.
+Fastly and Cloudflare omit media from HTML, previews and
+embeds for bare hex responses matching neither the event ID nor the d tag.
+Those embeds show a Watch on Divine link to the player that checks the
+original. They never autoplay a replacement or expose its metadata.
+Fastly uses a new cache key for bare hex video pages so older cached HTML
+cannot autoplay the unchecked revision. A revision
+without a matching feed row opens on its own, even if fallback rows for a
+removed featured tab are cached. Feed rows,
+relay results, named authors, exact references and pinned archive clips
+keep their existing playback matching rules.
+Exact event redirects and re-shares preserve the event ID and admitted relay
+hints. If a hint exceeds the NIP-19 byte limit, a note link carries the
+hints in its query string. The mobile app accepts the same coordinate as
 a `/video/:id` route id. The Cloudflare function skips its per-video metadata
 lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
 the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to

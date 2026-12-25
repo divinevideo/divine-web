@@ -3,6 +3,7 @@
 
 /// <reference types="@fastly/js-compute" />
 import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../../src/lib/archiveMedia.ts';
+import { revisionEmbed } from '../../src/lib/revisionEmbed.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -258,10 +259,12 @@ async function routeRequest(event) {
     if (videoId) {
       let videoMeta = null;
       try {
-        videoMeta = await fetchVideoMetadata(videoId, undefined, {
+        const result = await fetchVideoMetadataWithStatus(videoId, undefined, {
           verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
           author: url.searchParams.get('author'),
         });
+        if (result.revisionId) return revisionEmbed(result.revisionId);
+        if (result.status === 'ok') videoMeta = result.meta;
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
       }
@@ -1228,6 +1231,14 @@ async function fetchVideoMetadataWithStatus(
     if (lookup && !matchesVideoLookup(lookup, { ...primary, id: primary.meta.id })) {
       console.log('Funnelcake returned a different video than the route names:', videoId);
       return { status: 'not_found' };
+    }
+
+    // Only the SPA verifies the original event's labels before playing a
+    // replacement. Withhold the unverified clip from HTML, OG and embeds.
+    const requestedId = decodeRouteId(videoId);
+    if (!lookup && !isLegacyAlias && /^[0-9a-f]{64}$/i.test(requestedId)
+      && primary.meta.id?.toLowerCase() !== requestedId.toLowerCase() && primary.dTag !== requestedId) {
+      return { status: 'not_found', revisionId: requestedId };
     }
 
     // A matching d tag identifies an ordinary direct embed, not an origin alias.

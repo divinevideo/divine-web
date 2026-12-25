@@ -16,7 +16,7 @@ import { isPopularRestorationsEnabled } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
-import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useBatchedVideoInteractions } from '@/hooks/useBatchedVideoInteractions';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
@@ -26,7 +26,7 @@ import { useOptimisticLike } from '@/hooks/useOptimisticLike';
 import { useVideoSocialMetrics, useVideoUserInteractions } from '@/hooks/useVideoSocialMetrics';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
-import { requiresAgeVerification } from '@/lib/contentWarnings';
+import { mediaAuthKey, requiresAgeVerification, type VideoMediaSources } from '@/lib/contentWarnings';
 import { VideoPlaybackContext, type VideoPlaybackContextType } from '@/contexts/VideoPlaybackContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
@@ -42,6 +42,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
 import { matchesVideoTarget, parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
+import { videoAddress } from '@/lib/videoAddress';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
@@ -58,32 +59,92 @@ function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): numb
   return typeof navigationIndex === 'number' ? navigationIndex : fallbackIndex;
 }
 
-function getVideoAddressKey(video: ParsedVideoData): string | null {
-  return video.vineId ? `${video.kind}:${video.pubkey}:${video.vineId}` : null;
-}
+type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'inheritedAgeRestriction' | 'contentWarnings'> & {
+  protectedMedia?: string[];
+};
 
-function isSameVideoOrAddress(a: ParsedVideoData, b: ParsedVideoData): boolean {
-  if (a.id === b.id) return true;
-  const addrA = getVideoAddressKey(a);
-  return addrA !== null && addrA === getVideoAddressKey(b);
+function isSameVideoOrAddress(a: VideoRestrictions, b: VideoRestrictions): boolean {
+  return a.id === b.id || videoAddress(a) === videoAddress(b);
 }
 
 function mergeKnownRestrictions(
   video: ParsedVideoData,
-  known?: ParsedVideoData,
+  known?: VideoRestrictions & Partial<VideoMediaSources>,
 ): ParsedVideoData {
   if (!known || !isSameVideoOrAddress(video, known)) return video;
-  const mergedAgeRestricted = video.ageRestricted || known.ageRestricted;
+  const restoreAuth = !video.ageRestricted && !!video.videoUrl && (
+    (known.ageRestricted && known.videoUrl && mediaAuthKey(video) === mediaAuthKey(known))
+    || known.protectedMedia?.includes(mediaAuthKey(video)));
+  const inheritGate = !restoreAuth && !video.ageRestricted && !video.inheritedAgeRestriction
+    && (known.ageRestricted || known.inheritedAgeRestriction);
   const mergedWarnings = known.contentWarnings?.length
     ? Array.from(new Set([...(video.contentWarnings ?? []), ...known.contentWarnings]))
     : video.contentWarnings;
   const warningsChanged = (mergedWarnings?.length ?? 0) !== (video.contentWarnings?.length ?? 0);
-  if (mergedAgeRestricted === video.ageRestricted && !warningsChanged) return video;
+  if (!restoreAuth && !inheritGate && !warningsChanged) return video;
   return {
     ...video,
-    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(restoreAuth ? { ageRestricted: true } : {}),
+    ...(inheritGate ? { inheritedAgeRestriction: true } : {}),
     ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
   };
+}
+
+// A feed or relay may be the only source before the first direct lookup.
+// Keep just the moderation fields in this session's query cache. Neither the
+// route ID nor a shared d tag alone establishes that two clips are the same.
+function useRouteRestrictions({ video, previous, revision, context, relayRows, rows }: {
+  video?: ParsedVideoData | null;
+  previous?: ParsedVideoData | null;
+  revision?: ParsedVideoData | null;
+  context?: ParsedVideoData[] | null;
+  relayRows?: ParsedVideoData[];
+  rows?: ParsedVideoData[];
+}) {
+  const client = useQueryClient();
+  const discoveries = useDiscoveredAgeRestrictedIds();
+  const observed = useMemo(() => {
+    const restrictions = new Map<string, VideoRestrictions>();
+    for (const item of [video, previous, revision, ...(context ?? []), ...(relayRows ?? []),
+      ...(rows === context || rows === relayRows ? [] : rows ?? [])]) {
+      if (!item || (!item.ageRestricted && !item.inheritedAgeRestriction && !item.contentWarnings?.length)) continue;
+      const address = videoAddress(item);
+      if (!address) continue;
+      const known = restrictions.get(address)
+        ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]);
+      const { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings } = mergeKnownRestrictions(item, known);
+      // Multiple revisions can share the viewer gate. Keep the exact media
+      // pairs separately so another revision cannot erase or acquire auth.
+      let protectedMedia = known?.protectedMedia;
+      if (item.ageRestricted && item.videoUrl) {
+        const key = mediaAuthKey(item);
+        if (!protectedMedia?.includes(key)) protectedMedia = [...(protectedMedia ?? []), key];
+      }
+      restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings, protectedMedia });
+    }
+    return restrictions;
+  }, [client, context, previous, relayRows, revision, rows, video]);
+  useEffect(() => {
+    for (const [address, flags] of observed) {
+      client.setQueryData(['video-route-restrictions', address], flags);
+    }
+  }, [client, observed]);
+  return useMemo(() => {
+    const reconcile = (item: ParsedVideoData) => {
+      const address = videoAddress(item);
+      const known = address ? observed.get(address)
+        ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
+      const merged = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      // A refusal observed by the player establishes a viewer gate only.
+      if (!merged.ageRestricted && !merged.inheritedAgeRestriction &&
+        (discoveries.has(address) || discoveries.has(item.id))) {
+        return { ...merged, inheritedAgeRestriction: true };
+      }
+      return merged;
+    };
+    const preserved = video ? reconcile(video) : previous;
+    return { preserved, reconciledRows: rows?.map(row => mergeKnownRestrictions(reconcile(row), preserved ?? undefined)) };
+  }, [client, discoveries, observed, previous, rows, video]);
 }
 
 interface VideoPageCardActions {
@@ -233,7 +294,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const legacyAuthor = searchParams.get('author');
   const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
     ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
-    : parseVideoRouteId(id || '', legacyAuthor), [archiveEventId, id, legacyAuthor]);
+    : parseVideoRouteId(id || '', legacyAuthor, search), [archiveEventId, id, legacyAuthor, search]);
   const { lookupId, address: routeAddress } = routeTarget;
   const routeAuthor = routeAddress?.pubkey ?? routeTarget.legacyAuthor;
   const isRouteVideo = useCallback(
@@ -281,8 +342,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     preserveContextVideos: Boolean(archiveEventId),
     distinguishNotFound: Boolean(archiveEventId),
   });
-  const isPinnedArchiveRemoved = Boolean(
-    archiveEventId && standardPlayback.isDefinitiveNotFound,
+  const isRequestedVideoRemoved = Boolean(
+    (archiveEventId && standardPlayback.isDefinitiveNotFound) || standardPlayback.originalGone,
   );
   const archiveLookupFailed = Boolean(archiveEventId && standardPlayback.isLookupFailed);
   const awaitingArchiveVerification = Boolean(
@@ -311,11 +372,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }, [rawArchiveVideo, restorationPages, standardPlayback.directPreservedRestrictions, standardPlayback.directRevision, standardPlayback.directVideo]);
   const reconciledRestorationVideos = useMemo(() => {
     if (!restorationVideosList || !restorationIsVideoAllowed) return undefined;
-    if (!archiveWithRestorationRestrictions && !isPinnedArchiveRemoved) return restorationVideosList;
+    if (!archiveWithRestorationRestrictions && !isRequestedVideoRemoved) return restorationVideosList;
     let changed = false;
     const next: ParsedVideoData[] = [];
     for (const video of restorationVideosList) {
-      if (isPinnedArchiveRemoved && isRouteVideo(video)) {
+      if (isRequestedVideoRemoved && isRouteVideo(video)) {
         changed = true;
         continue;
       }
@@ -328,7 +389,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
     return changed ? next : restorationVideosList;
-  }, [restorationVideosList, restorationIsVideoAllowed, archiveWithRestorationRestrictions, isPinnedArchiveRemoved, isRouteVideo]);
+  }, [restorationVideosList, restorationIsVideoAllowed, archiveWithRestorationRestrictions, isRequestedVideoRemoved, isRouteVideo]);
   const restorationVideo = reconciledRestorationVideos?.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
   const exactRestorationInPages = !routeTarget.address && Boolean(
@@ -352,7 +413,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   );
   const seekingRestoration = Boolean(
     restorations && restorationBatchMatches && !restorationVideo && !exactRestorationInPages
-    && !exactRestorationWasFiltered && !isPinnedArchiveRemoved
+    && !exactRestorationWasFiltered && !isRequestedVideoRemoved
     && restorations.query.hasNextPage && !restorations.query.isError,
   );
   const retryRestorations = () => {
@@ -384,8 +445,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     error: funnelcakeError,
   } = isRestorations ? {
     ...standardPlayback,
-    video: restorationBatchMatches && !isPinnedArchiveRemoved ? restorationVideo : null,
-    videos: isPinnedArchiveRemoved
+    video: restorationBatchMatches && !isRequestedVideoRemoved ? restorationVideo : null,
+    videos: isRequestedVideoRemoved
       ? undefined
       : (reconciledRestorationVideos ?? restorations.videos),
     windowOffset: 0,
@@ -405,7 +466,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  const shouldEnableWebsocketNavigation = !isRestorations && !isPinnedArchiveRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
+  // A resolved revision has no old-ID row to anchor the fallback feed.
+  // Render it on its own, including when trending rows are already cached.
+  const resolvedRevision = !archiveEventId && !isRestorations && funnelcakeVideo
+    && standardPlayback.directVideo?.id === funnelcakeVideo.id && !isRouteVideo(funnelcakeVideo);
+  const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isRequestedVideoRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
@@ -415,6 +480,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     context: _wsContext,
     currentVideo: wsVideo,
     videos: wsVideos,
+    moderationRows: relayRows,
     hasNext: _wsHasNext,
     hasPrevious: _wsHasPrevious,
     goToNext: _wsGoToNext,
@@ -435,7 +501,16 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const rawVideos = funnelcakeVideos || wsVideos;
+  const rows = resolvedRevision ? undefined : funnelcakeVideos || wsVideos;
+  const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
+    video: funnelcakeVideo ?? wsVideo,
+    previous: standardPlayback.directPreservedRestrictions,
+    revision: standardPlayback.directRevision,
+    context: standardPlayback.contextVideos,
+    relayRows,
+    rows,
+  });
+  const rawVideos = archiveEventId ? rows : reconciledRows;
   const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
   const knownArchiveRestrictions = useMemo(() => {
     if (!archiveWithRestorationRestrictions) return undefined;
@@ -463,7 +538,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ),
   );
   const fallbackArchiveVideo = knownArchiveRestrictions
-    && !isPinnedArchiveRemoved
+    && !isRequestedVideoRemoved
     && !awaitingArchiveVerification
     && !(isRestorations && (
       awaitingRestorationBatch
@@ -473,14 +548,14 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ))
     ? knownArchiveRestrictions
     : undefined;
-  const resolvedCurrentVideo = (isPinnedArchiveRemoved || awaitingArchiveVerification)
+  const resolvedCurrentVideo = (isRequestedVideoRemoved || awaitingArchiveVerification)
     ? undefined
     : (fallbackArchiveVideo || funnelcakeVideo || wsVideo);
   const currentVideo = useMemo(
     () => resolvedCurrentVideo
-      ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions)
+      ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions ?? preserved ?? undefined)
       : undefined,
-    [resolvedCurrentVideo, knownArchiveRestrictions],
+    [resolvedCurrentVideo, knownArchiveRestrictions, preserved],
   );
   const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
   const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
@@ -549,10 +624,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ];
   }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);
   const videos = useMemo(
-    () => ((isPinnedArchiveRemoved || awaitingArchiveVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
-    [applyArchiveQueue, awaitingArchiveVerification, isPinnedArchiveRemoved, prependedFallbackArchive, rawVideos],
+    () => ((isRequestedVideoRemoved || awaitingArchiveVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
+    [applyArchiveQueue, awaitingArchiveVerification, isRequestedVideoRemoved, prependedFallbackArchive, rawVideos],
   );
-  const isLoading = awaitingArchiveVerification || (!fallbackArchiveVideo && !isPinnedArchiveRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
+  const isLoading = awaitingArchiveVerification || (!fallbackArchiveVideo && !isRequestedVideoRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
 
   usePageContentReady(archiveLookupFailed ? 'error' : isLoading ? null : currentVideo ? 'ready' : 'error');
 
@@ -735,7 +810,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const fallbackReportKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!id || funnelcakeLoading) return;
+    if (!id || funnelcakeLoading || resolvedRevision || isRequestedVideoRemoved) return;
 
     const usingWebsocketFallback = (!funnelcakeVideo && !!wsVideo) || (!funnelcakeVideos && !!wsVideos?.length);
     if (!usingWebsocketFallback) return;
@@ -762,6 +837,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     context?.hashtag,
     profileContextPubkey,
     funnelcakeError?.message,
+    resolvedRevision,
+    isRequestedVideoRemoved,
     funnelcakeLoading,
     funnelcakeVideo,
     funnelcakeVideos,
@@ -1007,21 +1084,22 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const [autoPlayActiveVideoId, setAutoPlayActiveVideoId] = useState<string | null>(null);
   const { state: fullscreenState, enterFullscreen, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
   useEffect(() => {
-    if (!isPinnedArchiveRemoved || !archiveEventId) return;
+    if (!isRequestedVideoRemoved) return;
     if (
       fullscreenState.isOpen
-      && fullscreenState.videos.some(video => video.id === archiveEventId)
+      && fullscreenState.videos.some(video => video.id === lookupId || video.id === standardPlayback.directRevision?.id)
     ) {
       exitFullscreen(fullscreenState.requestId);
     }
     setVideosForFullscreen([], undefined, false);
   }, [
-    archiveEventId,
+    lookupId,
+    standardPlayback.directRevision?.id,
     exitFullscreen,
     fullscreenState.isOpen,
     fullscreenState.requestId,
     fullscreenState.videos,
-    isPinnedArchiveRemoved,
+    isRequestedVideoRemoved,
     setVideosForFullscreen,
   ]);
 
@@ -1292,12 +1370,12 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     );
   }
 
-  if (archiveLookupFailed) {
+  if (archiveLookupFailed || (!archiveEventId && !isLoading && !currentVideo && standardPlayback.retryLookup)) {
     return <ArchiveLookupError pending={standardPlayback.isLookupPending} retry={standardPlayback.retryLookup} />;
   }
 
   if (isRestorations && !isLoading && !currentVideo) {
-    const canRetry = !isPinnedArchiveRemoved && restorations.query.isError && !restorations.expired;
+    const canRetry = !isRequestedVideoRemoved && restorations.query.isError && !restorations.expired;
     return (
       <div className="container py-6 space-y-4" role="alert">
         <p>{t(restorations.expired ? 'recentRestorations.expired' : canRetry ? 'profilePage.failedToLoadVideos' : 'videoPage.notFoundDescription')}</p>

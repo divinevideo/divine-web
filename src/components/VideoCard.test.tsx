@@ -856,6 +856,42 @@ describe('VideoCard', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('holds downloads until the warning is revealed', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['spoiler'] })} />);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+
+  it('clears a playback error when only the fallback changes', () => {
+    const clip = { ...baseVideo, videoUrl: 'https://media.example/broken.mp4' };
+    const view = render(<VideoCard video={clip} />);
+    fireEvent.click(screen.getByLabelText('fail-video-' + clip.id));
+    expect(screen.queryByTestId('video-player-' + clip.id)).toBeNull();
+    view.rerender(<VideoCard video={{ ...clip, fallbackVideoUrls: ['https://media.example/new.mp4'] }} />);
+    expect(screen.getByTestId('video-player-' + clip.id)).toBeInTheDocument();
+  });
+
+  it('remounts the player when only its fallback changes', () => {
+    const view = render(<VideoCard video={baseVideo} />);
+    const player = screen.getByTestId(`video-player-${baseVideo.id}`);
+    view.rerender(<VideoCard video={{ ...baseVideo, fallbackVideoUrls: ['https://media.example/new.mp4'] }} />);
+    expect(screen.getByTestId(`video-player-${baseVideo.id}`)).not.toBe(player);
+  });
+
+  it('covers a revealed card again when its warnings expand', () => {
+    const video = makeVideo({ contentWarnings: ['spoiler'] });
+    const view = render(<VideoCard video={video} mode="thumbnail" />);
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+    view.rerender(<VideoCard video={{ ...video, contentWarnings: ['spoiler', 'flashing-lights'] }} mode="thumbnail" />);
+    expect(screen.queryByTestId('thumbnail-player')).not.toBeInTheDocument();
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    view.rerender(<VideoCard video={{ ...video, contentWarnings: ['flashing-lights', 'spoiler'] }} mode="thumbnail" />);
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+  });
+
   it('covers a flashing-lights card until the viewer chooses to view it', () => {
     render(<VideoCard video={makeVideo({ contentWarnings: ['flashing-lights'] })} mode="thumbnail" />);
 

@@ -22,7 +22,7 @@ vi.mock('@/hooks/useAdultVerification', () => ({
 }));
 
 vi.mock('@/components/AgeVerificationOverlay', () => ({
-  AgeVerificationOverlay: () => <div data-testid="age-verification-overlay" />,
+  AgeVerificationOverlay: ({ thumbnailUrl }: { thumbnailUrl?: string }) => <div data-testid="age-verification-overlay" data-src={thumbnailUrl} />,
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
@@ -70,8 +70,8 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // Forward the ref to the <video> so the component can target its own element,
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
-  VideoPlayer: forwardRef<HTMLVideoElement, { videoId: string }>(({ videoId }, ref) => (
-    <video ref={ref} data-testid={`vp-${videoId}`} />
+  VideoPlayer: forwardRef<HTMLVideoElement, { videoId: string; onError?: () => void }>(({ videoId, onError }, ref) => (
+    <video ref={ref} onError={onError} data-testid={`vp-${videoId}`} />
   )),
 }));
 
@@ -133,7 +133,11 @@ const video = {
 } as unknown as ParsedVideoData;
 
 function renderItem(prefix?: ReactNode, overrides?: Partial<ParsedVideoData>) {
-  return render(
+  return render(itemElement(prefix, overrides));
+}
+
+function itemElement(prefix?: ReactNode, overrides?: Partial<ParsedVideoData>) {
+  return (
     <>
       {prefix}
       <FullscreenVideoItem
@@ -162,6 +166,14 @@ function setPaused(el: HTMLMediaElement, paused: boolean) {
 beforeEach(() => {
   authMocks.useCurrentUser.mockReturnValue({ user: null });
   authMocks.useAdultVerification.mockReturnValue({ isVerified: false });
+});
+
+it('clears a fullscreen playback error when only the manifest changes', () => {
+  const view = renderItem();
+  fireEvent.error(screen.getByTestId('vp-video-1'));
+  expect(screen.queryByTestId('vp-video-1')).toBeNull();
+  view.rerender(itemElement(undefined, { hlsUrl: 'https://example.com/fixed.m3u8' }));
+  expect(screen.getByTestId('vp-video-1')).toBeInTheDocument();
 });
 
 describe('FullscreenVideoItem warming while covered', () => {
@@ -308,6 +320,29 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 });
 
 describe('FullscreenVideoItem content warnings', () => {
+  it('blocks downloads and media backdrops while the viewer gate is up', () => {
+    renderItem(undefined, { inheritedAgeRestriction: true, thumbnailUrl: video.videoUrl });
+    expect(screen.getByTestId('age-verification-overlay')).not.toHaveAttribute('data-src');
+    expect(screen.getByRole('button', { name: 'videoCard.ariaDownload' })).toBeDisabled();
+  });
+
+  it('remounts the fullscreen player on a changed manifest', () => {
+    const view = renderItem();
+    const player = screen.getByTestId('vp-video-1');
+    view.rerender(itemElement(undefined, { hlsUrl: 'https://media.example/new.m3u8' }));
+    expect(screen.getByTestId('vp-video-1')).not.toBe(player);
+  });
+
+  it('covers a revealed fullscreen clip again when its warnings expand', () => {
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    const view = renderItem(undefined, { contentWarnings: ['spoiler'] });
+    fireEvent.click(screen.getByText('contentWarningOverlay.viewAnyway'));
+    expect(screen.getByTestId('vp-video-1')).toBeInTheDocument();
+    view.rerender(itemElement(undefined, { contentWarnings: ['spoiler', 'flashing-lights'] }));
+    expect(screen.queryByTestId('vp-video-1')).not.toBeInTheDocument();
+    expect(screen.getByText('contentWarningOverlay.labels.flashingLights')).toBeInTheDocument();
+  });
+
   it('keeps a flashing-lights video from loading until the viewer chooses to see it', () => {
     renderItem(undefined, { contentWarnings: ['flashing-lights'] });
 
