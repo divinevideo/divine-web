@@ -7,7 +7,7 @@ const reply = (time = server) => new Response(null, {
   status: 204, headers: { 'X-Divine-Time': String(time) },
 });
 
-describe('signed reads on a device with an inaccurate clock', () => {
+describe('signed requests on a device with an inaccurate clock', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers({ now: local });
@@ -21,7 +21,7 @@ describe('signed reads on a device with an inaccurate clock', () => {
     vi.unstubAllEnvs();
   });
 
-  it('shares one fresh clock across signed reads and leaves writes alone', async () => {
+  it('shares one fresh clock across signed reads and leaves unrelated writes alone', async () => {
     const { createNip98AuthHeader } = await import('./nip98Auth');
     const signer = { signEvent: vi.fn(async event => event) };
     const sign = async (url: string, method = 'GET') => {
@@ -46,17 +46,57 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['POST', 'PATCH'])('uses edge time for the paired %s write on a fast device', async method => {
+    const { markNotificationsRead } = await import('./funnelcakeClient');
+    const { updateSupporterRecognition } = await import('./supportersClient');
+    const pubkey = 'a'.repeat(64);
+    const signEvent = vi.fn(async event => ({ ...event, pubkey }));
+    const signer = { signEvent } as unknown as NostrSigner;
+    const recognition = { haloVisible: true, discoveryVisible: false, foundingHistoryVisible: true };
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (input === '/api/auth/time') return reply();
+      const header = new Headers(init?.headers).get('Authorization')!;
+      const event = JSON.parse(atob(header.slice(6)));
+      if (event.created_at > server / 1000 + 10) return new Response(null, { status: 401 });
+      expect(event.tags).toContainEqual(['method', method]);
+      expect(event.tags).toContainEqual(['u', String(input)]);
+      expect(event.tags).toContainEqual(['payload', expect.stringMatching(/^[a-f0-9]{64}$/)]);
+      return Response.json(method === 'POST' ? { marked_count: 3 } : {
+        status: 'active', entitlement: { isActive: true }, recognition,
+      });
+    });
+    if (method === 'POST') {
+      expect(await markNotificationsRead('https://relay.divine.video', pubkey, signer)).toMatchObject({ markedCount: 3 });
+    } else {
+      expect(await updateSupporterRecognition(signer, pubkey, recognition)).toMatchObject({ recognition });
+    }
+    expect(signEvent).toHaveBeenCalledOnce();
+  });
+
+  it('skips signing a cancelled recognition update during clock sampling', async () => {
+    const { updateSupporterRecognition } = await import('./supportersClient');
+    const controller = new AbortController();
+    const signEvent = vi.fn(async event => event);
+    const signer = { signEvent } as unknown as NostrSigner;
+    const request = updateSupporterRecognition(signer, 'a'.repeat(64), {
+      haloVisible: false, discoveryVisible: false, foundingHistoryVisible: false,
+    }, controller.signal);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signEvent).not.toHaveBeenCalled();
+  });
+
   it('shares the sample with a read arriving as the clock request settles', async () => {
-    const { getReadTime } = await import('./nip98Clock');
+    const { getSigningTime } = await import('./nip98Clock');
     vi.mocked(fetch).mockResolvedValueOnce(reply()).mockRejectedValue(new Error('offline'));
-    const readings = [getReadTime()];
+    const readings = [getSigningTime()];
     // Each read starts one microtask later, including during promise cleanup.
     for (let i = 0; i < 8; i++) {
       await Promise.resolve();
-      readings.push(getReadTime());
+      readings.push(getSigningTime());
     }
     expect(await Promise.all(readings)).toEqual(readings.map(() => server));
-    expect(await getReadTime()).toBe(server);
+    expect(await getSigningTime()).toBe(server);
     expect(fetch).toHaveBeenCalledOnce();
   });
 
@@ -74,12 +114,12 @@ describe('signed reads on a device with an inaccurate clock', () => {
 
   it('does not prompt an abandoned account check while another read uses the sample', async () => {
     const { fetchAccountEnforcement } = await import('./accountStatus');
-    const { getReadTime } = await import('./nip98Clock');
+    const { getSigningTime } = await import('./nip98Clock');
     const controller = new AbortController();
     const signer = { signEvent: vi.fn(async event => event) };
     const request = fetchAccountEnforcement('https://api.divine.video', 'a'.repeat(64),
       signer as unknown as NostrSigner, controller.signal);
-    const other = getReadTime();
+    const other = getSigningTime();
     controller.abort();
     await expect(request).rejects.toMatchObject({ name: 'AbortError' });
     expect(signer.signEvent).not.toHaveBeenCalled();
@@ -154,38 +194,38 @@ describe('signed reads on a device with an inaccurate clock', () => {
 
   it.each(['dvines.org', 'alice.dvines.org', 'dvine.video'])('samples the shared edge on %s', async host => {
     vi.stubGlobal('location', new URL(`https://${host}`));
-    const { getReadTime } = await import('./nip98Clock');
-    expect(await getReadTime()).toBe(server);
+    const { getSigningTime } = await import('./nip98Clock');
+    expect(await getSigningTime()).toBe(server);
   });
 
   it.each(['http://divine.video', 'https://notdvines.org', 'https://divine.video.example.org'])(
     'uses device time outside the HTTPS app origins (%s)', async origin => {
       vi.stubGlobal('location', new URL(origin));
-      const { getReadTime } = await import('./nip98Clock');
-      expect(await getReadTime()).toBe(local);
+      const { getSigningTime } = await import('./nip98Clock');
+      expect(await getSigningTime()).toBe(local);
       expect(fetch).not.toHaveBeenCalled();
     },
   );
 
   it('discards a reply that predates a sleep during the request', async () => {
-    const { getReadTime } = await import('./nip98Clock');
-    const reading = getReadTime();
+    const { getSigningTime } = await import('./nip98Clock');
+    const reading = getSigningTime();
     vi.setSystemTime(local + 180_000);
     vi.advanceTimersByTime(100);
     expect(await reading).toBe(local + 180_100);
     vi.mocked(fetch).mockResolvedValueOnce(reply(server + 180_100));
-    expect(await getReadTime()).toBe(server + 180_100);
+    expect(await getSigningTime()).toBe(server + 180_100);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('refreshes when the device clock changes and rejects cached answers', async () => {
-    const { getReadTime } = await import('./nip98Clock');
-    expect(await getReadTime()).toBe(server);
+    const { getSigningTime } = await import('./nip98Clock');
+    expect(await getSigningTime()).toBe(server);
     vi.setSystemTime(server + 30_000);
     const stale = reply();
     stale.headers.set('Age', '55');
     vi.mocked(fetch).mockResolvedValueOnce(stale);
-    expect(await getReadTime()).toBe(server + 30_000);
+    expect(await getSigningTime()).toBe(server + 30_000);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -193,9 +233,9 @@ describe('signed reads on a device with an inaccurate clock', () => {
     vi.mocked(fetch).mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
     }));
-    const { getReadTime } = await import('./nip98Clock');
+    const { getSigningTime } = await import('./nip98Clock');
     const settled = vi.fn();
-    void getReadTime().then(settled);
+    void getSigningTime().then(settled);
     await vi.advanceTimersByTimeAsync(1499);
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
@@ -208,10 +248,10 @@ describe('signed reads on a device with an inaccurate clock', () => {
     reply(0), reply(server - 86_400_000), reply(NaN), null,
   ])(
     'keeps local time when the edge clock cannot be used (%#)', async response => {
-      const { getReadTime } = await import('./nip98Clock');
+      const { getSigningTime } = await import('./nip98Clock');
       if (response) vi.mocked(fetch).mockResolvedValueOnce(response);
       else vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
-      expect(await getReadTime()).toBe(local);
+      expect(await getSigningTime()).toBe(local);
     },
   );
 });

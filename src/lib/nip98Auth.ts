@@ -2,7 +2,7 @@
 // ABOUTME: Creates signed authorization headers for authenticated API calls
 
 import type { NostrSigner } from '@nostrify/nostrify';
-import { getReadTime, isTimedRead } from '@/lib/nip98Clock';
+import { getSigningTime, isTimedRequest } from '@/lib/nip98Clock';
 import { debugLog, debugError } from './debug';
 
 const METHODS_WITH_PAYLOAD = new Set(['POST', 'PUT', 'PATCH']);
@@ -57,7 +57,7 @@ export async function createNip98AuthHeader(
       tags.push(['payload', await sha256Hex(body)]);
     }
 
-    const now = normalizedMethod === 'GET' && isTimedRead(normalizedUrl) ? await getReadTime() : Date.now();
+    const now = isTimedRequest(normalizedMethod, normalizedUrl) ? await getSigningTime() : Date.now();
     if (signal?.aborted) throw signal.reason;
     const template = {
       kind: 27235,

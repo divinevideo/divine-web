@@ -34,7 +34,7 @@ async function supporterRequest(
   body?: string,
   signal?: AbortSignal,
 ) {
-  const authorization = method === 'GET' && signal
+  const authorization = signal
     ? await createNip98AuthHeader(signer, url, method, body, undefined, { signal })
     : await createNip98AuthHeader(signer, url, method, body);
   if (!authorization) throw new Error('Supporter authentication failed');

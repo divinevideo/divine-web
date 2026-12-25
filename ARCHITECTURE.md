@@ -397,6 +397,8 @@ boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
 On the apex and creator subdomains, `GET /api/auth/time` returns an uncached
 edge timestamp in milliseconds. Notification, account status and supporter
 reads share this time for up to five minutes when signing NIP-98 requests.
+The same sample timestamps the POST that marks notifications read and the
+PATCH that changes supporter recognition. Other writes use device time.
 A device clock change or sleep that separates wall time from elapsed time
 invalidates the sample. If the clock request fails, signing uses device time.
 
@@ -1130,8 +1132,8 @@ Limits, on web:
   cannot be reached, nobody can zap or open a wallet on web, including people
   it had already cleared, from the first failed check on.
 - The route accepts a signed request dated from 60 seconds in the past to 10
-  seconds in the future, as every signed API route does. A device whose clock
-  is further off than that always fails the check.
+  seconds in the future, as every signed API route does. If the edge clock
+  is unavailable, device time outside that range fails the check.
 - Nothing here knows whether the person being zapped is a minor. That is for
   the servers that publish a creator's Lightning address and receive record.
 - A second tab, or a browser just loaded, that has not yet learned of the

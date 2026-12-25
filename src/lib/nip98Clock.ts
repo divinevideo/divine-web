@@ -10,16 +10,20 @@ let pending: Promise<Sample | undefined> | undefined;
 
 const DIVINE_HOST = /(^|\.)(?:di?vine\.video|dvines\.org)$/i;
 
-export function isTimedRead(url: string): boolean {
+export function isTimedRequest(method: string, url: string): boolean {
   try {
     const target = new URL(url);
     if (target.protocol !== 'https:' || !DIVINE_HOST.test(target.hostname)) return false;
-    if (/^\/api\/users\/[^/]+\/(?:notifications|status)$/.test(target.pathname)) {
+    const read = method === 'GET' && /^\/api\/users\/[^/]+\/(?:notifications|status)$/.test(target.pathname);
+    const markRead = method === 'POST' && /^\/api\/users\/[^/]+\/notifications\/read$/.test(target.pathname);
+    if (read || markRead) {
       // Includes the production, staging and configured first-party aliases.
       return /^(?:api|relay)(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
         || target.origin === new URL(API_CONFIG.funnelcake.baseUrl).origin;
     }
-    return url === API_CONFIG.supportersService.baseUrl + API_CONFIG.supportersService.endpoints.me;
+    const { baseUrl, endpoints } = API_CONFIG.supportersService;
+    return (method === 'GET' && url === baseUrl + endpoints.me)
+      || (method === 'PATCH' && url === baseUrl + endpoints.recognition);
   } catch {
     return false;
   }
@@ -48,7 +52,7 @@ async function sampleTime(): Promise<Sample | undefined> {
   }
 }
 
-export async function getReadTime(): Promise<number> {
+export async function getSigningTime(): Promise<number> {
   if (typeof location === 'undefined' || location.protocol !== 'https:'
     || !DIVINE_HOST.test(location.hostname)) return Date.now();
 
