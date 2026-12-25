@@ -71,8 +71,11 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // Forward the ref to the <video> so the component can target its own element,
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
-  VideoPlayer: forwardRef<HTMLVideoElement, { videoId: string; onError?: () => void }>(({ videoId, onError }, ref) => (
-    <video ref={ref} onError={onError} data-testid={`vp-${videoId}`} />
+  VideoPlayer: forwardRef<HTMLVideoElement, {
+    videoId: string; videoData: ParsedVideoData; onError?: () => void; onAuthRequired?: () => void;
+  }>(({ videoId, videoData, onError, onAuthRequired }, ref) => (
+    <video ref={ref} onError={onError} onStalled={onAuthRequired}
+      data-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
   )),
 }));
 
@@ -321,6 +324,23 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 });
 
 describe('FullscreenVideoItem content warnings', () => {
+  it('remembers a player refusal across verification only for the same sources', () => {
+    const clip = { ...video, hlsUrl: 'https://media.example/protected.m3u8' };
+    const view = renderItem(undefined, clip);
+    fireEvent.stalled(screen.getByTestId('vp-video-1'));
+    try {
+      act(() => markAgeRestricted(clip));
+      expect(screen.queryByTestId('vp-video-1')).toBeNull();
+      authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+      view.rerender(itemElement(undefined, clip));
+      expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-auth', 'true');
+      view.rerender(itemElement(undefined, { ...clip, hlsUrl: 'https://media.example/public.m3u8' }));
+      expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-auth', 'false');
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
+  });
+
   it('blocks downloads when playback discovers an age gate', () => {
     renderItem();
     try {

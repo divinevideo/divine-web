@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useAgeRestrictedHideChoice } from '@/hooks/useAgeRestrictedHideChoice';
-import { contentWarningsRequireAge, type ContentWarningLabel } from '@/lib/contentWarnings';
+import { isAddressableKind } from 'nostr-tools/kinds';
+import type { ParsedVideoData } from '@/types/video';
+import { contentWarningsRequireAge, mediaAuthKey, type ContentWarningLabel } from '@/lib/contentWarnings';
 
 const DISCOVERED_IDS_KEY = 'discovered-age-restricted-video-ids';
 const MAX_DISCOVERED_IDS = 500;
@@ -20,7 +22,7 @@ export interface AgeRestrictedVideo {
 
 function discoveryKey(video: string | AgeRestrictedVideo): string {
   if (typeof video === 'string') return video;
-  return video.pubkey && video.kind && video.vineId
+  return video.pubkey && video.kind && isAddressableKind(video.kind) && video.vineId
     ? `${video.pubkey}:${video.kind}:${video.vineId}`
     : video.id;
 }
@@ -79,11 +81,17 @@ export function useDiscoveredAgeRestrictedIds(enabled = true): ReadonlySet<strin
   }, [snapshot]);
 }
 
-// The player may learn about a gate after its parent mounted. Follow that
-// change for viewer controls without enabling auth on another media source.
-export function useDiscoveredAgeGate(video: AgeRestrictedVideo): boolean {
+// Address-level discoveries gate the viewer. Only the mounted player's
+// own refusal can enable a signed retry when verification remounts it.
+export function usePlayerAgeGate(video: ParsedVideoData, hlsUrl?: string) {
   const discovered = useDiscoveredAgeRestrictedIds();
-  return discovered.has(discoveryKey(video)) || discovered.has(video.id);
+  const source = JSON.stringify([mediaAuthKey(video), hlsUrl]);
+  const [refused, setRefused] = useState<string>();
+  const onAuthRequired = useCallback(() => setRefused(source), [source]);
+  const playerVideo = useMemo(() => source === refused && !video.ageRestricted
+    ? { ...video, ageRestricted: true } : video, [refused, source, video]);
+  const discoveredAgeGate = source === refused || discovered.has(discoveryKey(video)) || discovered.has(video.id);
+  return { discoveredAgeGate, playerVideo, onAuthRequired };
 }
 
 export function useAgeRestrictedPreference() {

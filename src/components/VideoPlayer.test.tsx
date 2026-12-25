@@ -1107,8 +1107,10 @@ describe('VideoPlayer', () => {
         status: 200,
       });
 
+      const onAuthRequired = vi.fn();
       const { container } = render(
         <VideoPlayer
+          onAuthRequired={onAuthRequired}
           videoId="unknown-age-restricted"
           src="https://media.divine.video/protected-video"
           videoData={{
@@ -1143,6 +1145,7 @@ describe('VideoPlayer', () => {
         expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument();
       });
 
+      expect(onAuthRequired).toHaveBeenCalled();
       expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('unknown-age-restricted');
 
       expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();

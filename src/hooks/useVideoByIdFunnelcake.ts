@@ -743,22 +743,22 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     [directPreservedRestrictions, directRevision, directVideo],
   );
   const video = useMemo(() => {
+    if (directVideo && routeTarget && !matchesVideoTarget(directVideo, routeTarget)) {
+      // A verified revision replaces even a cached exact row. The old row
+      // can still contribute restrictions, never its stale media URL.
+      let merged = directVideo;
+      for (const row of contextVideos ?? []) {
+        if (row.id === merged.id || videoAddress(row) === videoAddress(merged)) {
+          merged = mergeDuplicateRestrictions(merged, row);
+        }
+      }
+      return merged;
+    }
     if (contextVideo) {
       let merged = contextVideo;
       for (const source of directModerationSources) {
         if (merged.id === source.id || videoAddress(merged) === videoAddress(source)) {
           merged = mergeDuplicateRestrictions(merged, source);
-        }
-      }
-      return merged;
-    }
-    if (directVideo && routeTarget && !matchesVideoTarget(directVideo, routeTarget)) {
-      // The old ID cannot match a page row. Once the direct lookup identifies
-      // the revision, carry over stricter flags from copies in the feed.
-      let merged = directVideo;
-      for (const row of contextVideos ?? []) {
-        if (row.id === merged.id || videoAddress(row) === videoAddress(merged)) {
-          merged = mergeDuplicateRestrictions(merged, row);
         }
       }
       return merged;

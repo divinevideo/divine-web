@@ -108,6 +108,7 @@ interface VideoPlayerProps {
   muted?: boolean;
   loopPlayback?: boolean;
   maxPlaybackDuration?: number; // Seconds before looping back to start (default: MAX_PLAYBACK_DURATION)
+  onAuthRequired?: () => void;
   onLoadStart?: () => void;
   onLoadedData?: () => void;
   onPlaybackStarted?: () => void;
@@ -167,6 +168,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       loopPlayback = true,
       retryMutedAutoplay = false,
       maxPlaybackDuration = MAX_PLAYBACK_DURATION,
+      onAuthRequired,
       onLoadStart,
       onLoadedData,
       onPlaybackStarted,
@@ -257,8 +259,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Adult verification hook
     const { isVerified: isAdultVerified, getAuthHeader } = useAdultVerification();
     useEffect(() => {
+      if (requiresAuth) onAuthRequired?.();
       if (requiresAuth || discoveredAgeRestricted) markAgeRestricted(videoData ?? videoId);
-    }, [requiresAuth, discoveredAgeRestricted, videoData, videoId]);
+    }, [requiresAuth, discoveredAgeRestricted, onAuthRequired, videoData, videoId]);
     // Keep the latest auth-header generator in a ref. getAuthHeader is keyed on the
     // signer, so a late-resolving signer (e.g. a browser extension that injects after
     // load) hands us a new reference. Reading it through a ref keeps it out of the load

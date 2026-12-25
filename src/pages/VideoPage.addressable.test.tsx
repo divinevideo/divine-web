@@ -439,6 +439,28 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(old.id)).toBeInTheDocument();
   });
 
+  it('plays a verified replacement after a removal even when search still has the old media', async () => {
+    const id = 'd'.repeat(64);
+    const video = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/old.mp4', age_restricted: true,
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [video] });
+    mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));
+    client = renderAt('/video/' + id + '?source=search&q=clip');
+    await screen.findByText('Video not found');
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    mockFetchVideoById.mockResolvedValue({
+      ...video, id: 'e'.repeat(64), video_url: 'https://media.example/new.mp4', age_restricted: false,
+      tags: [['imeta', 'url https://media.example/new.mp4', 'm video/mp4']],
+    });
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveAttribute('data-src', 'https://media.example/new.mp4');
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    expect(card).toHaveAttribute('data-media-auth', 'false');
+  });
+
   it('checks a cached search hit before playback and recovers after a recorded removal', async () => {
     const id = 'd'.repeat(64);
     const video = {

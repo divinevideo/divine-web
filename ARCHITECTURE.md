@@ -307,8 +307,11 @@ including warnings that still apply after age verification. On a 404, ask
 the Divine video relay for the exact ID unless the viewer disabled it.
 Retry a skipped relay check on the next visit. Viewer gates discovered by the
 player or grid follow the address and update inline and fullscreen controls
-during playback. Poster authentication stays with the
-exact media that returned a refusal.
+during playback. Only addressable kinds share discoveries across event IDs.
+A verified revision takes precedence over a stale feed match. The replaced
+row still contributes warnings. A player can retry with authentication
+after verification only for the refused event and source combination.
+Poster authentication stays with the exact media that returned a refusal.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses
 until an authoritative match or verified revision restores playback.

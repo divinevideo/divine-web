@@ -60,6 +60,18 @@ describe('useAgeRestrictedPreference', () => {
     expect(first.result.current.shouldHideVideo({ id: 'video-b' })).toBe(true);
   });
 
+  it.each([21, 22])('isolates regular kind %i discoveries even with an old shared key', kind => {
+    const original = { id: 'first', pubkey: 'a'.repeat(64), kind, vineId: 'same-tag' };
+    localStorage.setItem('discovered-age-restricted-video-ids', JSON.stringify([original.pubkey + ':' + kind + ':same-tag']));
+    const { result } = renderHook(() => useAgeRestrictedPreference());
+    act(() => {
+      result.current.setHideAgeRestricted(true);
+      result.current.markAgeRestricted(original);
+    });
+    expect(result.current.shouldHideVideo(original)).toBe(true);
+    expect(result.current.shouldHideVideo({ ...original, id: 'other' })).toBe(false);
+  });
+
   it('remembers an addressable video across republished event IDs', () => {
     const { result } = renderHook(() => useAgeRestrictedPreference());
     const original = { id: 'old-event', pubkey: 'a'.repeat(64), kind: 34236, vineId: 'stable-tag' };

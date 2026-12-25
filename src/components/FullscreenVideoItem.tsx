@@ -43,7 +43,7 @@ import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
-import { useDiscoveredAgeGate } from '@/hooks/useAgeRestrictedPreference';
+import { usePlayerAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
 import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/video';
@@ -107,7 +107,8 @@ export function FullscreenVideoItem({
   const { isVerified: isAdultVerified } = useAdultVerification();
   // Keyed by video so an item reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
-  const discoveredAgeGate = useDiscoveredAgeGate(video);
+  const effectiveHlsUrl = getInitialHlsUrl(video);
+  const { discoveredAgeGate, playerVideo, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
   const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && !isAdultVerified;
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
@@ -115,8 +116,6 @@ export function FullscreenVideoItem({
   const isMediaCovered = isAgeGated || showContentWarning;
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
-
-  const effectiveHlsUrl = getInitialHlsUrl(video);
 
   const [showComments, setShowComments] = useState(false);
   const sourceKey = mediaAuthKey(video);
@@ -319,7 +318,8 @@ export function FullscreenVideoItem({
             showStickers={false}
             subtitleCues={subtitleCues}
             subtitlesVisible={showSubtitles}
-            videoData={video}
+            onAuthRequired={onAuthRequired}
+            videoData={playerVideo}
             trafficSource={trafficSource}
           />
         ) : (
