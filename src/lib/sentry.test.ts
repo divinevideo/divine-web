@@ -145,6 +145,36 @@ describe('initializeSentry', () => {
     expect(send).toHaveBeenCalledTimes(statusCode === 200 ? 1 : 2);
   });
 
+  it('sends after backoff when a concurrent 429 reaches the SDK just before the recovery decision', async () => {
+    vi.useFakeTimers();
+    try {
+      const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const network = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '1' } }))
+        .mockResolvedValue(new Response(null, { status: 200 }));
+      vi.mocked(makeFetchTransport).mockImplementationOnce(options => sdk.makeFetchTransport(options, network));
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event = { event_id: 'b'.repeat(32) };
+      let finish!: (outcome: string) => void;
+      deferModuleReport(event, new Promise<string>(resolve => { finish = resolve; }));
+      const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
+      const recovery = transport.send([{ ...headers, ...event }, [[{ type: 'event' }, event]]]);
+      const first = transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
+      // Let the SDK consume the fetch response while the outer send is pending.
+      await Promise.resolve();
+      finish('navigated');
+      await first;
+      await vi.advanceTimersByTimeAsync(999);
+      expect(network).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      await recovery;
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(network.mock.calls[1][1].body).toContain(event.event_id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('timestamps each transmission while preserving the original failure time and ID', async () => {
     vi.useFakeTimers();
     try {

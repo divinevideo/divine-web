@@ -167,30 +167,38 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       if (!event || !decision) return send(sanitized);
       // As in the SDK's offline transport, sent_at describes transmission.
       // Preserve the event timestamp and the original envelope on every send.
-      const sendRecovery = () => send([{ ...sanitized[0], sent_at: new Date().toISOString() }, sanitized[1]] as Envelope);
+      const transmit = () => send([{ ...sanitized[0], sent_at: new Date().toISOString() }, sanitized[1]] as Envelope);
       const moduleRecovery = await decision;
-      if (!moduleRecovery) return sendRecovery();
+      if (!moduleRecovery) return transmit();
       event.extra = { ...event.extra, moduleRecovery };
-      // An earlier envelope can rate-limit the first send. The SDK silently
-      // drops requests during backoff, so check again after each delay.
       const expiresAt = Date.now() + 10 * 60_000;
-      while (blockedUntil() > Date.now()) {
-        if (blockedUntil() >= expiresAt) return {};
-        await new Promise(resolve => setTimeout(resolve, blockedUntil() - Date.now()));
-      }
-      if (Date.now() >= expiresAt) return {};
-      // A failing fetch can outlast the network transition. Remember an
-      // intervening reconnect without issuing concurrent sends.
       let reconnected = false;
       const onReconnect = () => { reconnected = true; };
-      window.addEventListener('online', onReconnect, { once: true });
+      const sendRecovery = async (firstAttempt = false) => {
+        while (Date.now() < expiresAt && blockedUntil() < expiresAt) {
+          const delay = blockedUntil() - Date.now();
+          if (delay > 0) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+          // A reconnect during backoff precedes the request. Only count a
+          // reconnect while the first transmission is actually in flight.
+          reconnected = false;
+          if (firstAttempt) window.addEventListener('online', onReconnect, { once: true });
+          const result = await transmit().finally(() => window.removeEventListener('online', onReconnect));
+          // A concurrent response can update the SDK before its promise
+          // reaches our mirror. An empty result during backoff means no
+          // request went out. Wait for the new limit on either attempt.
+          if (result.statusCode !== undefined || blockedUntil() <= Date.now()) return result;
+        }
+        return { statusCode: undefined };
+      };
       let failed = true;
       try {
-        const result = await sendRecovery();
+        const result = await sendRecovery(true);
         failed = (result.statusCode ?? 0) >= 500;
         return result;
       } finally {
-        window.removeEventListener('online', onReconnect);
         if (failed) retryOnReconnect(sendRecovery, blockedUntil, reconnected, expiresAt);
       }
     },
