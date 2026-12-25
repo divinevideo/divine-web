@@ -138,7 +138,12 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string, details?:
     debugError(`[FunnelcakeHealth] Circuit opened for ${apiUrl} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
     addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error, ...details });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, lastError: error, ...details } });
+    // Tags can be searched and counted in Sentry; extra can't.
+    Sentry.captureMessage('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      tags: details && { operation: details.operation, failure: details.failure },
+      extra: { apiUrl, lastError: error, elapsedMs: details?.elapsedMs },
+    });
     return;
   }
 

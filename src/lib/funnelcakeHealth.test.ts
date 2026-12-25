@@ -93,6 +93,26 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
     });
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
   });
+
+  it('sends the failed operation with every breadcrumb and tags the alert with it', () => {
+    const details = { operation: 'userVideos', failure: 'timeout', elapsedMs: 5001 } as const;
+    recordFunnelcakeFailure(apiUrl, 'deadline', details);
+    expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake API error', 'api', {
+      apiUrl, errorCount: 1, error: 'deadline', ...details,
+    });
+
+    recordFunnelcakeFailure(apiUrl, 'deadline', details);
+    recordFunnelcakeFailure(apiUrl, 'deadline', details);
+
+    expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake circuit breaker opened', 'api', {
+      apiUrl, lastError: 'deadline', ...details,
+    });
+    expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      tags: { operation: 'userVideos', failure: 'timeout' },
+      extra: { apiUrl, lastError: 'deadline', elapsedMs: 5001 },
+    });
+  });
 });
 
 describe('funnelcakeHealth circuit breaker half-open recovery (#815)', () => {
