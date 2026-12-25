@@ -431,9 +431,42 @@ describe('VideoPage author-named video links', () => {
     }
   });
 
+  it('allows an exact relay match when the profile list returns 410', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    relayEvents.push(old);
+    mockFetchVideoById.mockRejectedValue(Object.assign(new Error('Profile unavailable'), { statusCode: 410 }));
+    client = renderAt('/video/' + old.id + '?source=profile&pubkey=' + AUTHOR);
+    expect(await screen.findByText(old.id)).toBeInTheDocument();
+  });
+
+  it('checks a cached search hit before playback and recovers after a recorded removal', async () => {
+    const id = 'd'.repeat(64);
+    const video = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/profile.mp4',
+    };
+    const path = '/video/' + id + '?source=search&q=clip';
+    mockFetchVideoById.mockResolvedValue(video);
+    mockSearchVideos.mockResolvedValue({ videos: [video] });
+    client = renderAt(path);
+    await screen.findByText(id);
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    cleanup();
+    client.removeQueries({ queryKey: ['funnelcake-video', id] });
+    let reject!: (reason: Error) => void;
+    mockFetchVideoById.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    renderAt(path, client);
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    await act(async () => { reject(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true })); });
+    await screen.findByText('Video not found');
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    expect(await screen.findByText(id)).toBeInTheDocument();
+  });
+
   it('keeps a 410 through a direct miss even if a stale profile row could match', async () => {
     const id = 'd'.repeat(64);
-    mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { statusCode: 410 }));
+    mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));
     client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
     expect(await screen.findByText('Video not found')).toBeInTheDocument();
     mockFetchVideoById.mockImplementation(async (_url, _id, profile) => profile ? {
@@ -466,7 +499,7 @@ describe('VideoPage author-named video links', () => {
     const old = videoEvent(AUTHOR, 'd'.repeat(64));
     relayEvents.push(old);
     mockFetchVideoById.mockImplementation(async (_url, _id, _author, _signal, options) => {
-      if (options?.throwOnGone) throw Object.assign(new Error('Gone'), { statusCode: 410 });
+      if (options?.throwOnGone) throw Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true });
       return null;
     });
     client = renderAt('/video/' + old.id);

@@ -79,6 +79,13 @@ export function useDiscoveredAgeRestrictedIds(enabled = true): ReadonlySet<strin
   }, [snapshot]);
 }
 
+// The player may learn about a gate after its parent mounted. Follow that
+// change for viewer controls without enabling auth on another media source.
+export function useDiscoveredAgeGate(video: AgeRestrictedVideo): boolean {
+  const discovered = useDiscoveredAgeRestrictedIds();
+  return discovered.has(discoveryKey(video)) || discovered.has(video.id);
+}
+
 export function useAgeRestrictedPreference() {
   const { hideAgeRestricted, setHideAgeRestricted } = useAgeRestrictedHideChoice();
   const discoveredIds = useDiscoveredAgeRestrictedIds(hideAgeRestricted);

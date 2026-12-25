@@ -604,7 +604,17 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockResolvedValueOnce(gone());
       await expect(fetchVideoById(API_URL, 'removed', undefined, undefined, {
         throwOnGone: true,
-      })).rejects.toMatchObject({ statusCode: 410 });
+      })).rejects.toMatchObject({ statusCode: 410, videoGone: true });
+    });
+
+    it('does not turn a 410 from the profile fallback into a video removal', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Missing', { status: 404 }))
+        .mockResolvedValueOnce(new Response('Profile gone', { status: 410 }));
+      const error = await fetchVideoById(API_URL, 'missing', 'a'.repeat(64), undefined, {
+        throwOnError: true, throwOnGone: true,
+      }).catch(reason => reason);
+      expect(error).toMatchObject({ statusCode: 410 });
+      expect(error).not.toHaveProperty('videoGone', true);
     });
 
     it.each([401, 403, 451])('reports a definitive denial (%s) to a caller that asks for errors', async (status) => {

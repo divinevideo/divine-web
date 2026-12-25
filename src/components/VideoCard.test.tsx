@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -854,6 +855,16 @@ describe('VideoCard', () => {
 
     expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
+  });
+
+  it('blocks downloads when playback discovers an age gate', () => {
+    render(<VideoCard video={baseVideo} />);
+    try {
+      act(() => markAgeRestricted(baseVideo));
+      expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
   });
 
   it('holds downloads until the warning is revealed', () => {

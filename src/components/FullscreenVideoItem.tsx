@@ -43,6 +43,7 @@ import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
+import { useDiscoveredAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
 import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/video';
@@ -106,7 +107,8 @@ export function FullscreenVideoItem({
   const { isVerified: isAdultVerified } = useAdultVerification();
   // Keyed by video so an item reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
-  const isAgeGated = requiresAgeVerification(video) && !isAdultVerified;
+  const discoveredAgeGate = useDiscoveredAgeGate(video);
+  const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && !isAdultVerified;
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
   const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;

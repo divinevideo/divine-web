@@ -205,7 +205,7 @@ interface UseVideoByIdResult {
   isLoading: boolean;
   /** The direct single-video lookup is in flight or paused offline, so `video` may be a cached copy. */
   isLookupPending: boolean;
-  /** True only before the first strict single-video lookup resolves or fails (false during background refetches). */
+  /** True only before the first strict or bare-hex single-video lookup resolves or fails (false during background refetches). */
   isInitialLookupPending: boolean;
   isLookupFailed: boolean;
   retryLookup?: () => void;
@@ -611,8 +611,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   } else if (eligibleFeaturedTabId) {
     contextError = featuredVideosError as Error | null;
   }
+  const bareHexLookup = routeTarget && !author && !routeTarget.address && !routeTarget.eventId
+    && !routeTarget.legacyAuthor && routeTarget.lookupId === videoId && isHex64(videoId);
+  // An exact feed row can outlive removal. It also cannot restore a 410.
   const shouldLookupSingleVideo = enabled && !!videoId && (
-    distinguishNotFound || !contextVideo
+    distinguishNotFound || bareHexLookup || !contextVideo
   );
 
   // The author is part of the key so an author-held lookup never reuses a
@@ -631,8 +634,6 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   // Direct video links are addressable Nostr events. Feed/profile navigation is
   // filtered, but the detail fallback intentionally stays unfiltered.
-  const bareHexLookup = routeTarget && !author && !routeTarget.address && !routeTarget.eventId
-    && !routeTarget.legacyAuthor && routeTarget.lookupId === videoId && isHex64(videoId);
   const singleVideoQuery = useQuery({
     queryKey: singleVideoQueryKey,
     initialData: () => {
@@ -662,7 +663,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         : bareHexLookup
           ? await fetchVideoById(funnelcakeUrl, videoId, removed ? undefined : pubkey, signal, { throwOnError: true, throwOnGone: true })
             .catch((error: unknown) => {
-              if (error instanceof Error && 'statusCode' in error && error.statusCode === 410) return 'gone' as const;
+              if (error instanceof Error && 'videoGone' in error && error.videoGone === true) return 'gone' as const;
               throw error;
             })
           : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
@@ -715,7 +716,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       const authorVideo = await fetchAuthorVideoByDTag(funnelcakeUrl, author, videoId, signal, isTarget);
       return authorVideo ? { status: 'matched', video: authorVideo } : { status: 'not_found', wasRemoved: true };
     },
-    // Fall back to a direct lookup when the narrowed context window misses the target.
+    // Keep bare-ID checks active across feed hits, including a restored video.
     enabled: shouldLookupSingleVideo,
     // Transient failures retry in the background before the error control shows.
     // Invalid archive data cannot improve by repeating the same lookup.
@@ -861,7 +862,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     isLookupPending: singleVideoQuery.fetchStatus !== 'idle',
     isInitialLookupPending: Boolean(
       enabled
-      && distinguishNotFound
+      && (distinguishNotFound || bareHexLookup)
       && singleVideoQuery.isPending
     ),
     isLookupFailed: Boolean(

@@ -1,4 +1,5 @@
-import { fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
@@ -320,6 +321,16 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 });
 
 describe('FullscreenVideoItem content warnings', () => {
+  it('blocks downloads when playback discovers an age gate', () => {
+    renderItem();
+    try {
+      act(() => markAgeRestricted(video));
+      expect(screen.getByRole('button', { name: 'videoCard.ariaDownload' })).toBeDisabled();
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
+  });
+
   it('blocks downloads and media backdrops while the viewer gate is up', () => {
     renderItem(undefined, { inheritedAgeRestriction: true, thumbnailUrl: video.videoUrl });
     expect(screen.getByTestId('age-verification-overlay')).not.toHaveAttribute('data-src');

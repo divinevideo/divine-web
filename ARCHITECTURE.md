@@ -297,14 +297,17 @@ and direct results contribute moderation flags to the query cache by full
 video address, even before the requested address is known. Regular events
 use the event ID. These flags follow the same identity across ordinary video
 routes until cache eviction.
-Only the direct bare-ID lookup may substitute a revision. A profile fallback
+Only the direct bare-ID lookup may substitute a revision. A cached navigation
+row waits for that initial lookup. A 410 from the profile list does not
+remove a video. A profile fallback
 can recover a matching ID or d tag beyond the navigation window until a 410
 has been recorded. It cannot clear that removal. Before displaying a replacement, check the
 raw or wrapped event at `/api/event/{id}` and retain the original warnings,
 including warnings that still apply after age verification. On a 404, ask
 the Divine video relay for the exact ID unless the viewer disabled it.
 Retry a skipped relay check on the next visit. Viewer gates discovered by the
-player or grid follow the address. Poster authentication stays with the
+player or grid follow the address and update inline and fullscreen controls
+during playback. Poster authentication stays with the
 exact media that returned a refusal.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses

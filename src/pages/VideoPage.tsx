@@ -346,8 +346,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     (archiveEventId && standardPlayback.isDefinitiveNotFound) || standardPlayback.originalGone,
   );
   const archiveLookupFailed = Boolean(archiveEventId && standardPlayback.isLookupFailed);
-  const awaitingArchiveVerification = Boolean(
-    archiveEventId && (standardPlayback.isInitialLookupPending || archiveLookupFailed),
+  const awaitingVideoVerification = Boolean(
+    standardPlayback.isInitialLookupPending || archiveLookupFailed,
   );
   const restorationVideosList = restorations?.videos;
   const restorationIsVideoAllowed = restorations?.isVideoAllowed;
@@ -470,7 +470,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Render it on its own, including when trending rows are already cached.
   const resolvedRevision = !archiveEventId && !isRestorations && funnelcakeVideo
     && standardPlayback.directVideo?.id === funnelcakeVideo.id && !isRouteVideo(funnelcakeVideo);
-  const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isRequestedVideoRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
+  const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
@@ -539,7 +539,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   );
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !isRequestedVideoRemoved
-    && !awaitingArchiveVerification
+    && !awaitingVideoVerification
     && !(isRestorations && (
       awaitingRestorationBatch
       || exactRestorationWasFiltered
@@ -548,7 +548,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ))
     ? knownArchiveRestrictions
     : undefined;
-  const resolvedCurrentVideo = (isRequestedVideoRemoved || awaitingArchiveVerification)
+  const resolvedCurrentVideo = (isRequestedVideoRemoved || awaitingVideoVerification)
     ? undefined
     : (fallbackArchiveVideo || funnelcakeVideo || wsVideo);
   const currentVideo = useMemo(
@@ -624,10 +624,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ];
   }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);
   const videos = useMemo(
-    () => ((isRequestedVideoRemoved || awaitingArchiveVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
-    [applyArchiveQueue, awaitingArchiveVerification, isRequestedVideoRemoved, prependedFallbackArchive, rawVideos],
+    () => ((isRequestedVideoRemoved || awaitingVideoVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
+    [applyArchiveQueue, awaitingVideoVerification, isRequestedVideoRemoved, prependedFallbackArchive, rawVideos],
   );
-  const isLoading = awaitingArchiveVerification || (!fallbackArchiveVideo && !isRequestedVideoRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
+  const isLoading = awaitingVideoVerification || (!fallbackArchiveVideo && !isRequestedVideoRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
 
   usePageContentReady(archiveLookupFailed ? 'error' : isLoading ? null : currentVideo ? 'ready' : 'error');
 

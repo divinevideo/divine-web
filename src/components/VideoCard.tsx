@@ -51,6 +51,7 @@ import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
 import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
+import { useDiscoveredAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
@@ -395,7 +396,8 @@ export function VideoCard({
   const timestamp = video.originalVineTimestamp || video.createdAt;
 
   const date = new Date(timestamp * 1000);
-  const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
+  const discoveredAgeGate = useDiscoveredAgeGate(video);
+  const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && (!currentUser || !isAdultVerified);
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
   const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;

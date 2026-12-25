@@ -989,7 +989,8 @@ export async function fetchVideoById(
       }
       if (err instanceof FunnelcakeApiError && err.statusCode === 410) {
         debugLog(`[FunnelcakeClient] Video permanently removed (410): ${identifier}`);
-        if (options?.throwOnGone) throw err;
+        // Only this endpoint names the video. A profile-list 410 is not a removal.
+        if (options?.throwOnGone) throw Object.assign(err, { videoGone: true });
         return null;
       }
       if (options?.throwOnError && err instanceof FunnelcakeApiError && err.isInvalidJson) {
