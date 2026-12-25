@@ -507,6 +507,21 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('dismisses a shown detail compilation when Back returns to the inline entry', async () => {
+    const path = '/video/first?source=search&q=clip';
+    window.history.pushState({ key: 'inline' }, '', path);
+    renderLayout(path + '&play=compilation&event=video-1');
+    await screen.findByRole('button', { name: 'close fullscreen' });
+    await act(async () => {
+      const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+      window.history.back();
+      await popped;
+    });
+    expect(window.location.search).toBe('?source=search&q=clip');
+    expect(mockExitFullscreen).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+  });
+
   it('dismisses a shown numeric list playback after leaving its history entry', async () => {
     const user = userEvent.setup();
     renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);

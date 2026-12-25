@@ -214,6 +214,15 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
 export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
   return mergeDuplicateRestrictions({
     ...direct,
+    navigationIndex: row.navigationIndex ?? direct.navigationIndex,
+    originalVineTimestamp: direct.originalVineTimestamp ?? row.originalVineTimestamp,
+    originalEvent: direct.originalEvent ?? row.originalEvent,
+    duration: direct.duration ?? row.duration,
+    dimensions: direct.dimensions ?? row.dimensions,
+    authorName: direct.authorName ?? row.authorName,
+    authorAvatar: direct.authorAvatar ?? row.authorAvatar,
+    title: direct.title ?? row.title,
+    reposts: row.reposts?.length ? row.reposts : direct.reposts,
     isVineMigrated: direct.isVineMigrated || row.isVineMigrated,
     origin: direct.origin ?? row.origin,
     likeCount: row.likeCount ?? direct.likeCount,

@@ -864,10 +864,13 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
   });
 
   it('retains the archive identity supplied only on the exact list row', () => {
-    const row = transformOk(makeRawVideo({ classic: true, loops: 45 }));
+    const row = { ...transformOk(makeRawVideo({ classic: true, loops: 45 })),
+      originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,
+    };
     const direct = transformOk(makeRawVideo({ classic: false, video_url: 'https://media.example/new.mp4' }));
     expect(restoreExactRow(direct, row)).toMatchObject({
       isVineMigrated: true, origin: row.origin, loopCount: 45, videoUrl: direct.videoUrl,
+      originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,
     });
   });
 

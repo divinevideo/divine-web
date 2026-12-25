@@ -94,6 +94,7 @@ export function AppLayout() {
     pathname: string;
     playPath: boolean;
     numericListPlay: boolean;
+    detailCompilation: boolean;
     exactEventId: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
@@ -111,6 +112,7 @@ export function AppLayout() {
       locationKey: location.key,
       pathname: location.pathname,
       playPath: isCompilationPlayPath(location.pathname),
+      detailCompilation: location.pathname.startsWith('/video/') && searchParams.get('play') === 'compilation',
       numericListPlay: location.pathname.startsWith('/list/') && /^\d+$/.test(searchParams.get('play') ?? ''),
       exactEventId: Boolean(
         compilationRequest.exactEventId
@@ -134,6 +136,7 @@ export function AppLayout() {
     && fullscreenOrigin.locationKey !== location.key
     && (fullscreenShownRef.current !== requestId
       || fullscreenOrigin.numericListPlay
+      || (fullscreenOrigin.detailCompilation && navigationType !== 'REPLACE')
       || (fullscreenOrigin.playPath && !isCompilationPlayPath(location.pathname)));
   const markFullscreenShown = useCallback(() => {
     fullscreenShownRef.current = requestId;
