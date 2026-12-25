@@ -36,12 +36,18 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.parsed.pathname);
   const bareBlob = !!media.hash && media.parsed.pathname.toLowerCase() === `/${media.hash}`;
   if (revision && (!tags || (!videoPath && !bareBlob))) return false;
-  const explicitUrl = videoPath || (!revision && bareBlob);
-  if (!tags) return explicitUrl;
+  const gif = !revision && video.videoUrl.toLowerCase().endsWith('.gif');
+  const explicitUrl = videoPath || (!revision && bareBlob) || gif;
+  // Some list and archive projections carry a standalone media field
+  // alongside identity tags. Never treat a link parsed from prose as one.
+  if (!tags || !tags.some(tag => ['imeta', 'url', 'r'].includes(tag[0]))) {
+    return !revision && explicitUrl && !video.content.includes(video.videoUrl);
+  }
   return tags.some(tag => {
-    if (tag[0] === 'url') return explicitUrl && tag[1] === video.videoUrl;
+    if (tag[0] === 'url' || (!revision && tag[0] === 'r')) return explicitUrl && tag[1] === video.videoUrl;
     const meta = parseImetaTag(tag);
     if (!meta || meta.url !== video.videoUrl) return false;
+    if (gif && meta.mimeType?.toLowerCase() === 'image/gif') return true;
     return meta.mimeType ? /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl$)/i.test(meta.mimeType) : explicitUrl;
   });
 }
@@ -697,7 +703,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
         const sameCheckedEvent = previous?.status === 'matched' && previous.video.id === video.id;
-        const partial = video.id === videoId ? !hasDirectMedia(video, raw?.tags)
+        const partial = isTarget(video) ? !hasDirectMedia(video, raw?.tags)
           : sameCheckedEvent && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
         if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
@@ -790,7 +796,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     }
     return directVideo;
   }, [bareHexLookup, contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
-  const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
+  const hasVerifiedSlot = bareHexLookup && directVideo && contextVideos?.some(row => row.id === directVideo.id);
+  const baseVideos = contextVideo || hasVerifiedSlot || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
     if (!baseVideos || directModerationSources.length === 0) return baseVideos;
     let changed = false;

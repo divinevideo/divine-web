@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { VideoGrid } from './VideoGrid';
@@ -225,6 +225,16 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByTestId('video-grid-item'), { key: 'Enter' });
     expect(confirmAdult).not.toHaveBeenCalled();
+  });
+
+  it('keeps player actions available after an external poster failure', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    const { usePlayerAgeGate } = await import('@/hooks/useAgeRestrictedPreference');
+    vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+    const clip = makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' });
+    renderGrid(<VideoGrid videos={[clip]} />);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    expect(renderHook(() => usePlayerAgeGate(clip)).result.current.discoveredAgeGate).toBe(false);
   });
 
   it('keeps a discovered gate across revisions but signs only the refused poster', async () => {

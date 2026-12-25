@@ -207,10 +207,16 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
   };
 }
 
-// A direct response can correct media but omit captions for the same event.
+// The list owns the combined archive and current counts. A direct response
+// can correct media but omit those totals and captions for the same event.
 export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
   return mergeDuplicateRestrictions({
     ...direct,
+    likeCount: row.likeCount ?? direct.likeCount,
+    commentCount: row.commentCount ?? direct.commentCount,
+    repostCount: row.repostCount ?? direct.repostCount,
+    loopCount: row.loopCount ?? direct.loopCount,
+    divineViewCount: row.divineViewCount ?? direct.divineViewCount,
     textTrackContent: direct.textTrackContent ?? row.textTrackContent,
     textTrackRef: direct.textTrackRef ?? row.textTrackRef,
     textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,

@@ -1713,19 +1713,20 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
                 // Check for 401/403 auth errors
                 if (data.response && (data.response.code === 401 || data.response.code === 403)) {
-                  if (isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
+                  debugError(`[VideoPlayer ${videoId}] Auth required (${data.response.code})`);
+                  if (abortController.signal.aborted || hlsRef.current !== hls) return;
+                  const manifestFailed = data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR;
+                  const failedUrl = data.response.url || data.url || data.context?.url || data.frag?.url
+                    || (manifestFailed ? effectiveHlsUrl : undefined);
+                  const divineRefusal = failedUrl && isDivineMediaOrigin(failedUrl);
+                  if (!divineRefusal && isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
                     verboseLog(`[VideoPlayer ${videoId}] Bunny HLS returned ${data.response.code}, falling back to canonical HLS`);
                     hls.destroy();
                     hlsRef.current = null;
                     setFailedBunnyHlsUrl(hlsUrl);
                     return;
                   }
-                  debugError(`[VideoPlayer ${videoId}] Auth required (${data.response.code})`);
-                  if (abortController.signal.aborted || hlsRef.current !== hls) return;
-                  const manifestFailed = data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR;
-                  const failedUrl = data.response.url || data.url || data.context?.url || data.frag?.url
-                    || (manifestFailed ? effectiveHlsUrl : undefined);
-                  if (!failedUrl || !isDivineMediaOrigin(failedUrl)) {
+                  if (!divineRefusal) {
                     setDenial('external');
                   } else if (isAdultVerified && !hlsConfig.loader && manifestFailed && isDivineMediaOrigin(effectiveHlsUrl)) {
                     setProtectedManifest(effectiveHlsUrl);

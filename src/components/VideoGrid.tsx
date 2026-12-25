@@ -18,6 +18,7 @@ import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
 import { useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
 import { contentWarningLabelKey, getContentWarningBackdropUrl, mediaAuthKey, requiresAgeVerification } from '@/lib/contentWarnings';
+import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { cn } from '@/lib/utils';
 import { videoAddress } from '@/lib/videoAddress';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
@@ -186,7 +187,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   const handleThumbnailError = async (video: ParsedVideoData) => {
     const urlToCheck = video.thumbnailUrl || video.videoUrl;
 
-    if (urlToCheck) {
+    if (urlToCheck && isDivineMediaOrigin(urlToCheck)) {
       const { authorized, status } = await checkMediaAuth(urlToCheck);
       if (!authorized && (status === 401 || status === 403)) {
         markAgeRestricted(video);

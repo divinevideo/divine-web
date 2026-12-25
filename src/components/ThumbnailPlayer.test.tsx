@@ -78,12 +78,25 @@ describe('ThumbnailPlayer', () => {
     expect(handleThumbnailClick).not.toHaveBeenCalled();
   });
 
+  it('leaves a public clip ungated after an external poster fails', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+    mockUseAdultVerification.mockReturnValue({ isVerified: false, getAuthHeader: vi.fn() });
+    const onError = vi.fn();
+    render(<ThumbnailPlayer videoId="public" src="https://media.divine.video/video.mp4"
+      thumbnailUrl="https://example.com/expired.jpg" onError={onError} />);
+    fireEvent.error(screen.getByTestId('video-thumbnail'));
+    fireEvent.error(screen.getByTestId('video-thumbnail'));
+    await waitFor(() => expect(onError).toHaveBeenCalled());
+    expect(localStorage.getItem('discovered-age-restricted-video-ids')).toBeNull();
+  });
+
   it('remembers a thumbnail whose media requires age authorization', async () => {
     const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
     (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ authorized: false, status: 401 });
     mockUseAdultVerification.mockReturnValue({ isVerified: false, getAuthHeader: vi.fn() });
 
-    render(<ThumbnailPlayer videoId="thumbnail-restricted" src="https://example.com/video.mp4" thumbnailUrl="https://example.com/thumb.jpg" />);
+    render(<ThumbnailPlayer videoId="thumbnail-restricted" src="https://example.com/video.mp4" thumbnailUrl="https://media.divine.video/thumb.jpg" />);
     fireEvent.error(screen.getByTestId('video-thumbnail'));
     fireEvent.error(screen.getByTestId('video-thumbnail'));
 

@@ -1038,6 +1038,22 @@ describe('VideoPlayer', () => {
   });
 
   describe('protected media auth failures', () => {
+    it('records a refused Divine segment under an alternate playlist', async () => {
+      const { getCachedBunnyPlaybackPaths } = await import('@/lib/bunnyPlayback');
+      const path = '/' + 'b2'.repeat(32) + '/hls/master.m3u8';
+      vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(new Set([path]));
+      hlsTestState.isSupported.mockReturnValue(true);
+      render(<VideoPlayer videoId="selected" src="https://example.com/direct.mp4"
+        hlsUrl={'https://media.divine.video' + path} isPriority />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const hls = hlsTestState.instances[0];
+      expect(hls.loadSource).toHaveBeenCalledWith('https://media-bunny.divine.video' + path);
+      act(() => hls.handlers.hlsError[0]('hlsError', {
+        details: 'fragLoadError', response: { code: 403, url: 'https://media.divine.video/piece.ts' },
+      }));
+      expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('selected');
+    });
+
     it.each([true, false])('tries authenticated HLS once without signing a public poster (known refusal %s)', async known => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       const { default: Hls } = await import('hls.js');

@@ -319,15 +319,18 @@ when the failed resource belongs to Divine media. Other hosts can retry
 without setting an age gate. The hls.js loader checks the HTTPS media
 origin separately for each request. Progressive retries resume at the refused
 URL and check the same origin before authentication. A restored exact
-event uses its direct media URLs and keeps captions and stricter warnings
-from its original slot.
+event uses its direct media URLs and keeps captions, engagement totals
+and stricter warnings from its original slot. A failed external thumbnail
+does not record a viewer gate.
 An exact row without usable media contributes warnings only. A cached
 removal is checked again on revisit. Fullscreen hides the tap layer
 and stickers while Retry is visible so the action takes pointer input.
 A matching cached feed slot keeps its neighbours when replaced. Play all
 keeps checked rows on the detail queue. The original event anchor follows
 its verified revision in history, autoplay and compilation shares. The
-player still uses the current event ID. Other anchors remain exact. With only a relay
+player still uses the current event ID. When the original leaves the feed,
+reuse the replacement slot or open just the checked clip. Other anchors
+remain exact. With only a relay
 result and no direct restrictions, Play all uses the paginated source. Removal
 releases the registered fullscreen queue and closes the replacement.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup

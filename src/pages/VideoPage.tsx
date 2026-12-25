@@ -510,9 +510,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       return wsVideos?.map(row => row.id === lookupId ? restoreExactRow(funnelcakeVideo, row) : row);
     }
     const original = queue?.find(item => item.id === lookupId && videoAddress(item) === videoAddress(funnelcakeVideo));
-    if (!original || !queue) return undefined;
-    const replacement = { ...funnelcakeVideo, compilationAnchorId: lookupId, navigationIndex: getNavigationIndex(original, queue.indexOf(original)) };
-    return queue.flatMap(item => item === original ? [replacement]
+    const slot = original ?? queue?.find(item => item.id === funnelcakeVideo.id);
+    const checked = { ...funnelcakeVideo, compilationAnchorId: lookupId };
+    if (!slot || !queue) return [checked];
+    const replacement = { ...checked, navigationIndex: getNavigationIndex(slot, queue.indexOf(slot)) };
+    return queue.flatMap(item => item === slot ? [replacement]
       : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
   }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision,
     standardPlayback.directVideo?.id, wsVideos]);
