@@ -120,6 +120,7 @@ export function FullscreenVideoItem({
   const [showComments, setShowComments] = useState(false);
   const sourceKey = mediaAuthKey(video);
   const [videoError, setVideoError] = useState(false);
+  const [retryVisible, setRetryVisible] = useState(false);
   useEffect(() => { setVideoError(false); }, [sourceKey]);
   const [showHeartAnimation, setShowHeartAnimation] = useState(false);
   const [showReactionsModal, setShowReactionsModal] = useState<'likes' | 'reposts' | null>(null);
@@ -319,6 +320,7 @@ export function FullscreenVideoItem({
             subtitleCues={subtitleCues}
             subtitlesVisible={showSubtitles}
             onAuthRequired={onAuthRequired}
+            onRetryVisibleChange={setRetryVisible}
             playbackAuthRequired={playbackAuthRequired}
             videoData={video}
             trafficSource={trafficSource}
@@ -344,10 +346,12 @@ export function FullscreenVideoItem({
       {/* Overlay UI - z-50 */}
       <div className="absolute inset-0 z-50 pointer-events-none">
         {/* Tap area for play/pause - covers the center, behind buttons */}
-        <div
-          className="absolute inset-0 pointer-events-auto"
-          onClick={handleOverlayClick}
-        />
+        {!retryVisible && (
+          <div
+            className="absolute inset-0 pointer-events-auto"
+            onClick={handleOverlayClick}
+          />
+        )}
 
         {/* Above the tap area so its buttons take clicks; the controls below stay on top */}
         {isMediaCovered && (
@@ -365,7 +369,7 @@ export function FullscreenVideoItem({
         )}
 
         {/* Buttons over the stickers in the frames, above the tap area */}
-        {!videoError && !isMediaCovered && (
+        {!videoError && !isMediaCovered && !retryVisible && (
           <VideoStickerOverlay
             videoElement={videoElement}
             video={video}

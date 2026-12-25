@@ -17,6 +17,7 @@ import type { VttCue } from '@/lib/vttParser';
 import { BlurhashPlaceholder, isValidBlurhash } from '@/components/BlurhashImage';
 import { AgeVerificationOverlay } from '@/components/AgeVerificationOverlay';
 import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
+import { Button } from '@/components/ui/button';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { SubtitleOverlay } from '@/components/SubtitleOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
@@ -111,6 +112,7 @@ interface VideoPlayerProps {
   maxPlaybackDuration?: number; // Seconds before looping back to start (default: MAX_PLAYBACK_DURATION)
   playbackAuthRequired?: boolean;
   onAuthRequired?: () => void;
+  onRetryVisibleChange?: (visible: boolean) => void;
   onLoadStart?: () => void;
   onLoadedData?: () => void;
   onPlaybackStarted?: () => void;
@@ -172,6 +174,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       maxPlaybackDuration = MAX_PLAYBACK_DURATION,
       playbackAuthRequired = false,
       onAuthRequired,
+      onRetryVisibleChange,
       onLoadStart,
       onLoadedData,
       onPlaybackStarted,
@@ -244,6 +247,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [requiresAuth, setRequiresAuth] = useState(false);
     const [denial, setDenial] = useState<'protected' | 'external' | null>(null);
     const authDeniedAfterVerification = denial !== null;
+    useEffect(() => {
+      if (!authDeniedAfterVerification || !onRetryVisibleChange) return;
+      onRetryVisibleChange(true);
+      return () => onRetryVisibleChange(false);
+    }, [authDeniedAfterVerification, onRetryVisibleChange]);
     const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
     const [authRetryCount, setAuthRetryCount] = useState(0);
     const [currentUrlIndex, setCurrentUrlIndex] = useState(() =>
@@ -1678,7 +1686,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               // Add custom auth loader only when the video is age-restricted.
               // Public HLS streams must not carry an Authorization header — divine-blossom
               // rejects any malformed auth header with 401 even when the blob is public.
-              if (isAdultVerified && needsHlsAuth && isDivineMediaOrigin(effectiveHlsUrl)) {
+              if (isAdultVerified && needsHlsAuth) {
                 verboseLog(`[VideoPlayer ${videoId}] Using NIP-98 auth loader for each HLS request`);
                 const { createAuthLoader } = await import('@/lib/hlsAuthLoader');
                 if (abortController.signal.aborted || videoRef.current !== video) {
@@ -1717,9 +1725,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                   const manifestFailed = data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR;
                   const failedUrl = data.response.url || data.url || data.context?.url || data.frag?.url
                     || (manifestFailed ? effectiveHlsUrl : undefined);
-                  if (!failedUrl || !isDivineMediaOrigin(failedUrl) || !isDivineMediaOrigin(effectiveHlsUrl)) {
+                  if (!failedUrl || !isDivineMediaOrigin(failedUrl)) {
                     setDenial('external');
-                  } else if (isAdultVerified && !hlsConfig.loader && manifestFailed) {
+                  } else if (isAdultVerified && !hlsConfig.loader && manifestFailed && isDivineMediaOrigin(effectiveHlsUrl)) {
                     setProtectedManifest(effectiveHlsUrl);
                   } else if (isAdultVerified) {
                     setDenial('protected');
@@ -2160,17 +2168,24 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         )}
 
         {/* Auth denied after verification */}
-        {authDeniedAfterVerification && (
+        {denial === 'protected' && (
           <AgeRestrictedMediaPlaceholder
             className="z-30"
-            title={t(denial === 'external' ? 'videoPlayer.loadFailed' : 'videoPlayer.ageRestrictedTitle')}
+            title={t('videoPlayer.ageRestrictedTitle')}
             actionLabel={t('videoPlayer.retry')}
-            onAction={denial === 'external' ? () => {
+            onAction={handleAgeVerified}
+          />
+        )}
+        {denial === 'external' && (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-neutral-950 text-white">
+            <p>{t('videoPlayer.loadFailed')}</p>
+            <Button type="button" variant="secondary" onClick={event => {
+              event.stopPropagation();
               setDenial(null);
               setIsLoading(true);
               setAuthRetryCount(count => count + 1);
-            } : handleAgeVerified}
-          />
+            }}>{t('videoPlayer.retry')}</Button>
+          </div>
         )}
 
         {/* Error state */}

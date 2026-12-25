@@ -319,6 +319,9 @@ when the failed resource belongs to Divine media. Other hosts can retry
 without setting an age gate. The hls.js loader checks the HTTPS media
 origin separately for each request. A restored exact event also uses its
 direct media URLs and keeps stricter warnings from its original slot.
+An exact row without usable media contributes warnings only. A cached
+removal is checked again on revisit. Fullscreen hides the tap layer
+and stickers while Retry is visible so the action takes pointer input.
 A matching cached feed slot keeps its neighbours when replaced. Play all
 uses the checked detail queue with an exact event anchor. Removal
 releases the registered fullscreen queue and closes the replacement.

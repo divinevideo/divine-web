@@ -1075,6 +1075,7 @@ describe('VideoPlayer', () => {
 
     it.each([
       ['https://example.com/video.m3u8', 'https://example.com/piece.ts', false],
+      ['https://example.com/video.m3u8', 'https://media.divine.video/piece.ts', true],
       ['https://media.divine.video/video.m3u8', 'https://example.com/piece.ts', false],
       ['https://media.divine.video/video.m3u8', 'https://media.divine.video/piece.ts', true],
     ] as const)('removes posters and classifies the refused HLS resource on %s (%s)', async (manifest, resource, gated) => {

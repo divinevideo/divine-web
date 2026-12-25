@@ -72,9 +72,10 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
   VideoPlayer: forwardRef<HTMLVideoElement, {
-    videoId: string; videoData: ParsedVideoData; playbackAuthRequired?: boolean; onError?: () => void; onAuthRequired?: () => void;
-  }>(({ videoId, videoData, playbackAuthRequired, onError, onAuthRequired }, ref) => (
+    videoId: string; videoData: ParsedVideoData; playbackAuthRequired?: boolean; onError?: () => void; onAuthRequired?: () => void; onRetryVisibleChange?: (visible: boolean) => void;
+  }>(({ videoId, videoData, playbackAuthRequired, onError, onAuthRequired, onRetryVisibleChange }, ref) => (
     <video ref={ref} onError={onError} onStalled={onAuthRequired}
+      onAbort={() => onRetryVisibleChange?.(true)} onPlaying={() => onRetryVisibleChange?.(false)}
       data-auth={String(!!playbackAuthRequired)} data-metadata-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
   )),
 }));
@@ -170,6 +171,17 @@ function setPaused(el: HTMLMediaElement, paused: boolean) {
 beforeEach(() => {
   authMocks.useCurrentUser.mockReturnValue({ user: null });
   authMocks.useAdultVerification.mockReturnValue({ isVerified: false });
+});
+
+it('leaves the player retry action reachable until playback resumes', () => {
+  const { container } = renderItem();
+  const player = screen.getByTestId('vp-video-1');
+  const tapLayer = () => container.querySelector('.absolute.inset-0.pointer-events-auto');
+  expect(tapLayer()).not.toBeNull();
+  fireEvent.abort(player);
+  expect(tapLayer()).toBeNull();
+  fireEvent.playing(player);
+  expect(tapLayer()).not.toBeNull();
 });
 
 it('clears a fullscreen playback error when only the manifest changes', () => {

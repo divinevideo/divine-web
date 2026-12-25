@@ -1295,9 +1295,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       cleanBasePath = '/home';
     }
 
-    // The source queue can still contain the superseded ID. Keep verified
-    // replacements and pinned archives on the detail page's checked queue.
-    const keepDetailQueue = archiveEventId || resolvedRevision;
+    // A source page can still have a superseded event, stale media or
+    // fewer warnings. Keep checked bare links on the reconciled queue.
+    const keepDetailQueue = archiveEventId || resolvedRevision || (
+      !isRestorations && !routeAuthor && !routeTarget.eventId && isHex64(lookupId)
+    );
     if (cleanBasePath && !keepDetailQueue) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
         videoId: startVideo?.id,
@@ -1329,6 +1331,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     activeVisibleIndex,
     archiveEventId,
     resolvedRevision,
+    isRestorations,
+    routeAuthor,
+    routeTarget.eventId,
+    lookupId,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,

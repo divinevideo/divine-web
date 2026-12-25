@@ -28,6 +28,15 @@ import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
+function hasDirectMedia(video: ParsedVideoData): boolean {
+  try {
+    const url = new URL(video.videoUrl);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 // The first-party single-video endpoint resolves retained event IDs by the
 // original author's kind and d tag. Feed rows and relay events do not prove this.
 function isCurrentShortVideoRevision(
@@ -685,6 +694,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         const sameClip = !distinguishNotFound && preservedRestrictions &&
           (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
+        // An exact event can arrive without a media URL. Keep its warnings
+        // for a playable feed/relay copy, but never use it to reverse a 410.
+        if (bareHexLookup && video.id === videoId && !hasDirectMedia(video)) {
+          return removed ?? { status: 'other', video: candidate };
+        }
         if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
         let relaySkipped = false;
         if (!distinguishNotFound && videoId === routeTarget.lookupId
@@ -724,7 +738,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     ...(distinguishNotFound && {
       retry: (failureCount: number, error: unknown) => failureCount < 3 && !isDeterministicLookupError(error),
     }),
-    staleTime: ({ state: { data } }) => data?.status === 'other' && (data.verificationFailed || data.relaySkipped) ? 0 : 300000,
+    staleTime: ({ state: { data } }) => {
+      if (data && data.status !== 'matched' && data.originalGone) return 0;
+      if (data?.status === 'other' && (data.verificationFailed || data.relaySkipped || data.video.id === videoId)) return 0;
+      return 300000;
+    },
     gcTime: 900000,
   });
 

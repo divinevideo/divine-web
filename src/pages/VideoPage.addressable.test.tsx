@@ -521,6 +521,49 @@ describe('VideoPage author-named video links', () => {
     expect(card).toHaveAttribute('data-media-auth', 'false');
   });
 
+  it.each([true, false])('plays the checked exact event in fullscreen (direct media %s)', async hasMedia => {
+    const id = 'd'.repeat(64);
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/search.mp4',
+    };
+    const path = '/video/' + id + '?source=search&q=clip';
+    const restored = 'https://media.example/restored.mp4';
+    const expected = hasMedia ? restored : row.video_url;
+    mockSearchVideos.mockResolvedValue({ videos: [
+      { ...row, age_restricted: hasMedia }, { ...row, id: 'e'.repeat(64), d_tag: 'next' },
+    ] });
+    mockFetchVideoById.mockResolvedValue({ ...row, video_url: hasMedia ? restored : '', age_restricted: !hasMedia });
+    client = renderAt(path);
+    const card = await screen.findByText(id);
+    await waitFor(() => expect(card).toHaveAttribute('data-src', expected));
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+    const target = path + '&play=compilation&event=' + id;
+    expect(mockNavigate).toHaveBeenCalledWith(target);
+    cleanup();
+    function Queue() {
+      const { state } = useFullscreenFeed();
+      const first = state.isOpen && state.videos[0];
+      return first ? <output data-testid="active-clip" data-src={first.videoUrl}>{String(requiresAgeVerification(first))}</output> : null;
+    }
+    render(
+      <UnheadProvider head={createHead()}>
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <Queue />
+            <MemoryRouter initialEntries={[target]}>
+              <Routes><Route path="/video/:id" element={<VideoPage />} /></Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      </UnheadProvider>,
+    );
+    const playing = await screen.findByTestId('active-clip');
+    expect(playing).toHaveAttribute('data-src', expected);
+    expect(playing).toHaveTextContent('true');
+  });
+
   it('checks a cached search hit before playback and recovers after a recorded removal', async () => {
     const id = 'd'.repeat(64);
     const video = {
@@ -542,8 +585,15 @@ describe('VideoPage author-named video links', () => {
     await act(async () => { reject(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true })); });
     await screen.findByText('Video not found');
     expect(screen.queryByTestId('video-card')).toBeNull();
+    mockFetchVideoById.mockResolvedValueOnce({ ...video, video_url: '' });
+    cleanup();
+    renderAt(path, client);
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    expect(screen.getByText('Video not found')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).toBeNull();
     mockFetchVideoById.mockResolvedValue({ ...video, video_url: 'https://media.example/restored.mp4' });
-    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    cleanup();
+    renderAt(path, client);
     const restored = await screen.findByText(id);
     expect(restored).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
     expect(restored).toHaveAttribute('data-age-restricted', 'true');
