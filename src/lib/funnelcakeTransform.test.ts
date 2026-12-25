@@ -871,6 +871,16 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
     expect(videos[0].contentWarnings).toEqual(['nudity']);
   });
 
+  it('retains verified proof only for unchanged exact media with no new verdict', () => {
+    const direct = transformOk(makeRawVideo());
+    const row: ParsedVideoData = { ...direct, proofVerdict: 'verified', proofMode: { level: 'verified_web' } };
+    expect(restoreExactRow(direct, row)).toMatchObject({ proofMode: row.proofMode, proofVerdict: 'verified' });
+    expect(restoreExactRow({ ...direct, proofVerdict: 'rejected' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow({ ...direct, videoUrl: 'https://media.example/other.mp4' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow({ ...direct, id: 'new-id' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow(row, { ...direct, proofVerdict: 'rejected' }).proofMode).toBeUndefined();
+  });
+
   it('retains the archive identity supplied only on the exact list row', () => {
     const row = { ...transformOk(makeRawVideo({ classic: true, loops: 45 })),
       originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,

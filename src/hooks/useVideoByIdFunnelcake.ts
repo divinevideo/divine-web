@@ -178,7 +178,7 @@ function consumeEdgeSingleVideo(
 }
 
 interface UseVideoByIdOptions {
-  recommendations?: ReturnType<typeof import('./useInfiniteVideosFunnelcake').useInfiniteVideosFunnelcake>;
+  discoveryFeed?: ReturnType<typeof import('./useInfiniteVideosFunnelcake').useInfiniteVideosFunnelcake>;
   videoId: string;
   routeTarget?: VideoRouteTarget;
   /**
@@ -546,8 +546,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     hasNextPage: feedHasNextPage,
     isFetchingNextPage: isFetchingNextFeedPage,
     isLoading: isFeedLoading,
-  } = options.recommendations ?? tabQuery;
-  const hasPagedFeed = Boolean(options.recommendations || eligibleFeaturedTabId);
+  } = options.discoveryFeed ?? tabQuery;
+  const hasPagedFeed = Boolean(options.discoveryFeed || eligibleFeaturedTabId);
   const filteredFeedData = useMemo(
     () => filterBlockedVideoPages(pagedFeedData, blockedPubkeys),
     [pagedFeedData, blockedPubkeys]

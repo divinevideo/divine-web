@@ -269,7 +269,9 @@ type VideoPageProps =
 export function VideoPage(props: VideoPageProps = {}) {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
-  if (context?.source === 'foryou') return <ForYouVideoPage context={context} {...props} />;
+  if (context?.source === 'foryou' || context?.source === 'classics') {
+    return <DiscoveryVideoPage context={context} {...props} />;
+  }
   if (context?.source === 'restorations') {
     return isPopularRestorationsEnabled()
       ? <RestorationsVideoPage context={context} {...props} />
@@ -278,14 +280,16 @@ export function VideoPage(props: VideoPageProps = {}) {
   return <VideoPageContent context={context} {...props} />;
 }
 
-function ForYouVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
+function DiscoveryVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
   const { config } = useAppContext();
   const { user } = useCurrentUser();
-  const recommendations = useInfiniteVideosFunnelcake({
-    feedType: 'recommendations',
+  const isPersonalized = context.source === 'foryou';
+  const feed = useInfiniteVideosFunnelcake({
+    feedType: isPersonalized ? 'recommendations' : 'classics',
     apiUrl: getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl(),
   });
-  return <VideoPageContent context={context} recommendations={user?.pubkey ? recommendations : undefined} {...props} />;
+  const discoveryFeed = isPersonalized && !user?.pubkey ? undefined : feed;
+  return <VideoPageContent context={context} discoveryFeed={discoveryFeed} {...props} />;
 }
 
 function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
@@ -301,9 +305,9 @@ function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context
   return <VideoPageContent context={playbackContext} restorations={restorations} {...props} />;
 }
 
-function VideoPageContent({ context, recommendations, restorations, videoId, archiveEventId, archiveVideo }: VideoPageProps & {
+function VideoPageContent({ context, discoveryFeed, restorations, videoId, archiveEventId, archiveVideo }: VideoPageProps & {
   context: VideoNavigationContext | null;
-  recommendations?: ReturnType<typeof useInfiniteVideosFunnelcake>;
+  discoveryFeed?: ReturnType<typeof useInfiniteVideosFunnelcake>;
   restorations?: ReturnType<typeof useRecentRestorations>;
 }) {
   const { t } = useTranslation();
@@ -363,7 +367,7 @@ function VideoPageContent({ context, recommendations, restorations, videoId, arc
     author: routeAuthor,
     routeTarget,
     pubkey: profileContextPubkey,
-    recommendations,
+    discoveryFeed,
     hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
     query: context?.source === 'search' ? context.query : undefined,
     featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
@@ -506,7 +510,7 @@ function VideoPageContent({ context, recommendations, restorations, videoId, arc
   // window arrives. Only use the relay for neighbours on relay-backed feeds.
   const loadCompilationQueue = !!effectiveNavigationContext && !archiveEventId && !routeAuthor
     && !routeTarget.eventId && anchor === lookupId && !standardPlayback.contextVideos
-    && !['profile', 'hashtag', 'search', 'featured', 'foryou', 'video-list'].includes(effectiveNavigationContext.source);
+    && !['profile', 'hashtag', 'search', 'featured', 'foryou', 'classics', 'video-list'].includes(effectiveNavigationContext.source);
   const shouldEnableWebsocketNavigation = (!resolvedRevision || loadCompilationQueue) && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo || loadCompilationQueue ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)

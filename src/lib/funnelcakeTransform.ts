@@ -212,8 +212,15 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
 // The list owns the combined archive and current counts. A direct response
 // can correct media but omit those totals and captions for the same event.
 export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
+  // A projection may omit the backend verdict. Only reuse verified proof
+  // for the exact event and playable sources it described.
+  const keepProof = !direct.proofVerdict && row.proofVerdict === 'verified'
+    && direct.pubkey === row.pubkey && direct.kind === row.kind && !!direct.videoUrl
+    && mediaAuthKey({ ...direct, thumbnailUrl: undefined, textTrackRef: undefined })
+      === mediaAuthKey({ ...row, thumbnailUrl: undefined, textTrackRef: undefined });
   return mergeDuplicateRestrictions({
     ...direct,
+    ...(keepProof ? { proofVerdict: row.proofVerdict, proofMode: row.proofMode } : {}),
     navigationIndex: row.navigationIndex ?? direct.navigationIndex,
     originalVineTimestamp: direct.originalVineTimestamp ?? row.originalVineTimestamp,
     originalEvent: direct.originalEvent ?? row.originalEvent,

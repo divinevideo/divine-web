@@ -317,14 +317,14 @@ the decision unchanged. Store decisions by event ID.
 A checked exact event takes precedence over a tag-only match. A profile
 fallback can add restrictions without displacing a previously checked
 source. When the profile is the only source, a refresh can update its URL.
-Keep archive metadata from an exact list row. An incomplete refresh of
+Keep archive metadata from an exact list row. If a direct lookup omits the proof verdict, keep a verified verdict only for the same event and unchanged playable sources. An incomplete refresh of
 the same event or a newer revision at
 the same address can add warnings without replacing checked media.
 When a checked event leaves the source window, an exact Play all link
 can still open a single-clip queue. On a shared bare-ID Play all link, the
 event anchor follows the selected clip even when the path still names the
 first video. Share the selected row’s position before deduplication to load
-its neighbours. Featured and For You links use the page number and raw
+its neighbours. Featured, Classics and For You links use the page number and raw
 slot within the page so an opaque cursor can be replayed within the five-page
 limit. Cache recommendations by viewer. Retain the original page position on
 grid and feed links even when the visible list has fewer rows.

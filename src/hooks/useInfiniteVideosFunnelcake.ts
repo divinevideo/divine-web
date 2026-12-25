@@ -7,6 +7,7 @@ import { getFunnelcakeBaseUrl } from '@/config/api';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { getPreburnedIconicClassics } from '@/data/iconicClassics';
 import { normalizeIconicClassicsApiUrl } from '../../compute-js/src/iconicClassics.js';
+import { useIndexedVideoPages } from './useIndexedVideoPages';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeFetchOptions, FunnelcakeVideoRaw } from '@/types/funnelcake';
@@ -140,7 +141,7 @@ function buildIconicClassicsPage(
   pageSize: number,
 ): FunnelcakeVideoPage | undefined {
   const rawSlice = iconicClassics.slice(offset, offset + pageSize);
-  const page = transformToVideoPage(rawSlice);
+  const page = transformToVideoPage(rawSlice, 'timestamp', 0);
   if (page.videos.length === 0 && offset === 0) return undefined;
 
   const nextOffset = offset + rawSlice.length;
@@ -191,7 +192,7 @@ async function dropSeenArchiveClassics(
   while (videos.length === 0 && page.offset !== undefined && page.offset > archiveOffset) {
     archiveOffset = page.offset;
     const next = await fetchVideos(apiUrl, { ...options, offset: archiveOffset });
-    page = transformToVideoPage(next, 'offset');
+    page = transformToVideoPage(next, 'offset', 0);
     fetchedRows += page.fetchedRows;
     videos = page.videos.filter(unseen);
   }
@@ -347,7 +348,7 @@ function consumeEdgeInjectedFeed(
         limit: EDGE_INJECTED_FEED_LIMIT,
       })
     : edgePayload;
-  const page = feedType === 'recommendations'
+  const page = feedType === 'recommendations' || feedType === 'classics'
     ? transformToVideoPage(payload, edgeCursorType, 0)
     : transformToVideoPage(payload, edgeCursorType);
 
@@ -491,8 +492,10 @@ export function useInfiniteVideosFunnelcake({
 
   const matchesInitialEdge = initialEdge !== null && initialEdge.queryKeyJson === queryKeyJson;
 
+  const indexPages = useIndexedVideoPages<FunnelcakeVideoPage>(pageSize);
   return useInfiniteQuery<FunnelcakeVideoPage, Error>({
     queryKey,
+    select: feedType === 'classics' ? indexPages : undefined,
 
     initialData: matchesInitialEdge
       ? {
@@ -710,7 +713,7 @@ export function useInfiniteVideosFunnelcake({
       const parseStart = performance.now();
       const navigationOffset = feedType === 'recommendations'
         ? ((isRecommendationsCursorParam || isPopularFallback) ? pageParam.navigationOffset ?? 0 : 0)
-        : undefined;
+        : feedType === 'classics' ? 0 : undefined;
       let page = transformToVideoPage(response, cursorType, navigationOffset);
 
       if (isArchiveClassicsParam && pageParam.seenVideoKeys.length > 0) {

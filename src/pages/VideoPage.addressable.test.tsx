@@ -59,6 +59,8 @@ function matchesFilter(event: NostrEvent, filter: NostrFilter): boolean {
   return true;
 }
 
+const mockClassics = vi.hoisted(() => vi.fn());
+vi.mock('@/data/iconicClassics', () => ({ getPreburnedIconicClassics: mockClassics }));
 const mockRecommendations = vi.hoisted(() => vi.fn());
 const viewer = vi.hoisted(() => ({ user: undefined as { pubkey: string } | undefined }));
 const mockReq = vi.hoisted(() => vi.fn());
@@ -152,6 +154,7 @@ describe('VideoPage author-named video links', () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
     viewer.user = undefined;
+    mockClassics.mockReset().mockReturnValue([]);
     mockRecommendations.mockReset();
     peopleList.data = null;
     relayEvents.length = 0;
@@ -1219,6 +1222,25 @@ describe('VideoPage author-named video links', () => {
     const expected = profile ? 'profile' : id;
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveAttribute('data-src', 'https://media.example/' + expected + '.mp4'));
     expect(window.__DIVINE_FEED__).toBeUndefined();
+  });
+
+  it('restores the Classics queue on a cold compilation without unrelated relay uploads', async () => {
+    const id = 'd'.repeat(64);
+    const successor = 'e'.repeat(64);
+    const unrelated = 'f'.repeat(64);
+    relayEvents.push(videoEvent(SQUATTER, unrelated));
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, classic: true, platform: 'vine',
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/stale.mp4',
+    };
+    mockClassics.mockReturnValue([
+      row, { ...row, id: successor, d_tag: 'next', video_url: 'https://media.example/next.mp4' },
+    ]);
+    mockFetchVideoById.mockResolvedValue({ ...row, video_url: 'https://media.example/checked.mp4' });
+    client = renderAt('/video/' + id + '?source=classics&play=compilation&event=' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', 'https://media.example/checked.mp4');
+    expect(await screen.findByText(successor)).toHaveAttribute('data-index', '1');
+    expect(screen.queryByText(unrelated)).toBeNull();
   });
 
   it('keeps the For You successor and the checked media when opening Play all', async () => {
