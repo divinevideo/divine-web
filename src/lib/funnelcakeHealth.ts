@@ -9,6 +9,9 @@ import type { FunnelcakeHealthStatus } from '@/types/funnelcake';
 const CIRCUIT_BREAKER_THRESHOLD = 3;  // Open circuit after N consecutive failures
 const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 
+/** What went wrong with a request the circuit breaker counted as a failure. */
+export type FunnelcakeFailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
+
 // In-memory health status (one per API base URL)
 const healthStatusByUrl = new Map<string, FunnelcakeHealthStatus>();
 
@@ -116,7 +119,7 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
  */
 export function recordFunnelcakeFailure(apiUrl: string, error: string, details?: {
   operation: string;
-  failure: 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
+  failure: FunnelcakeFailureCategory;
   elapsedMs: number;
 }): void {
   claimedProbes.delete(apiUrl);

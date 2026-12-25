@@ -3,7 +3,7 @@
 
 import { debugLog, debugError } from './debug';
 import { API_CONFIG } from '@/config/api';
-import { canAttemptFunnelcake, recordFunnelcakeSuccess, recordFunnelcakeFailure, isFunnelcakeAvailable, releaseFunnelcakeProbe } from './funnelcakeHealth';
+import { canAttemptFunnelcake, recordFunnelcakeSuccess, recordFunnelcakeFailure, isFunnelcakeAvailable, releaseFunnelcakeProbe, type FunnelcakeFailureCategory } from './funnelcakeHealth';
 import type {
   FunnelcakeVideoRaw,
   FunnelcakeProofSummary,
@@ -81,9 +81,7 @@ function classifyInterruption(
   return { cancelled: abortedByCaller || (!timedOut && isAbortRequestError(err)), timedOut };
 }
 
-type FailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
-
-function failureDetails(endpoint: string, start: number, failure: FailureCategory, method: 'GET' | 'POST' = 'GET') {
+function failureDetails(endpoint: string, start: number, failure: FunnelcakeFailureCategory, method: 'GET' | 'POST' = 'GET') {
   const path = endpoint.split('?')[0];
   // A GET for a video with d tag "bulk" shares a path with the bulk POST.
   const routes = Object.entries(API_CONFIG.funnelcake.endpoints)
@@ -1334,7 +1332,7 @@ export interface FunnelcakeBulkStatsResponse {
 const BULK_USERS_MAX_PUBKEYS = 100;
 const BULK_USERS_MAX_CONCURRENCY = 3;
 
-function bulkFailure(err: unknown, timedOut: boolean, decoded: boolean): FailureCategory {
+function bulkFailure(err: unknown, timedOut: boolean, decoded: boolean): FunnelcakeFailureCategory {
   if (timedOut) return 'timeout';
   if (decoded) return 'invalid-response';
   return err instanceof SyntaxError ? 'invalid-json' : 'network';
