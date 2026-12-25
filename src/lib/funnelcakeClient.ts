@@ -1757,7 +1757,6 @@ export async function fetchBulkVideos(
     ? AbortSignal.any([signal, timeoutSignal])
     : timeoutSignal;
 
-  let decoded = false;
   try {
     const response = await fetch(`${apiUrl}${endpoint}`, {
       method: 'POST',
@@ -1777,9 +1776,8 @@ export async function fetchBulkVideos(
     }
 
     const data = await response.json();
-    decoded = true;
-
     recordFunnelcakeSuccess(apiUrl);
+
     return {
       videos: Array.isArray(data?.videos) ? data.videos : [],
       missing: Array.isArray(data?.missing) ? data.missing : [],
@@ -1796,7 +1794,8 @@ export async function fetchBulkVideos(
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    const failure = bulkFailure(err, timedOut, decoded);
+    // Any JSON body is usable here (a missing list reads as empty), so nothing fails after decoding.
+    const failure = bulkFailure(err, timedOut, false);
     recordFunnelcakeFailure(apiUrl, message, failureDetails(endpoint, start, failure, 'POST'));
     debugError(`[FunnelcakeClient] fetchBulkVideos failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
