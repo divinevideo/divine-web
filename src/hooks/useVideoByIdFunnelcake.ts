@@ -86,7 +86,11 @@ async function checkRevisionWarnings(
   const response = await fetch(`${apiUrl}/api/event/${id}`, { signal: lookupSignal, redirect: 'error' });
   if (response.status === 410) return 'gone';
   if (!response.ok && response.status !== 404) throw new Error('Unable to verify the original video');
-  const original = response.status === 404 ? await readOriginal(id) : await response.json() as NostrEvent;
+  const body: NostrEvent | { event: NostrEvent } | null = response.status === 404
+    ? await readOriginal(id)
+    : await response.json();
+  if (!body || typeof body !== 'object') return null;
+  const original = 'id' in body ? body : body.event;
   if (original?.id !== id || !Array.isArray(original.tags)
     || !original.tags.every(tag => Array.isArray(tag) && tag.every(field => typeof field === 'string'))) return null;
   if (original.kind !== video.kind || original.pubkey !== video.pubkey || getVineId(original) !== video.vineId) {
@@ -646,7 +650,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // With an author named, no pubkey goes to fetchVideoById: its own
       // author-list step matches a d tag from any account, and
       // fetchAuthorVideoByDTag below scans that list holding the author.
-      // With distinguishNotFound set, also omit pubkey so removal and
+      // Strict and bare hex lookups also omit pubkey so removal and
       // revalidation decisions rely strictly on `/api/videos/{id}` rather than
       // stale profile-feed rows.
       const raw = distinguishNotFound
@@ -655,7 +659,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           ...(routeTarget?.eventId && { verifyArchiveMedia: true }),
         })
         : bareHexLookup
-          ? await fetchVideoById(funnelcakeUrl, videoId, pubkey, signal, { throwOnError: true, throwOnGone: true })
+          ? await fetchVideoById(funnelcakeUrl, videoId, undefined, signal, { throwOnError: true, throwOnGone: true })
             .catch((error: unknown) => {
               if (error instanceof Error && 'statusCode' in error && error.statusCode === 410) return 'gone' as const;
               throw error;

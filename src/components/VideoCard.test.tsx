@@ -863,6 +863,15 @@ describe('VideoCard', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
   });
 
+  it('clears a playback error when only the fallback changes', () => {
+    const clip = { ...baseVideo, videoUrl: 'https://media.example/broken.mp4' };
+    const view = render(<VideoCard video={clip} />);
+    fireEvent.click(screen.getByLabelText('fail-video-' + clip.id));
+    expect(screen.queryByTestId('video-player-' + clip.id)).toBeNull();
+    view.rerender(<VideoCard video={{ ...clip, fallbackVideoUrls: ['https://media.example/new.mp4'] }} />);
+    expect(screen.getByTestId('video-player-' + clip.id)).toBeInTheDocument();
+  });
+
   it('remounts the player when only its fallback changes', () => {
     const view = render(<VideoCard video={baseVideo} />);
     const player = screen.getByTestId(`video-player-${baseVideo.id}`);

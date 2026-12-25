@@ -381,6 +381,37 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
   });
 
+  it('keeps a 410 through a direct miss even if a stale profile row could match', async () => {
+    const id = 'd'.repeat(64);
+    mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { statusCode: 410 }));
+    client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
+    expect(await screen.findByText('Video not found')).toBeInTheDocument();
+    mockFetchVideoById.mockImplementation(async (_url, _id, profile) => profile ? {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/stale.mp4',
+    } : null);
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    expect(mockFetchVideoById.mock.calls.at(-1)?.[2]).toBeUndefined();
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    expect(screen.getByText('Video not found')).toBeInTheDocument();
+  });
+
+  it('retains original warnings from a wrapped event response', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    old.tags.push(['content-warning', 'violence']);
+    const id = 'e'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ event: old }));
+    client = renderAt('/video/' + old.id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-warnings', 'violence');
+    expect(mockReq).not.toHaveBeenCalled();
+  });
+
   it('keeps a removed bare link closed when a stale exact relay copy exists', async () => {
     const old = videoEvent(AUTHOR, 'd'.repeat(64));
     relayEvents.push(old);

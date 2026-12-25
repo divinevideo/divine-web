@@ -70,8 +70,8 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // Forward the ref to the <video> so the component can target its own element,
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
-  VideoPlayer: forwardRef<HTMLVideoElement, { videoId: string }>(({ videoId }, ref) => (
-    <video ref={ref} data-testid={`vp-${videoId}`} />
+  VideoPlayer: forwardRef<HTMLVideoElement, { videoId: string; onError?: () => void }>(({ videoId, onError }, ref) => (
+    <video ref={ref} onError={onError} data-testid={`vp-${videoId}`} />
   )),
 }));
 
@@ -166,6 +166,14 @@ function setPaused(el: HTMLMediaElement, paused: boolean) {
 beforeEach(() => {
   authMocks.useCurrentUser.mockReturnValue({ user: null });
   authMocks.useAdultVerification.mockReturnValue({ isVerified: false });
+});
+
+it('clears a fullscreen playback error when only the manifest changes', () => {
+  const view = renderItem();
+  fireEvent.error(screen.getByTestId('vp-video-1'));
+  expect(screen.queryByTestId('vp-video-1')).toBeNull();
+  view.rerender(itemElement(undefined, { hlsUrl: 'https://example.com/fixed.m3u8' }));
+  expect(screen.getByTestId('vp-video-1')).toBeInTheDocument();
 });
 
 describe('FullscreenVideoItem warming while covered', () => {

@@ -117,7 +117,9 @@ export function FullscreenVideoItem({
   const effectiveHlsUrl = getInitialHlsUrl(video);
 
   const [showComments, setShowComments] = useState(false);
+  const sourceKey = mediaAuthKey(video);
   const [videoError, setVideoError] = useState(false);
+  useEffect(() => { setVideoError(false); }, [sourceKey]);
   const [showHeartAnimation, setShowHeartAnimation] = useState(false);
   const [showReactionsModal, setShowReactionsModal] = useState<'likes' | 'reposts' | null>(null);
   const [showAddToListDialog, setShowAddToListDialog] = useState(false);
@@ -290,7 +292,7 @@ export function FullscreenVideoItem({
       <div className="absolute inset-0 z-0 flex items-center justify-center">
         {isMediaCovered ? null : !videoError ? (
           <VideoPlayer
-            key={mediaAuthKey(video)}
+            key={sourceKey}
             ref={setVideoElementRef}
             videoId={video.id}
             playbackId={playbackId}

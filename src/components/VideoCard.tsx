@@ -196,6 +196,7 @@ export function VideoCard({
 
   const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
+  const sourceKey = mediaAuthKey(video);
   const [mp4Failed, setMp4Failed] = useState(false);
   // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
   const hlsFallbackUrl = video.videoUrl?.includes('media.divine.video')
@@ -534,7 +535,7 @@ export function VideoCard({
     setVideoError(false);
     setMp4Failed(false);
     setRetryAttempt(0);
-  }, [video.id, video.videoUrl]);
+  }, [sourceKey]);
 
   const handlePlaybackStarted = () => {
     setShowThumbnailDuringStartup(false);
@@ -775,7 +776,7 @@ export function VideoCard({
               ) : !videoError ? (
                 <>
                   <VideoPlayer
-                    key={`${mediaAuthKey(video)}-${effectiveHlsUrl}-${retryAttempt}-${mp4Failed ? 'hls' : 'direct'}`}
+                    key={`${sourceKey}-${effectiveHlsUrl}-${retryAttempt}-${mp4Failed ? 'hls' : 'direct'}`}
                     videoId={video.id}
                     src={video.videoUrl}
                     hlsUrl={effectiveHlsUrl}
