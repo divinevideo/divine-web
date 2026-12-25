@@ -381,6 +381,56 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
   });
 
+  it('keeps the exact profile fallback outside the navigation window before any removal', async () => {
+    const id = 'd'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_url, _id, profile) => profile === AUTHOR ? {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/profile.mp4',
+    } : null);
+    client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
+    expect(await screen.findByText(id)).toBeInTheDocument();
+  });
+
+  it('checks the original after the viewer re-enables the video relay', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    const id = 'e'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 404 }));
+    mockReq.mockReturnValue([['EVENT', 'sub', old]]);
+    disabledPresetUrls.push('wss://relay.divine.video');
+    client = renderAt('/video/' + old.id);
+    await screen.findByText('Video not found');
+    expect(mockReq).not.toHaveBeenCalled();
+    cleanup();
+    disabledPresetUrls.length = 0;
+    renderAt('/video/' + old.id, client);
+    expect(await screen.findByText(id)).toBeInTheDocument();
+    expect(mockReq).toHaveBeenCalledOnce();
+  });
+
+  it('inherits an adult gate discovered on the original without enabling auth on the revision', async () => {
+    const id = 'e'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    const key = 'discovered-age-restricted-video-ids';
+    localStorage.setItem(key, JSON.stringify([AUTHOR + ':34236:' + SHARED_D_TAG]));
+    try {
+      client = renderAt('/video/' + 'd'.repeat(64));
+      const card = await screen.findByText(id);
+      expect(card).toHaveAttribute('data-age-restricted', 'true');
+      expect(card).toHaveAttribute('data-media-auth', 'false');
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
   it('keeps a 410 through a direct miss even if a stale profile row could match', async () => {
     const id = 'd'.repeat(64);
     mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { statusCode: 410 }));

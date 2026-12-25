@@ -16,7 +16,7 @@ import { isPopularRestorationsEnabled } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
-import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useBatchedVideoInteractions } from '@/hooks/useBatchedVideoInteractions';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
@@ -102,6 +102,7 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
   rows?: ParsedVideoData[];
 }) {
   const client = useQueryClient();
+  const discoveries = useDiscoveredAgeRestrictedIds();
   const observed = useMemo(() => {
     const restrictions = new Map<string, VideoRestrictions>();
     for (const item of [video, previous, revision, ...(context ?? []), ...(relayRows ?? []),
@@ -133,11 +134,17 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
       const address = videoAddress(item);
       const known = address ? observed.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
-      return mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      const merged = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      // A refusal observed by the player establishes a viewer gate only.
+      if (!merged.ageRestricted && !merged.inheritedAgeRestriction &&
+        (discoveries.has(address) || discoveries.has(item.id))) {
+        return { ...merged, inheritedAgeRestriction: true };
+      }
+      return merged;
     };
     const preserved = video ? reconcile(video) : previous;
     return { preserved, reconciledRows: rows?.map(row => mergeKnownRestrictions(reconcile(row), preserved ?? undefined)) };
-  }, [client, observed, previous, rows, video]);
+  }, [client, discoveries, observed, previous, rows, video]);
 }
 
 interface VideoPageCardActions {
