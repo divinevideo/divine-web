@@ -307,8 +307,13 @@ including warnings that still apply after age verification. On a 404, ask
 the Divine video relay for the exact ID unless the viewer disabled it.
 Retry a skipped relay check on the next visit. Viewer gates discovered by the
 player or grid follow the address and update inline and fullscreen controls
-during playback. Only addressable kinds share discoveries across event IDs.
-A verified revision takes precedence over a stale feed match. The replaced
+during playback. Only addressable kinds share new discoveries across event IDs.
+Older regular-event tag entries stay gated until a player can check that
+individual event. Only contact Divine media for this check and leave the
+gate in place on uncertain results. Store decisions by event ID.
+A checked exact event takes precedence over a tag-only match. A profile
+fallback can add restrictions without displacing a previously checked
+source. A verified revision takes precedence over a stale feed match. The replaced
 row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.
 Playback refusals do not turn on poster authentication. With hls.js a verified

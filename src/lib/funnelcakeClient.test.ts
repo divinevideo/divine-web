@@ -607,6 +607,18 @@ describe('funnelcakeClient', () => {
       })).rejects.toMatchObject({ statusCode: 410, videoGone: true });
     });
 
+    it('identifies a profile fallback after the direct request fails', async () => {
+      const row = { id: 'requested', pubkey: TEST_PUBKEY, d_tag: 'clip' };
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Busy', { status: 503 }))
+        .mockResolvedValueOnce(Response.json([row]));
+      const onProfileFallback = vi.fn();
+      const result = await fetchVideoById(API_URL, row.id, TEST_PUBKEY, undefined, {
+        throwOnError: true, onProfileFallback,
+      });
+      expect(result?.id).toBe(row.id);
+      expect(onProfileFallback).toHaveBeenCalledOnce();
+    });
+
     it('does not turn a 410 from the profile fallback into a video removal', async () => {
       vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Missing', { status: 404 }))
         .mockResolvedValueOnce(new Response('Profile gone', { status: 410 }));

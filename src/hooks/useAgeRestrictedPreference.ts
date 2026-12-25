@@ -1,6 +1,8 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useAgeRestrictedHideChoice } from '@/hooks/useAgeRestrictedHideChoice';
+import { checkMediaAuth } from '@/hooks/useAdultVerification';
+import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { isAddressableKind } from 'nostr-tools/kinds';
 import type { ParsedVideoData } from '@/types/video';
 import { contentWarningsRequireAge, mediaAuthKey, type ContentWarningLabel } from '@/lib/contentWarnings';
@@ -27,6 +29,23 @@ function discoveryKey(video: string | AgeRestrictedVideo): string {
     : video.id;
 }
 
+// A legacy tag may represent several regular events. Keep it until normal
+// cache eviction and resolve each event independently on its first visit.
+function legacyDiscoveryKey(video: AgeRestrictedVideo): string | undefined {
+  return video.pubkey && (video.kind === 21 || video.kind === 22) && video.vineId
+    ? `${video.pubkey}:${video.kind}:${video.vineId}`
+    : undefined;
+}
+
+function needsLegacyCheck(ids: ReadonlySet<string>, video: AgeRestrictedVideo): boolean {
+  const legacy = legacyDiscoveryKey(video);
+  return !!legacy && ids.has(legacy) && !ids.has(video.id) && !ids.has('checked:' + video.id);
+}
+
+export function hasDiscoveredGate(ids: ReadonlySet<string>, video: AgeRestrictedVideo): boolean {
+  return ids.has(video.id) || ids.has(discoveryKey(video)) || needsLegacyCheck(ids, video);
+}
+
 function readDiscoveredIds(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(DISCOVERED_IDS_KEY) ?? '[]');
@@ -38,9 +57,14 @@ function readDiscoveredIds(): string[] {
 
 export function markAgeRestricted(video: string | AgeRestrictedVideo): void {
   const key = discoveryKey(video);
+  const obsolete = typeof video !== 'string' && key !== video.id ? video.id : 'checked:' + key;
+  storeDiscovery(key, obsolete);
+}
+
+function storeDiscovery(key: string, obsolete?: string): void {
   const latest = readDiscoveredIds();
-  if (latest.includes(key)) return;
-  const previous = typeof video !== 'string' && key !== video.id ? latest.filter(id => id !== video.id) : latest;
+  if (latest.includes(key) && (!obsolete || !latest.includes(obsolete))) return;
+  const previous = latest.filter(id => id !== key && id !== obsolete);
   try {
     const newValue = JSON.stringify([...previous.slice(-(MAX_DISCOVERED_IDS - 1)), key]);
     localStorage.setItem(DISCOVERED_IDS_KEY, newValue);
@@ -89,7 +113,26 @@ export function usePlayerAgeGate(video: ParsedVideoData, hlsUrl?: string) {
   const [refused, setRefused] = useState<{ source: string; url: string }>();
   const onAuthRequired = useCallback((url: string) => setRefused({ source, url }), [source]);
   const refusedPlaybackUrl = source === refused?.source ? refused.url : undefined;
-  const discoveredAgeGate = !!refusedPlaybackUrl || discovered.has(discoveryKey(video)) || discovered.has(video.id);
+  const recheck = needsLegacyCheck(discovered, video);
+  useEffect(() => {
+    if (!recheck || !video.videoUrl) return;
+    const urls = [...new Set([video.videoUrl, video.thumbnailUrl, hlsUrl, video.hlsUrl, ...(video.fallbackVideoUrls ?? [])])]
+      .filter((url): url is string => !!url);
+    // Don't contact third-party hosts to disambiguate a saved preference.
+    const trusted = urls.filter(isDivineMediaOrigin);
+    if (!trusted.length) return;
+    let current = true;
+    void Promise.all(trusted.map(checkMediaAuth)).then(results => {
+      if (!current || !needsLegacyCheck(new Set(readDiscoveredIds()), video)) return;
+      if (results.some(result => result.status === 401 || result.status === 403)) {
+        markAgeRestricted(video);
+      } else if (trusted.length === urls.length && results.every(result => result.status === 200 || result.status === 206)) {
+        storeDiscovery('checked:' + video.id);
+      }
+    }).catch(() => { /* A failed check leaves the legacy gate in place. */ });
+    return () => { current = false; };
+  }, [recheck, video, hlsUrl]);
+  const discoveredAgeGate = !!refusedPlaybackUrl || hasDiscoveredGate(discovered, video);
   return { discoveredAgeGate, refusedPlaybackUrl, onAuthRequired };
 }
 
@@ -97,7 +140,7 @@ export function useAgeRestrictedPreference() {
   const { hideAgeRestricted, setHideAgeRestricted } = useAgeRestrictedHideChoice();
   const discoveredIds = useDiscoveredAgeRestrictedIds(hideAgeRestricted);
   const shouldHideVideo = useMemo(() => hideAgeRestricted
-    ? (video: AgeRestrictedVideo) => video.ageRestricted === true || video.inheritedAgeRestriction === true || contentWarningsRequireAge(video.contentWarnings) || discoveredIds.has(discoveryKey(video)) || discoveredIds.has(video.id)
+    ? (video: AgeRestrictedVideo) => video.ageRestricted === true || video.inheritedAgeRestriction === true || contentWarningsRequireAge(video.contentWarnings) || hasDiscoveredGate(discoveredIds, video)
     : NEVER_HIDE, [hideAgeRestricted, discoveredIds]);
 
   return { hideAgeRestricted, setHideAgeRestricted, markAgeRestricted, shouldHideVideo };

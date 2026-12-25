@@ -883,6 +883,8 @@ export async function fetchVideoById(
     verifyArchiveMedia?: boolean;
     /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
     throwOnGone?: boolean;
+    /** The profile window cannot establish that the direct resource changed. */
+    onProfileFallback?: () => void;
     /**
      * Leave the shared circuit breaker as it is: neither this lookup's answer
      * nor its failure is recorded. For optional surfaces that must not move
@@ -1020,11 +1022,11 @@ export async function fetchVideoById(
         signal,
       });
 
-      const video = response.videos.find(
-        v => v.id === identifier || v.d_tag === identifier
-      );
+      const video = response.videos.find(v => v.id === identifier)
+        ?? response.videos.find(v => v.d_tag === identifier);
 
       if (video) {
+        options?.onProfileFallback?.();
         debugLog(`[FunnelcakeClient] Found video via user videos`);
         return video;
       }

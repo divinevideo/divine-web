@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAgeRestrictedPreference } from './useAgeRestrictedPreference';
+import type { ParsedVideoData } from '@/types/video';
+import * as verification from './useAdultVerification';
+import { useAgeRestrictedPreference, usePlayerAgeGate } from './useAgeRestrictedPreference';
 
 describe('useAgeRestrictedPreference', () => {
   beforeEach(() => localStorage.clear());
@@ -60,9 +62,35 @@ describe('useAgeRestrictedPreference', () => {
     expect(first.result.current.shouldHideVideo({ id: 'video-b' })).toBe(true);
   });
 
-  it.each([21, 22])('isolates regular kind %i discoveries even with an old shared key', kind => {
-    const original = { id: 'first', pubkey: 'a'.repeat(64), kind, vineId: 'same-tag' };
+  it.each([21, 22])('checks old kind %i gates individually and remembers both results', async kind => {
+    const original = {
+      id: 'first', pubkey: 'a'.repeat(64), kind, vineId: 'same-tag', videoUrl: 'https://media.divine.video/first.mp4',
+    } as ParsedVideoData;
+    const other = { ...original, id: 'other', videoUrl: 'https://media.divine.video/other.mp4' };
     localStorage.setItem('discovered-age-restricted-video-ids', JSON.stringify([original.pubkey + ':' + kind + ':same-tag']));
+    const probe = vi.spyOn(verification, 'checkMediaAuth').mockImplementation(async url => url === original.videoUrl
+      ? { authorized: false, status: 403 } : { authorized: true, status: 200 });
+    try {
+      const { result } = renderHook(() => useAgeRestrictedPreference());
+      act(() => result.current.setHideAgeRestricted(true));
+      expect(result.current.shouldHideVideo(original)).toBe(true);
+      const player = renderHook(() => usePlayerAgeGate(original));
+      expect(player.result.current.discoveredAgeGate).toBe(true);
+      await waitFor(() => expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain(original.id));
+      expect(result.current.shouldHideVideo(other)).toBe(true);
+      const publicPlayer = renderHook(() => usePlayerAgeGate(other));
+      await waitFor(() => expect(publicPlayer.result.current.discoveredAgeGate).toBe(false));
+      expect(result.current.shouldHideVideo(other)).toBe(false);
+      expect(result.current.shouldHideVideo(original)).toBe(true);
+      act(() => result.current.markAgeRestricted(other));
+      expect(publicPlayer.result.current.discoveredAgeGate).toBe(true);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  it('keeps new regular event discoveries independent of shared tags', () => {
+    const original = { id: 'first', pubkey: 'a'.repeat(64), kind: 22, vineId: 'same-tag' };
     const { result } = renderHook(() => useAgeRestrictedPreference());
     act(() => {
       result.current.setHideAgeRestricted(true);

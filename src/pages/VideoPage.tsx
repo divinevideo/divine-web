@@ -505,9 +505,19 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const rows = useMemo(() => {
     const queue = funnelcakeVideos || wsVideos;
     if (!resolvedRevision || !funnelcakeVideo) {
-      if (archiveEventId || isRestorations || funnelcakeVideos || !funnelcakeVideo
+      if (archiveEventId || isRestorations || !queue || !funnelcakeVideo || routeAuthor
         || standardPlayback.directVideo?.id !== lookupId || funnelcakeVideo.id !== lookupId) return queue;
-      return wsVideos?.map(row => row.id === lookupId ? restoreExactRow(funnelcakeVideo, row) : row);
+      // A tag-only hit from another author cannot stand in for a checked ID.
+      const exact = queue.find(row => row.id === lookupId);
+      const slot = exact ?? queue.find(row => row.vineId === lookupId);
+      if (!slot) return queue;
+      return queue.flatMap((row, index) => {
+        if (row === slot) {
+          if (!exact) return [{ ...funnelcakeVideo, navigationIndex: getNavigationIndex(row, index) }];
+          return [funnelcakeVideos ? row : restoreExactRow(funnelcakeVideo, row)];
+        }
+        return row.vineId === lookupId ? [] : [row];
+      });
     }
     const original = queue?.find(item => item.id === lookupId && videoAddress(item) === videoAddress(funnelcakeVideo));
     const slot = original ?? queue?.find(item => item.id === funnelcakeVideo.id);
@@ -516,7 +526,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     const replacement = { ...checked, navigationIndex: getNavigationIndex(slot, queue.indexOf(slot)) };
     return queue.flatMap(item => item === slot ? [replacement]
       : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
-  }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision,
+  }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision, routeAuthor,
     standardPlayback.directVideo?.id, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,

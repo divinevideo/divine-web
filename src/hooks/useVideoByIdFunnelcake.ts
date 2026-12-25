@@ -32,9 +32,12 @@ import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 // missing. Only list projections may provide a media field without tags.
 function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = false): boolean {
   const media = readMediaUrl(video.videoUrl);
-  if (!media || media.parsed.protocol !== 'https:' || media.parsed.username || media.parsed.password) return false;
-  const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.parsed.pathname);
-  const bareBlob = !!media.hash && media.parsed.pathname.toLowerCase() === `/${media.hash}`;
+  if (revision && !media) return false;
+  let url: URL;
+  try { url = media?.parsed ?? new URL(video.videoUrl); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(url.pathname);
+  const bareBlob = !!media?.hash && url.pathname.toLowerCase() === `/${media.hash}`;
   if (revision && (!tags || (!videoPath && !bareBlob))) return false;
   const gif = !revision && video.videoUrl.toLowerCase().endsWith('.gif');
   const explicitUrl = videoPath || (!revision && bareBlob) || gif;
@@ -601,7 +604,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   ]);
 
   const contextVideos = userVideos ?? hashtagVideos ?? searchVideosForContext ?? featuredVideos ?? null;
-  const contextVideo = contextVideos?.find(isTarget) || null;
+  const contextVideo = contextVideos?.find(row => row.id === videoId && isTarget(row))
+    ?? contextVideos?.find(isTarget) ?? null;
   let contextLoading = false;
   if (pubkey) {
     contextLoading = userVideosQuery.isLoading;
@@ -667,13 +671,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // navigation window, but cannot reverse a previously recorded 410.
       const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
       const removed = previous?.status !== 'matched' && previous?.originalGone ? previous : undefined;
+      let profileFallback = false;
       const raw = distinguishNotFound
         ? await fetchVideoById(funnelcakeUrl, videoId, undefined, signal, {
           throwOnError: true,
           ...(routeTarget?.eventId && { verifyArchiveMedia: true }),
         })
         : bareHexLookup
-          ? await fetchVideoById(funnelcakeUrl, videoId, removed ? undefined : pubkey, signal, { throwOnError: true, throwOnGone: true })
+          ? await fetchVideoById(funnelcakeUrl, videoId, removed ? undefined : pubkey, signal, {
+            throwOnError: true, throwOnGone: true,
+            ...(pubkey && !removed && { onProfileFallback: () => { profileFallback = true; } }),
+          })
             .catch((error: unknown) => {
               if (error instanceof Error && 'videoGone' in error && error.videoGone === true) return 'gone' as const;
               throw error;
@@ -699,6 +707,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         };
         const sameClip = !distinguishNotFound && preservedRestrictions &&
           (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
+        if (profileFallback && previous?.status === 'matched') {
+          return { status: 'matched', video: sameClip ? mergeDuplicateRestrictions(previous.video, video) : previous.video };
+        }
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
@@ -775,7 +786,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   );
   const video = useMemo(() => {
     if (directVideo && routeTarget && (!matchesVideoTarget(directVideo, routeTarget)
-      || (bareHexLookup && directVideo.id === contextVideo?.id))) {
+      || (bareHexLookup && (directVideo.id === videoId || directVideo.id === contextVideo?.id)))) {
       // A verified revision replaces even a cached exact row. The old row
       // can still contribute restrictions, never its stale media URL.
       let merged = directVideo;
@@ -795,7 +806,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       return merged;
     }
     return directVideo;
-  }, [bareHexLookup, contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
+  }, [bareHexLookup, contextVideo, contextVideos, directModerationSources, directVideo, routeTarget, videoId]);
   const hasVerifiedSlot = bareHexLookup && directVideo && contextVideos?.some(row => row.id === directVideo.id);
   const baseVideos = contextVideo || hasVerifiedSlot || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
