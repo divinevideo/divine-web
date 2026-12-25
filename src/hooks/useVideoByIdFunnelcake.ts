@@ -349,16 +349,6 @@ function getFeaturedNavigationPageBudget(currentIndex?: number): number {
   );
 }
 
-function withNavigationIndexes(page: VideoNavigationPage, startIndex: number): VideoNavigationPage {
-  return {
-    ...page,
-    videos: page.videos.map((video, index) => ({
-      ...video,
-      navigationIndex: startIndex + index,
-    })),
-  };
-}
-
 function visibleVideosFromResult(
   data: { pages: VideoNavigationPage[] } | undefined,
   blockedPubkeys: ReadonlySet<string>
@@ -481,7 +471,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         signal,
       });
 
-      return withNavigationIndexes(transformToVideoPage(response, 'offset'), Number(pageParam));
+      return transformToVideoPage(response, 'offset', Number(pageParam));
     },
     initialPageParam: windowOffset,
     getNextPageParam: (lastPage) => lastPage.offset,
@@ -505,7 +495,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         signal,
       });
 
-      return withNavigationIndexes(transformToVideoPage(response, 'offset'), Number(pageParam));
+      return transformToVideoPage(response, 'offset', Number(pageParam));
     },
     initialPageParam: windowOffset,
     getNextPageParam: (lastPage) => lastPage.offset,
@@ -533,7 +523,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         signal,
       });
 
-      return withNavigationIndexes(transformToVideoPage(response, 'offset'), Number(pageParam));
+      return transformToVideoPage(response, 'offset', Number(pageParam));
     },
     initialPageParam: windowOffset,
     getNextPageParam: (lastPage) => lastPage.offset,

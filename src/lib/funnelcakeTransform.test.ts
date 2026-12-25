@@ -690,6 +690,14 @@ function makeResponse(overrides: Partial<FunnelcakeResponse> = {}): FunnelcakeRe
 }
 
 describe('transformToVideoPage', () => {
+  it('keeps raw positions across duplicate and dropped rows for sharing', () => {
+    const repeated = makeRawVideo({ id: 'first', d_tag: 'clip' });
+    const target = makeRawVideo({ id: 'last', d_tag: 'selected' });
+    const rows = [...Array(14).fill(repeated), makeRawVideo({ d_tag: '', tags: [] }), target];
+    const page = transformToVideoPage(rows, 'offset', 16);
+    expect(page.videos.map(row => [row.id, row.navigationIndex])).toEqual([['first', 16], ['last', 31]]);
+  });
+
   it('normalizes bare edge-injected video arrays', () => {
     const page = transformToVideoPage([makeRawVideo()]);
 

@@ -263,7 +263,10 @@ export function dedupeVideos<T extends ParsedVideoData>(
 /**
  * Transform a Funnelcake API response to an array of ParsedVideoData
  */
-export function transformFunnelcakeResponse(response: FunnelcakeResponse | FunnelcakeVideoRaw[]): ParsedVideoData[] {
+export function transformFunnelcakeResponse(
+  response: FunnelcakeResponse | FunnelcakeVideoRaw[],
+  navigationOffset?: number,
+): ParsedVideoData[] {
   const rawVideos = Array.isArray(response) ? response : response.videos;
 
   if (!Array.isArray(rawVideos)) {
@@ -272,9 +275,12 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
   }
 
   const transformed = rawVideos
-    .map(raw => {
+    .map((raw, index) => {
       try {
-        return transformFunnelcakeVideo(raw);
+        const video = transformFunnelcakeVideo(raw);
+        // Shared links reopen a window in the raw API order, before deduplication.
+        if (video && navigationOffset !== undefined) video.navigationIndex = navigationOffset + index;
+        return video;
       } catch (err) {
         debugLog('[FunnelcakeTransform] Failed to transform video:', err, raw);
         return null;
@@ -300,7 +306,8 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
  */
 export function transformToVideoPage(
   response: FunnelcakeResponse | FunnelcakeVideoRaw[],
-  cursorType: 'timestamp' | 'offset' | 'cursor' = 'timestamp'
+  cursorType: 'timestamp' | 'offset' | 'cursor' = 'timestamp',
+  navigationOffset?: number,
 ): {
   videos: ParsedVideoData[];
   /**
@@ -317,7 +324,7 @@ export function transformToVideoPage(
   rawCursor?: string;
   hasMore: boolean;
 } {
-  const videos = transformFunnelcakeResponse(response);
+  const videos = transformFunnelcakeResponse(response, navigationOffset);
   const rawRows = Array.isArray(response) ? response : response.videos;
   const fetchedRows = Array.isArray(rawRows) ? rawRows.length : 0;
 

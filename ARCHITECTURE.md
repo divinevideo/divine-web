@@ -323,7 +323,9 @@ the same address can add warnings without replacing checked media.
 When a checked event leaves the source window, an exact Play all link
 can still open a single-clip queue. On a shared bare-ID Play all link, the
 event anchor follows the selected clip even when the path still names the
-first video. Share the selected row’s source index to load its neighbours.
+first video. Share the selected row’s position before deduplication to load
+its neighbours. Featured links use the page number and slot within the
+page so an opaque cursor can be replayed within the five-page limit.
 Check that selected event before restoring the queue. Keep its declared MP4
 mirrors and retain checked sources across a temporary miss. A direct 410
 still removes the clip. Reload
