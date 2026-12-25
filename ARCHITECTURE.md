@@ -41,6 +41,8 @@ background flush while offline. After a network failure or a 5xx response,
 the transport retries the envelope once if another online event arrives
 within ten minutes. A reconnect during the original send also counts.
 Both sends respect Sentry’s backoff and share the ten-minute deadline.
+Each send refreshes the envelope send time and keeps the original event
+timestamp so offline time is not counted as device clock skew.
 Handled manifest probes use a dedicated query parameter so only the
 original import error reports the outcome. Delivery is best effort within
 the original document. A successful reconnect can trigger a reload before

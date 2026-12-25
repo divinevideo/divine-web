@@ -165,8 +165,11 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       const event = sanitized[1].find(([item]) => item.type === 'event')?.[1] as Event | undefined;
       const decision = event && pendingReports.get(event);
       if (!event || !decision) return send(sanitized);
+      // As in the SDK's offline transport, sent_at describes transmission.
+      // Preserve the event timestamp and the original envelope on every send.
+      const sendRecovery = () => send([{ ...sanitized[0], sent_at: new Date().toISOString() }, sanitized[1]] as Envelope);
       const moduleRecovery = await decision;
-      if (!moduleRecovery) return send(sanitized);
+      if (!moduleRecovery) return sendRecovery();
       event.extra = { ...event.extra, moduleRecovery };
       // An earlier envelope can rate-limit the first send. The SDK silently
       // drops requests during backoff, so check again after each delay.
@@ -183,12 +186,12 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       window.addEventListener('online', onReconnect, { once: true });
       let failed = true;
       try {
-        const result = await send(sanitized);
+        const result = await sendRecovery();
         failed = (result.statusCode ?? 0) >= 500;
         return result;
       } finally {
         window.removeEventListener('online', onReconnect);
-        if (failed) retryOnReconnect(() => send(sanitized), blockedUntil, reconnected, expiresAt);
+        if (failed) retryOnReconnect(sendRecovery, blockedUntil, reconnected, expiresAt);
       }
     },
   };

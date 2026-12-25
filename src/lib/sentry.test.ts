@@ -145,6 +145,37 @@ describe('initializeSentry', () => {
     expect(send).toHaveBeenCalledTimes(statusCode === 200 ? 1 : 2);
   });
 
+  it('timestamps each transmission while preserving the original failure time and ID', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const send = vi.fn().mockResolvedValueOnce({ statusCode: 503 }).mockResolvedValue({ statusCode: 200 });
+      vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event_id = 'a'.repeat(32);
+      const timestamp = Date.now() / 1000;
+      const event = { event_id, timestamp };
+      let finish!: (outcome: string) => void;
+      deferModuleReport(event, new Promise<string>(resolve => { finish = resolve; }));
+      const pending = transport.send([{ event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      finish('navigated');
+      await pending;
+      const first = new Date().toISOString();
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      window.dispatchEvent(new Event('online'));
+      expect(send).toHaveBeenCalledTimes(2);
+      for (const [index, sent_at] of [first, new Date().toISOString()].entries()) {
+        expect(send.mock.calls[index][0]).toEqual([
+          { event_id, sent_at },
+          [[{ type: 'event' }, { event_id, timestamp, extra: { moduleRecovery: 'navigated' } }]],
+        ]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([30, 700])('honors a %i second Sentry backoff and the ten-minute report expiry', async seconds => {
     vi.useFakeTimers();
     try {
@@ -223,7 +254,10 @@ describe('initializeSentry', () => {
             window.dispatchEvent(new Event('online'));
             await client.flush(1000);
             expect(send).toHaveBeenCalledTimes(2);
-            expect(send.mock.calls[1][0]).toBe(send.mock.calls[0][0]);
+            const [headers, items] = send.mock.calls[0][0];
+            const [retryHeaders, retryItems] = send.mock.calls[1][0];
+            expect(retryItems).toBe(items);
+            expect(retryHeaders).toEqual({ ...headers, sent_at: expect.any(String) });
             window.dispatchEvent(new Event('online'));
             expect(send).toHaveBeenCalledTimes(2);
           }
