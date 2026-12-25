@@ -38,6 +38,16 @@ export const CONTENT_WARNING_LABELS = [
 
 export type ContentWarningLabel = typeof CONTENT_WARNING_LABELS[number];
 
+// A known age gate follows the address. Media auth can follow only the
+// same event and sources, including what the player can switch to on error.
+export type VideoMediaSources = Pick<ParsedVideoData,
+  'id' | 'videoUrl' | 'hlsUrl' | 'fallbackVideoUrls' | 'thumbnailUrl' | 'sha256' | 'textTrackRef'>;
+
+export function mediaAuthKey(video: Pick<VideoMediaSources, 'id'> & Partial<VideoMediaSources>): string {
+  return JSON.stringify([video.id, video.videoUrl, video.hlsUrl, video.fallbackVideoUrls ?? [],
+    video.thumbnailUrl, video.sha256, video.textTrackRef]);
+}
+
 // A reveal applies only to the labels the viewer saw, regardless of order.
 export function contentWarningRevealKey(video: Pick<ParsedVideoData, 'id' | 'contentWarnings'>): string | null {
   if (!video.contentWarnings?.length) return null;

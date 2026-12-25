@@ -2,7 +2,7 @@
 // kind:pubkey:d coordinate) opens that author's video and no one else's.
 // The data hooks are real; only the Funnelcake client and the relay are faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { createHead, UnheadProvider } from '@unhead/react/client';
@@ -186,20 +186,24 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
   });
 
-  it.each([true, false])('retains media authentication only for the same event and URL (%s)', async sameUrl => {
+  it.each(['same', 'url', 'hls'])('retains media authentication only for identical playback sources (%s)', async mode => {
     const video = {
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
-      d_tag: SHARED_D_TAG, video_url: 'https://media.example/protected.mp4',
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/protected.mp4', hls_url: 'https://media.example/same.m3u8',
     };
     mockFetchVideoById.mockResolvedValueOnce({ ...video, age_restricted: true })
-      .mockResolvedValueOnce({ ...video, video_url: sameUrl ? video.video_url : 'https://media.example/other.mp4' });
+      .mockResolvedValueOnce({
+        ...video,
+        ...(mode === 'url' && { video_url: 'https://media.example/other.mp4' }),
+        ...(mode === 'hls' && { hls_url: 'https://media.example/other.m3u8' }),
+      });
     client = renderAt('/video/' + video.id);
     expect(await screen.findByTestId('video-card')).toHaveAttribute('data-media-auth', 'true');
     cleanup();
     renderAt('/video/' + nip19.noteEncode(video.id), client);
     const card = await screen.findByTestId('video-card');
     expect(card).toHaveAttribute('data-age-restricted', 'true');
-    expect(card).toHaveAttribute('data-media-auth', String(sameUrl));
+    expect(card).toHaveAttribute('data-media-auth', String(mode === 'same'));
   });
 
   it.each(['address', 'exact'])('carries the gate to a shared %s link in the same session', async type => {
@@ -358,6 +362,50 @@ describe('VideoPage author-named video links', () => {
     expect(mockQuery).toHaveBeenCalled();
   });
 
+  it('keeps a removed bare link closed when a stale exact relay copy exists', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    relayEvents.push(old);
+    mockFetchVideoById.mockImplementation(async (_url, _id, _author, _signal, options) => {
+      if (options?.throwOnGone) throw Object.assign(new Error('Gone'), { statusCode: 410 });
+      return null;
+    });
+    client = renderAt('/video/' + old.id);
+    expect(await screen.findByText('Video not found')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('withholds a cached trending replacement until the original warning check finishes', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    old.tags.push(['content-warning', 'flashing-lights']);
+    const id = 'e'.repeat(64);
+    relayEvents.push(videoEvent(AUTHOR, id));
+    mockFetchVideoById.mockResolvedValueOnce(null);
+    client = renderAt('/video/' + id + '?source=trending');
+    await screen.findByText(id);
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    cleanup();
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    let finish!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      renderAt('/video/' + old.id + '?source=trending', client);
+      // Pass the page's 500ms delay for rendering non-primary cards.
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(finish).toBeTypeOf('function');
+      expect(screen.queryByTestId('video-card')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    finish(Response.json(old));
+    expect(await screen.findByText(id)).toHaveAttribute('data-warnings', 'flashing-lights');
+  });
+
   it('verifies a superseded event from the first exact relay result when the API has only the latest revision', async () => {
     const old = videoEvent(AUTHOR, 'd'.repeat(64));
     old.tags.push(['content-warning', 'violence']);
@@ -388,6 +436,7 @@ describe('VideoPage author-named video links', () => {
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
       tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
     });
+    if (mode === 'gone') relayEvents.push(old);
     if (mode === 'disabled') disabledPresetUrls.push('wss://relay.divine.video/');
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: mode === 'gone' ? 410 : 404 }));
     mockReq.mockReturnValue(mode === 'closed' ? [['CLOSED', 'sub']] : [['EVENT', 'sub', old]]);
@@ -397,7 +446,7 @@ describe('VideoPage author-named video links', () => {
     expect(mockReq).toHaveBeenCalledTimes(mode === 'disabled' || mode === 'gone' ? 0 : 1);
   });
 
-  it.each(['cold', 'search'])('keeps the current gate on the exact relay clip after failed verification (%s)', async mode => {
+  it.each(['cold', 'search', 'people-list'])('keeps the current gate on the exact relay clip after failed verification (%s)', async mode => {
     const old = videoEvent(AUTHOR, 'd'.repeat(64));
     mockFetchVideoById.mockResolvedValue({
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -407,7 +456,9 @@ describe('VideoPage author-named video links', () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: mode === 'cold' ? 503 : 404 }));
     mockQuery.mockImplementation(async (filters: NostrFilter[]) =>
       filters.some(filter => filter.ids?.includes(old.id)) ? [old] : []);
-    client = renderAt('/video/' + old.id + (mode === 'search' ? '?source=search&q=clip' : ''));
+    const query = mode === 'people-list' ? '?source=people-list&listId=clips&pubkey=' + AUTHOR
+      : mode === 'search' ? '?source=search&q=clip' : '';
+    client = renderAt('/video/' + old.id + query);
     const card = await screen.findByText(old.id);
     expect(card).toHaveAttribute('data-age-restricted', 'true');
     expect(card).toHaveAttribute('data-media-auth', 'false');
@@ -1918,6 +1969,6 @@ describe('VideoPage author-named video links', () => {
     client = renderAt(`/video/${SHARED_D_TAG}`);
 
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveAttribute('data-pubkey', SQUATTER));
-    expect(mockFetchVideoById).toHaveBeenCalledWith(expect.any(String), SHARED_D_TAG, undefined, expect.any(AbortSignal), { throwOnError: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(expect.any(String), SHARED_D_TAG, undefined, expect.any(AbortSignal), { throwOnError: true, throwOnGone: true });
   });
 });

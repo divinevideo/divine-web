@@ -135,7 +135,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const navigationVideo = filteredNavigationVideos?.find(isTarget);
   const hasNavigationContext = hasFeedContext || isPeopleListContext;
   const hasExplicitTarget = Boolean(targetAddress || routeTarget?.eventId || legacyAuthor);
-  const bareFeedMiss = hasFeedContext && !!routeTarget && !hasExplicitTarget && isHex64(videoId);
+  const bareFeedMiss = hasNavigationContext && !!routeTarget && !hasExplicitTarget && isHex64(videoId);
   const lookupDirect = enabled && !isRestorationsContext
     && (!hasNavigationContext || ((hasExplicitTarget || bareFeedMiss) && !navigationVideo));
   const { data: directVideos, isLoading: directLoading } = useVideoEvents({
@@ -158,11 +158,14 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
     ...(directVideos ?? []),
     ...(legacyAuthor ? legacyAddressVideos ?? [] : []),
   ], blockedPubkeys).find(video => bareFeedMiss ? video.id === videoId : isTarget(video)) : undefined;
-  const currentVideo = navigationVideo ?? directVideo ?? null;
+  // Disabled queries can still expose a cached feed. A bare link must have
+  // a confirmed target before any of those rows can be mounted.
+  const currentVideo = bareFeedMiss && !enabled ? null : navigationVideo ?? directVideo ?? null;
   const videos = useMemo(() => {
+    if (bareFeedMiss && !currentVideo) return undefined;
     if (!directVideo || navigationVideo) return filteredNavigationVideos;
     return [...(filteredNavigationVideos ?? []), directVideo];
-  }, [directVideo, filteredNavigationVideos, navigationVideo]);
+  }, [bareFeedMiss, currentVideo, directVideo, filteredNavigationVideos, navigationVideo]);
   const navigationLoading = isPeopleListContext
     ? peopleListQuery.isLoading || peopleListVideosQuery.isLoading
     : feedVideosLoading;

@@ -831,6 +831,15 @@ describe('regular video detail references', () => {
 });
 
 describe('transformFunnelcakeResponse same-page moderation deduplication', () => {
+  it('does not transfer media auth to a changed HLS manifest on a duplicate', () => {
+    const [video] = transformFunnelcakeResponse([
+      makeRawVideo({ hls_url: 'https://media.example/new.m3u8' }),
+      makeRawVideo({ hls_url: 'https://media.example/old.m3u8', age_restricted: true }),
+    ]);
+    expect(video.ageRestricted).toBeFalsy();
+    expect(video.inheritedAgeRestriction).toBe(true);
+  });
+
   it('preserves the viewer gate and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
     const videos = transformFunnelcakeResponse([
       makeRawVideo({

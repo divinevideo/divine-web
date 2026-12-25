@@ -80,11 +80,11 @@ async function checkRevisionWarnings(
   signal: AbortSignal,
   apiUrl: string,
   readOriginal: (id: string) => Promise<NostrEvent | null>,
-): Promise<ParsedVideoData | null> {
+): Promise<ParsedVideoData | 'gone' | null> {
   const id = videoId.toLowerCase();
   const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const response = await fetch(`${apiUrl}/api/event/${id}`, { signal: lookupSignal, redirect: 'error' });
-  if (response.status === 410) return null;
+  if (response.status === 410) return 'gone';
   if (!response.ok && response.status !== 404) throw new Error('Unable to verify the original video');
   const original = response.status === 404 ? await readOriginal(id) : await response.json() as NostrEvent;
   if (original?.id !== id || !Array.isArray(original.tags)
@@ -171,8 +171,8 @@ interface UseVideoByIdOptions {
 
 type SingleVideoLookupResult =
   | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
-  | { status: 'other'; video: ParsedVideoData; verificationFailed?: true; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
-  | { status: 'not_found'; wasRemoved?: true; preservedRestrictions?: ParsedVideoData };
+  | { status: 'other'; video: ParsedVideoData; originalGone?: true; verificationFailed?: true; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
+  | { status: 'not_found'; originalGone?: true; wasRemoved?: true; preservedRestrictions?: ParsedVideoData };
 
 // Repeating a lookup cannot improve a rejected archive answer or a malformed request.
 function isDeterministicLookupError(error: unknown) {
@@ -207,6 +207,7 @@ interface UseVideoByIdResult {
   retryLookup?: () => void;
   /** True only when the direct single-video lookup succeeded with a definitive not-found (not a transient error). */
   isDefinitiveNotFound: boolean;
+  originalGone: boolean;
   error: Error | null;
 }
 
@@ -654,9 +655,14 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           ...(routeTarget?.eventId && { verifyArchiveMedia: true }),
         })
         : bareHexLookup
-          ? await fetchVideoById(funnelcakeUrl, videoId, pubkey, signal, { throwOnError: true })
+          ? await fetchVideoById(funnelcakeUrl, videoId, pubkey, signal, { throwOnError: true, throwOnGone: true })
+            .catch((error: unknown) => {
+              if (error instanceof Error && 'statusCode' in error && error.statusCode === 410) return 'gone' as const;
+              throw error;
+            })
           : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
+      if (raw === 'gone') return { status: 'not_found', originalGone: true };
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
       if (distinguishNotFound && raw && !video) {
         throw new ArchiveLookupRejectedError('Video lookup returned an unusable payload');
@@ -679,6 +685,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
               const disabled = config.disabledPresetUrls?.some(url => relayUrlKey(url) === relayUrlKey(PRIMARY_RELAY.url));
               return disabled ? null : readOriginalFromRelay(nostr, id, signal);
             });
+            if (checked === 'gone') return { status: 'other', video: candidate, originalGone: true };
             if (checked) return { status: 'matched', video: checked };
           } catch (error) {
             if (signal.aborted) throw error;
@@ -707,6 +714,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     gcTime: 900000,
   });
 
+  const originalGone = Boolean(bareHexLookup && singleVideoQuery.data?.status !== 'matched'
+    && singleVideoQuery.data?.originalGone);
   const lookupError = singleVideoQuery.error;
   const canRetryLookup = (lookupError && !isDeterministicLookupError(lookupError))
     || (singleVideoQuery.data?.status === 'other' && singleVideoQuery.data.verificationFailed);
@@ -846,7 +855,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       enabled && distinguishNotFound && !singleVideoQuery.isPending
       && !directVideo && !directPreservedRestrictions && !singleVideoQuery.data?.wasRemoved
     ),
-    retryLookup: canRetryLookup ? () => { void singleVideoQuery.refetch(); } : undefined,
+    originalGone,
+    retryLookup: !originalGone && canRetryLookup ? () => { void singleVideoQuery.refetch(); } : undefined,
     isDefinitiveNotFound: Boolean(
       enabled
       && distinguishNotFound

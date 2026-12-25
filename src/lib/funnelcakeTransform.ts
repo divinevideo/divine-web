@@ -11,7 +11,7 @@ import { resolveVideoProof } from '@/lib/proofVerdict';
 import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
-import { getContentWarningFields } from '@/lib/contentWarnings';
+import { getContentWarningFields, mediaAuthKey } from '@/lib/contentWarnings';
 import { extractSeriesCoordinateFromTags, parseSeriesCoordinate } from '@/lib/series';
 import { parseArchivedLoopCount } from '@/lib/archivedLoopCounts.mjs';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -186,8 +186,8 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
   incoming: ParsedVideoData,
 ): T {
   // Inherit the viewer gate across revisions, never media authentication.
-  const sameMedia = base.id === incoming.id && base.videoUrl === incoming.videoUrl;
-  const mergedAgeRestricted = Boolean(base.ageRestricted || (sameMedia && incoming.ageRestricted));
+  const sameMedia = incoming.ageRestricted && !!base.videoUrl && mediaAuthKey(base) === mediaAuthKey(incoming);
+  const mergedAgeRestricted = Boolean(base.ageRestricted || sameMedia);
   const inheritGate = !mergedAgeRestricted && !base.inheritedAgeRestriction
     && (incoming.inheritedAgeRestriction || incoming.ageRestricted);
   const mergedWarnings = incoming.contentWarnings?.length
