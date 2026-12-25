@@ -172,7 +172,24 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it.each([new Response('<html>'), reply(0), reply(server - 86_400_000), reply(NaN), null])(
+  it('stops waiting for a clock that never answers', async () => {
+    vi.mocked(fetch).mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    }));
+    const { getReadTime } = await import('./nip98Clock');
+    const settled = vi.fn();
+    void getReadTime().then(settled);
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith(local + 1500);
+  });
+
+  it.each([
+    new Response('<html>'),
+    new Response(null, { status: 200, headers: { 'X-Divine-Time': String(server) } }),
+    reply(0), reply(server - 86_400_000), reply(NaN), null,
+  ])(
     'keeps local time when the edge clock cannot be used (%#)', async response => {
       const { getReadTime } = await import('./nip98Clock');
       if (response) vi.mocked(fetch).mockResolvedValueOnce(response);
