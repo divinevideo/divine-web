@@ -466,6 +466,26 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', '/og.avif'));
   });
 
+  it.each(['exact', 'verified revision'])('rejects a direct tag collision after a checked %s', async mode => {
+    const id = 'd'.repeat(64);
+    const row = {
+      id: mode === 'exact' ? id : 'f'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/checked.mp4',
+      tags: [['d', SHARED_D_TAG], ['imeta', 'url https://media.example/checked.mp4', 'm video/mp4']],
+    };
+    mockFetchVideoById.mockResolvedValueOnce(row).mockResolvedValue({
+      ...row, id: 'e'.repeat(64), pubkey: SQUATTER, d_tag: id, video_url: 'https://media.example/unrelated.mp4',
+      tags: [['d', id], ['imeta', 'url https://media.example/unrelated.mp4', 'm video/mp4']],
+    });
+    client = renderAt('/video/' + id);
+    await screen.findByText(row.id);
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(mockFetchVideoById).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-src', row.video_url);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-pubkey', AUTHOR);
+  });
+
   it('rejects a profile tag collision after a checked clip briefly goes missing', async () => {
     const id = 'd'.repeat(64);
     const exact = {

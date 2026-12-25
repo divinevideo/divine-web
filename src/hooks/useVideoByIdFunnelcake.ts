@@ -768,6 +768,14 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         };
         const sameClip = !distinguishNotFound && preservedRestrictions &&
           (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
+        // A bare link can initially name a d tag. Once an exact event or
+        // verified revision established the address, a later tag hit at
+        // another address cannot change the identity behind that link.
+        if (bareHexLookup && !removed && preservedRestrictions?.videoUrl && video.id !== videoId
+          && video.vineId === videoId && !sameClip
+          && (preservedRestrictions.id === videoId || !isTarget(preservedRestrictions))) {
+          return { status: 'matched', video: preservedRestrictions, profileOnly };
+        }
         // An ordinary miss keeps the last match in preservedRestrictions.
         // A profile hit for that event can restore the match, never its stale URL.
         if (profileFallback && !profileOnly && !removed && preservedRestrictions?.videoUrl) {

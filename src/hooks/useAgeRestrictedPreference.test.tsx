@@ -112,9 +112,11 @@ describe('useAgeRestrictedPreference', () => {
     }
   });
 
-  it('keeps the old gate when a public manifest can still have restricted segments', async () => {
+  it.each(['explicit', 'derived'])('keeps the old gate when a public %s manifest can still have restricted segments', async mode => {
     const video = {
-      id: 'first', pubkey: 'a'.repeat(64), kind: 22, vineId: 'shared', videoUrl: 'https://media.divine.video/master.m3u8?v=2',
+      id: 'first', pubkey: 'a'.repeat(64), kind: 22, vineId: 'shared',
+      videoUrl: mode === 'explicit' ? 'https://media.divine.video/master.m3u8?v=2'
+        : 'https://media.divine.video/' + 'b'.repeat(64) + '.mp4',
     } as ParsedVideoData;
     const key = 'discovered-age-restricted-video-ids';
     localStorage.setItem(key, JSON.stringify([video.pubkey + ':22:shared']));

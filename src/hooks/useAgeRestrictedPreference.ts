@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 
 import { useAgeRestrictedHideChoice } from '@/hooks/useAgeRestrictedHideChoice';
 import { checkMediaAuth } from '@/hooks/useAdultVerification';
+import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
 import { isHlsVideoUrl } from '@/lib/videoParser';
 import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { isAddressableKind } from 'nostr-tools/kinds';
@@ -127,7 +128,9 @@ export function usePlayerAgeGate(video: ParsedVideoData, hlsUrl?: string) {
     const trusted = urls.filter(isDivineMediaOrigin);
     if (!trusted.length) return;
     // A public playlist tells us nothing about a segment that refused playback.
-    const hasPlaylist = !!hlsUrl || !!video.hlsUrl || urls.some(isHlsVideoUrl);
+    // Even a short MP4 with no projected playlist can switch to HLS on decode failure.
+    const hasPlaylist = !!hlsUrl || !!video.hlsUrl || urls.some(isHlsVideoUrl)
+      || getOptimalVideoUrl(video.videoUrl, 'adaptive') !== video.videoUrl;
     let current = true;
     void Promise.all(trusted.map(checkMediaAuth)).then(results => {
       if (!current || !needsLegacyCheck(new Set(readDiscoveredIds()), video)) return;

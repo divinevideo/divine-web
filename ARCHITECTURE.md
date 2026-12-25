@@ -311,7 +311,8 @@ during playback. Only addressable kinds share new discoveries across event IDs.
 Older regular-event tag entries stay gated until a player can check that
 individual event. Only contact Divine media for this check and leave the
 gate in place on uncertain results. A public HLS manifest does not establish
-that its segments are public. A probe redirected to another origin leaves
+that its segments are public. This includes fallback playlists derived from
+the primary media URL. A probe redirected to another origin leaves
 the decision unchanged. Store decisions by event ID.
 A checked exact event takes precedence over a tag-only match. A profile
 fallback can add restrictions without displacing a previously checked
