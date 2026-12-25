@@ -141,6 +141,8 @@ export interface VideoSticker {
 }
 
 export interface ParsedVideoData {
+  /** Detail queue only. A verified replacement reopens via the original event. */
+  compilationAnchorId?: string;
   id: string;                // Original video event ID
   pubkey: string;            // Original author pubkey
   authorName?: string;       // Cached author name from Funnelcake API

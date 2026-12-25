@@ -1288,14 +1288,17 @@ describe('VideoPlayer', () => {
       }
     });
 
-    it('resumes the refused progressive fallback after verification and leaves other hosts unsigned', async () => {
+    it.each([false, true])('resumes only the refused fallback after verification (skipped HLS %s)', async skipped => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       const getAuthHeader = vi.fn().mockResolvedValue(null);
       vi.mocked(useAdultVerification).mockReturnValue({ ...useAdultVerification(), isVerified: true, getAuthHeader });
       const external = 'https://example.com/primary.mp4';
       const fallback = 'https://media.divine.video/refused.mp4';
-      const view = render(<VideoPlayer videoId="mixed" src={external} fallbackUrls={[fallback]}
-        refusedPlaybackUrl={fallback} />);
+      const manifest = 'https://media.divine.video/' + '4a'.repeat(32) + '/hls/master.m3u8';
+      const { markHlsUnavailable } = await import('@/lib/divineMediaUrls');
+      if (skipped) markHlsUnavailable(manifest);
+      const view = render(<VideoPlayer videoId="mixed" src={skipped ? manifest : external}
+        hlsUrl={skipped ? manifest : undefined} fallbackUrls={[fallback]} refusedPlaybackUrl={fallback} />);
       await waitFor(() => expect(getAuthHeader).toHaveBeenCalledWith(fallback, 'GET'));
       expect(getAuthHeader).toHaveBeenCalledTimes(1);
       view.unmount();

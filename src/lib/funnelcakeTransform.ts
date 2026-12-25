@@ -207,6 +207,16 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
   };
 }
 
+// A direct response can correct media but omit captions for the same event.
+export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
+  return mergeDuplicateRestrictions({
+    ...direct,
+    textTrackContent: direct.textTrackContent ?? row.textTrackContent,
+    textTrackRef: direct.textTrackRef ?? row.textTrackRef,
+    textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,
+  }, row);
+}
+
 /**
  * Deduplicate videos by key, preserving stricter moderation flags and any
  * rejected proof verdict for the same event ID from later duplicate rows.

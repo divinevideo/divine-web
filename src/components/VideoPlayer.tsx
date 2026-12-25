@@ -255,9 +255,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     }, [authDeniedAfterVerification, onRetryVisibleChange]);
     const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
     const [authRetryCount, setAuthRetryCount] = useState(0);
-    const [currentUrlIndex, setCurrentUrlIndex] = useState(() =>
-      refusedPlaybackUrl ? Math.max(0, baseUrls.indexOf(refusedPlaybackUrl)) : Math.max(0, initialSsrMatch.urlIndex)
-    );
     const [discoveredUrl, setDiscoveredUrl] = useState<string>();
     const retryUrl = discoveredUrl ?? refusedPlaybackUrl;
     const isChangingMuteState = useRef(false);
@@ -339,9 +336,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     );
     const hasDirectUrl = directUrls.length > 0;
     const allUrls = hlsUrl && hasDirectUrl ? directUrls : playbackUrls;
+    const [currentUrlIndex, setCurrentUrlIndex] = useState(() =>
+      refusedPlaybackUrl ? Math.max(0, allUrls.indexOf(refusedPlaybackUrl)) : Math.max(0, initialSsrMatch.urlIndex)
+    );
     // Without a direct URL the stream is all there is, so it is always tried.
     const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
-      refusedHlsUrl === hlsUrl;
+      (refusedHlsUrl === hlsUrl || (!!retryUrl && directUrls.includes(retryUrl)));
     const effectiveHlsUrl = skipHls ? undefined : availableHlsUrl;
     const [protectedManifest, setProtectedManifest] = useState<string>();
     const manifestRefused = !!effectiveHlsUrl && protectedManifest === effectiveHlsUrl;
@@ -1247,9 +1247,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           return;
         }
       }
-      setCurrentUrlIndex(0);
+      setCurrentUrlIndex(retryUrl ? Math.max(0, allUrls.indexOf(retryUrl)) : 0);
       verboseLog(`[VideoPlayer ${videoId}] Initialized with ${allUrls.length} URLs (primary: ${!!src}, fallbacks: ${fallbackUrls?.length || 0})`);
-    }, [allUrls, videoId, src, fallbackUrls?.length]);
+    }, [allUrls, videoId, src, fallbackUrls?.length, retryUrl]);
 
     const adoptedEventHandlersRef = useRef({
       handleLoadStart,

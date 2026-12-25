@@ -33,9 +33,9 @@ it('finds the requested clip past a page that adds no visible videos', () => {
 });
 
 it.each([['original', 1], ['other', 0]] as const)('opens the checked slot without changing other anchors (%s)', (anchor, start) => {
-  const videos = [{ id: 'other' }, { id: 'latest' }] as ParsedVideoData[];
+  const videos = [{ id: 'other' }, { id: 'latest', compilationAnchorId: 'original' }] as ParsedVideoData[];
   renderHook(() => useCompilationFullscreen({
-    videos, replacement: { original: 'original', current: 'latest' },
+    videos,
   }), {
     wrapper: ({ children }) => (
       <MemoryRouter initialEntries={['/video/original?play=compilation&event=' + anchor]}>{children}</MemoryRouter>

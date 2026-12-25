@@ -10,7 +10,7 @@ import { getVineId, parseImetaTag } from '@/lib/videoParser';
 import { ArchiveLookupRejectedError, readMediaUrl } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
-import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
+import { mergeDuplicateRestrictions, restoreExactRow, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { getFunnelcakeUrl, PRIMARY_RELAY } from '@/config/relays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
@@ -28,22 +28,22 @@ import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
-function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
-  return mergeDuplicateRestrictions({
-    ...direct,
-    textTrackContent: direct.textTrackContent ?? row.textTrackContent,
-    textTrackRef: direct.textTrackRef ?? row.textTrackRef,
-    textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,
-  }, row);
-}
-
-function hasDirectMedia(video: ParsedVideoData): boolean {
-  try {
-    const url = new URL(video.videoUrl);
-    return url.protocol === 'https:' && !url.username && !url.password;
-  } catch {
-    return false;
-  }
+// A direct event can have a caption URL even when all media tags are
+// missing. Only list projections may provide a media field without tags.
+function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = false): boolean {
+  const media = readMediaUrl(video.videoUrl);
+  if (!media || media.parsed.protocol !== 'https:' || media.parsed.username || media.parsed.password) return false;
+  const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.parsed.pathname);
+  const bareBlob = !!media.hash && media.parsed.pathname.toLowerCase() === `/${media.hash}`;
+  if (revision && (!tags || (!videoPath && !bareBlob))) return false;
+  const explicitUrl = videoPath || (!revision && bareBlob);
+  if (!tags) return explicitUrl;
+  return tags.some(tag => {
+    if (tag[0] === 'url') return explicitUrl && tag[1] === video.videoUrl;
+    const meta = parseImetaTag(tag);
+    if (!meta || meta.url !== video.videoUrl) return false;
+    return meta.mimeType ? /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl$)/i.test(meta.mimeType) : explicitUrl;
+  });
 }
 
 // The first-party single-video endpoint resolves retained event IDs by the
@@ -54,19 +54,7 @@ function isCurrentShortVideoRevision(
   video: ParsedVideoData,
   tags?: string[][],
 ): boolean {
-  const media = readMediaUrl(video.videoUrl);
-  if (!media || media.parsed.protocol !== 'https:' || media.parsed.username || media.parsed.password) return false;
-  const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.parsed.pathname);
-  const bareBlob = media.hash && media.parsed.pathname.toLowerCase() === `/${media.hash}`;
-  if (!videoPath && !bareBlob) return false;
-  // The permissive parser also finds links in captions and other tag fields.
-  // Substitution requires explicit video metadata for the selected URL.
-  if (!tags?.some(tag => {
-    if (tag[0] === 'url') return videoPath && tag[1] === video.videoUrl;
-    const meta = parseImetaTag(tag);
-    if (!meta || meta.url !== video.videoUrl) return false;
-    return meta.mimeType ? /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl$)/i.test(meta.mimeType) : videoPath;
-  })) return false;
+  if (!hasDirectMedia(video, tags, true)) return false;
   return (apiUrl === 'https://api.divine.video' || apiUrl === 'https://relay.divine.video')
     && !target.address && !target.eventId && !target.legacyAuthor
     && isHex64(target.lookupId)
@@ -708,9 +696,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
-        if (bareHexLookup && video.id === videoId && !hasDirectMedia(video)) {
+        const sameCheckedEvent = previous?.status === 'matched' && previous.video.id === video.id;
+        const partial = video.id === videoId ? !hasDirectMedia(video, raw?.tags)
+          : sameCheckedEvent && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
+        if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
-          if (previous?.status === 'matched' && sameClip && hasDirectMedia(previous.video)) {
+          if (previous?.status === 'matched' && sameClip && previous.video.videoUrl) {
             return { status: 'matched', video: mergeDuplicateRestrictions(previous.video, candidate) };
           }
           return { status: 'other', video: candidate };

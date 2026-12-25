@@ -326,7 +326,8 @@ removal is checked again on revisit. Fullscreen hides the tap layer
 and stickers while Retry is visible so the action takes pointer input.
 A matching cached feed slot keeps its neighbours when replaced. Play all
 keeps checked rows on the detail queue. The original event anchor follows
-its verified revision. Other anchors remain exact. With only a relay
+its verified revision in history, autoplay and compilation shares. The
+player still uses the current event ID. Other anchors remain exact. With only a relay
 result and no direct restrictions, Play all uses the paginated source. Removal
 releases the registered fullscreen queue and closes the replacement.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup

@@ -588,7 +588,10 @@ describe('VideoPage author-named video links', () => {
     await act(async () => { reject(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true })); });
     await screen.findByText('Video not found');
     expect(screen.queryByTestId('video-card')).toBeNull();
-    mockFetchVideoById.mockResolvedValueOnce({ ...video, video_url: '', age_restricted: true });
+    mockFetchVideoById.mockResolvedValueOnce({
+      ...video, video_url: 'https://example.org/about', content: 'https://example.org/about',
+      tags: [['d', SHARED_D_TAG]], age_restricted: true,
+    });
     cleanup();
     renderAt(path, client);
     await waitFor(() => expect(client?.isFetching()).toBe(0));
@@ -655,11 +658,14 @@ describe('VideoPage author-named video links', () => {
     expect(screen.queryByTestId('video-card')).toBeNull();
   });
 
-  it('hands a relay-only trending queue back to the paginated source', async () => {
+  it.each([false, true])('hands the relay queue back to trending (unverified candidate %s)', async partial => {
     const first = videoEvent(AUTHOR, 'd'.repeat(64));
     const second = videoEvent(SQUATTER, 'e'.repeat(64));
     relayEvents.push(first, second);
-    mockFetchVideoById.mockResolvedValue(null);
+    mockFetchVideoById.mockResolvedValue(partial ? {
+      id: 'f'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: '',
+    } : null);
     client = renderAt('/video/' + first.id + '?source=trending');
     fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
     expect(mockNavigate).toHaveBeenCalledWith('/trending/play#' + first.id);
@@ -871,6 +877,38 @@ describe('VideoPage author-named video links', () => {
     expect(card).toHaveTextContent(oldId);
     expect(card).toHaveAttribute('data-warnings', 'violence');
     expect(mockQuery).toHaveBeenCalledWith([expect.objectContaining({ ids: [oldId] })], expect.anything());
+  });
+
+  it('replaces stale media on the relay fallback of a removed featured tab', async () => {
+    const id = 'd'.repeat(64);
+    const old = videoEvent(AUTHOR, id);
+    old.tags.push(['content-warning', 'violence']);
+    relayEvents.push(old, videoEvent(SQUATTER, 'f'.repeat(64)));
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/restored.mp4',
+    });
+    client = renderAt('/video/' + id + '?source=featured&featuredTabId=ft_removed&index=1');
+    await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(2));
+    const card = screen.getByText(id);
+    expect(card).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
+    expect(card).toHaveAttribute('data-warnings', 'violence');
+  });
+
+  it('keeps a checked replacement and adds warnings when its refresh has no media', async () => {
+    const original = 'd'.repeat(64);
+    const row = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/restored.mp4',
+      tags: [['imeta', 'url https://media.example/restored.mp4', 'm video/mp4']],
+    };
+    mockFetchVideoById.mockResolvedValue(row);
+    client = renderAt('/video/' + original);
+    await screen.findByText(row.id);
+    mockFetchVideoById.mockResolvedValue({ ...row, video_url: '', tags: [], age_restricted: true });
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', original] }); });
+    await waitFor(() => expect(screen.getByText(row.id)).toHaveAttribute('data-age-restricted', 'true'));
+    expect(screen.getByText(row.id)).toHaveAttribute('data-src', row.video_url);
   });
 
   it('opens the resolved revision even when a removed featured tab has unrelated fallback rows', async () => {

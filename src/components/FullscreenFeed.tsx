@@ -338,6 +338,8 @@ export function FullscreenFeed({
   }, [setVisibilitySuspended]);
 
   const activeVideoId = videos[currentIndex]?.id ?? null;
+  // History and sharing follow the checked slot. Playback still uses the actual event.
+  const anchorId = videos[currentIndex]?.compilationAnchorId ?? activeVideoId ?? undefined;
   const prefetchOptions = useMemo(
     () => (isAutoAdvance ? { prefetchCount: 3, resolveBunny: true } : undefined),
     [isAutoAdvance],
@@ -379,21 +381,11 @@ export function FullscreenFeed({
   }, [mounted, scrollToIndex, startIndex]);
 
   useEffect(() => {
-    const activeVideo = videos[currentIndex];
-    if (!activeVideo) {
-      return;
-    }
-
-    if (
-      lastReportedRef.current?.id === activeVideo.id
-      && lastReportedRef.current?.index === currentIndex
-    ) {
-      return;
-    }
-
-    lastReportedRef.current = { id: activeVideo.id, index: currentIndex };
-    onVideoChangeRef.current?.(activeVideo.id, currentIndex);
-  }, [currentIndex, videos]);
+    if (!anchorId) return;
+    if (lastReportedRef.current?.id === anchorId && lastReportedRef.current.index === currentIndex) return;
+    lastReportedRef.current = { id: anchorId, index: currentIndex };
+    onVideoChangeRef.current?.(anchorId, currentIndex);
+  }, [anchorId, currentIndex]);
 
   const selectIndex = useCallback((index: number) => {
     setSelection({ index, videoId: videos[index]?.id ?? null });
@@ -487,19 +479,19 @@ export function FullscreenFeed({
     e.stopPropagation();
     const next = !isAutoAdvance;
     setIsAutoAdvance(next);
-    onAutoAdvanceChange?.(next, currentIndex, activeVideoId ?? undefined);
-  }, [activeVideoId, currentIndex, isAutoAdvance, onAutoAdvanceChange]);
+    onAutoAdvanceChange?.(next, currentIndex, anchorId);
+  }, [anchorId, currentIndex, isAutoAdvance, onAutoAdvanceChange]);
 
   const compilationShareUrl = isAutoAdvance
-    ? getCompilationShareUrl(currentIndex, activeVideoId ?? undefined, preserveExactEventId)
+    ? getCompilationShareUrl(currentIndex, anchorId, preserveExactEventId)
     : undefined;
   const handleShareCompilation = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    const url = getCompilationShareUrl(currentIndex, activeVideoId ?? undefined, preserveExactEventId);
+    const url = getCompilationShareUrl(currentIndex, anchorId, preserveExactEventId);
     if (url) {
       void shareDirect({ url });
     }
-  }, [activeVideoId, currentIndex, preserveExactEventId, shareDirect]);
+  }, [anchorId, currentIndex, preserveExactEventId, shareDirect]);
 
   // Only the active clip's report counts. Read the live id rather than
   // currentIndex: a handoff starts the next clip before its index renders.

@@ -42,6 +42,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
 import { matchesVideoTarget, parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
+import { restoreExactRow } from '@/lib/funnelcakeTransform';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
@@ -502,14 +503,19 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
   const rows = useMemo(() => {
-    if (!resolvedRevision || !funnelcakeVideo) return funnelcakeVideos || wsVideos;
     const queue = funnelcakeVideos || wsVideos;
+    if (!resolvedRevision || !funnelcakeVideo) {
+      if (archiveEventId || isRestorations || funnelcakeVideos || !funnelcakeVideo
+        || standardPlayback.directVideo?.id !== lookupId || funnelcakeVideo.id !== lookupId) return queue;
+      return wsVideos?.map(row => row.id === lookupId ? restoreExactRow(funnelcakeVideo, row) : row);
+    }
     const original = queue?.find(item => item.id === lookupId && videoAddress(item) === videoAddress(funnelcakeVideo));
     if (!original || !queue) return undefined;
-    const replacement = { ...funnelcakeVideo, navigationIndex: getNavigationIndex(original, queue.indexOf(original)) };
+    const replacement = { ...funnelcakeVideo, compilationAnchorId: lookupId, navigationIndex: getNavigationIndex(original, queue.indexOf(original)) };
     return queue.flatMap(item => item === original ? [replacement]
       : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
-  }, [funnelcakeVideo, funnelcakeVideos, lookupId, resolvedRevision, wsVideos]);
+  }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision,
+    standardPlayback.directVideo?.id, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,
@@ -1141,7 +1147,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
 
   useCompilationFullscreen({
     videos: prefetchVideos,
-    replacement: resolvedRevision && funnelcakeVideo ? { original: lookupId, current: funnelcakeVideo.id } : undefined,
     fetchNextPage: compilationFetchNextPage,
     hasNextPage: compilationHasNextPage,
     isFetchingNextPage: isFetchingNextFunnelcakePage,
@@ -1300,7 +1305,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     // fewer warnings. Keep checked bare links on the reconciled queue.
     const keepDetailQueue = archiveEventId || resolvedRevision || (
       !isRestorations && !routeAuthor && !routeTarget.eventId && isHex64(lookupId)
-      && (standardPlayback.directVideo || standardPlayback.directRevision || standardPlayback.directPreservedRestrictions)
+      && currentVideo && (standardPlayback.directVideo?.id === currentVideo.id
+        || requiresAgeVerification(currentVideo) || currentVideo.contentWarnings?.length)
     );
     if (cleanBasePath && !keepDetailQueue) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
@@ -1321,8 +1327,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     legacyParams.set('play', 'compilation');
     if (startVideo?.id) {
       if (keepDetailQueue) {
-        const atReplacement = resolvedRevision && startVideo.id === funnelcakeVideo?.id;
-        legacyParams.set('event', atReplacement ? lookupId : startVideo.id);
+        legacyParams.set('event', startVideo.compilationAnchorId ?? startVideo.id);
         legacyParams.delete('video');
       } else {
         legacyParams.set('video', startVideo.id);
@@ -1338,10 +1343,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     routeAuthor,
     routeTarget.eventId,
     lookupId,
-    funnelcakeVideo?.id,
-    standardPlayback.directVideo,
-    standardPlayback.directRevision,
-    standardPlayback.directPreservedRestrictions,
+    standardPlayback.directVideo?.id,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,
