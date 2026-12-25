@@ -178,6 +178,7 @@ function consumeEdgeSingleVideo(
 }
 
 interface UseVideoByIdOptions {
+  recommendations?: ReturnType<typeof import('./useInfiniteVideosFunnelcake').useInfiniteVideosFunnelcake>;
   videoId: string;
   routeTarget?: VideoRouteTarget;
   /**
@@ -338,7 +339,7 @@ function mapSearchSortModeToFunnelcakeSort(sortMode: SortMode | 'relevance' = 'r
   }
 }
 
-function getFeaturedNavigationPageBudget(currentIndex?: number): number {
+function getFeedNavigationPageBudget(currentIndex?: number): number {
   if (currentIndex === undefined || currentIndex < 0) {
     return 1;
   }
@@ -409,7 +410,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const { config } = useAppContext();
   const { nostr } = useNostr();
   const blockedPubkeys = useFeedBlocklist();
-  const featuredPageBudget = getFeaturedNavigationPageBudget(currentIndex);
+  const feedPageBudget = getFeedNavigationPageBudget(currentIndex);
   const trimmedQuery = query?.trim();
   const isHashtagSearch = !!trimmedQuery && trimmedQuery.startsWith('#');
   const searchValue = isHashtagSearch ? trimmedQuery?.slice(1).toLowerCase() : trimmedQuery;
@@ -532,23 +533,24 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     gcTime: 900000,
   });
 
-  const featuredVideosQuery = useFeaturedTabVideos({
+  const tabQuery = useFeaturedTabVideos({
     configId: eligibleFeaturedTabId,
     apiUrl: funnelcakeUrl,
     pageSize: FEED_PAGE_SIZE,
     enabled: enabled && !!eligibleFeaturedTabId && !pubkey && !hashtag && !searchValue,
   });
   const {
-    data: featuredVideosData,
-    error: featuredVideosError,
-    fetchNextPage: fetchNextFeaturedPage,
-    hasNextPage: featuredHasNextPage,
-    isFetchingNextPage: isFetchingNextFeaturedPage,
-    isLoading: isFeaturedVideosLoading,
-  } = featuredVideosQuery;
-  const filteredFeaturedVideosData = useMemo(
-    () => filterBlockedVideoPages(featuredVideosData, blockedPubkeys),
-    [featuredVideosData, blockedPubkeys]
+    data: pagedFeedData,
+    error: pagedFeedError,
+    fetchNextPage: fetchNextFeedPage,
+    hasNextPage: feedHasNextPage,
+    isFetchingNextPage: isFetchingNextFeedPage,
+    isLoading: isFeedLoading,
+  } = options.recommendations ?? tabQuery;
+  const hasPagedFeed = Boolean(options.recommendations || eligibleFeaturedTabId);
+  const filteredFeedData = useMemo(
+    () => filterBlockedVideoPages(pagedFeedData, blockedPubkeys),
+    [pagedFeedData, blockedPubkeys]
   );
   const filteredUserVideosData = useMemo(
     () => filterBlockedVideoPages(userVideosQuery.data, blockedPubkeys),
@@ -574,39 +576,40 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     () => flattenUniqueVideos(filteredSearchVideosData?.pages),
     [filteredSearchVideosData]
   );
-  const featuredVideos = useMemo(
-    () => flattenUniqueVideos(filteredFeaturedVideosData?.pages),
-    [filteredFeaturedVideosData]
+  const feedVideos = useMemo(
+    () => flattenUniqueVideos(filteredFeedData?.pages),
+    [filteredFeedData]
   );
-  const featuredContextVideo = featuredVideos?.find(isTarget) || null;
-  const hasEnoughFeaturedNeighbors = currentIndex === undefined || currentIndex < 0
-    ? Boolean(featuredContextVideo)
-    : Boolean(featuredVideos && featuredVideos.length > currentIndex + 1);
+  const feedContextVideo = feedVideos?.find(isTarget) || null;
+  const hasEnoughFeedNeighbors = currentIndex === undefined || currentIndex < 0
+    ? Boolean(feedContextVideo)
+    : Boolean(feedVideos && feedVideos.length > currentIndex + 1);
 
   useEffect(() => {
     if (
-      !eligibleFeaturedTabId ||
-      (featuredContextVideo && hasEnoughFeaturedNeighbors) ||
-      !featuredHasNextPage ||
-      isFetchingNextFeaturedPage ||
-      (featuredVideosData?.pages.length ?? 0) >= featuredPageBudget
+      !hasPagedFeed || pagedFeedError ||
+      (feedContextVideo && hasEnoughFeedNeighbors) ||
+      !feedHasNextPage ||
+      isFetchingNextFeedPage ||
+      (pagedFeedData?.pages.length ?? 0) >= feedPageBudget
     ) {
       return;
     }
 
-    void fetchNextFeaturedPage();
+    void fetchNextFeedPage();
   }, [
-    eligibleFeaturedTabId,
-    featuredContextVideo,
-    hasEnoughFeaturedNeighbors,
-    featuredHasNextPage,
-    isFetchingNextFeaturedPage,
-    featuredVideosData,
-    featuredPageBudget,
-    fetchNextFeaturedPage,
+    hasPagedFeed,
+    pagedFeedError,
+    feedContextVideo,
+    hasEnoughFeedNeighbors,
+    feedHasNextPage,
+    isFetchingNextFeedPage,
+    pagedFeedData,
+    feedPageBudget,
+    fetchNextFeedPage,
   ]);
 
-  const contextVideos = userVideos ?? hashtagVideos ?? searchVideosForContext ?? featuredVideos ?? null;
+  const contextVideos = userVideos ?? hashtagVideos ?? searchVideosForContext ?? feedVideos ?? null;
   const contextVideo = contextVideos?.find(row => row.id === videoId && isTarget(row))
     ?? contextVideos?.find(isTarget) ?? null;
   let contextLoading = false;
@@ -616,8 +619,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     contextLoading = hashtagVideosQuery.isLoading;
   } else if (searchValue) {
     contextLoading = searchVideosQuery.isLoading;
-  } else if (eligibleFeaturedTabId) {
-    contextLoading = isFeaturedVideosLoading || isFetchingNextFeaturedPage;
+  } else if (hasPagedFeed) {
+    contextLoading = isFeedLoading || isFetchingNextFeedPage;
   }
 
   let contextError: Error | null = null;
@@ -627,8 +630,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     contextError = hashtagVideosQuery.error as Error | null;
   } else if (searchValue) {
     contextError = searchVideosQuery.error as Error | null;
-  } else if (eligibleFeaturedTabId) {
-    contextError = featuredVideosError as Error | null;
+  } else if (hasPagedFeed) {
+    contextError = pagedFeedError as Error | null;
   }
   const bareHexLookup = routeTarget && !author && !routeTarget.address && !routeTarget.eventId
     && !routeTarget.legacyAuthor && routeTarget.lookupId === videoId && isHex64(videoId);
@@ -656,7 +659,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const singleVideoQuery = useQuery({
     queryKey: singleVideoQueryKey,
     initialData: () => {
-      if (!shouldLookupSingleVideo || distinguishNotFound) {
+      // Edge HTML can predate a correction or removal. A bare link must
+      // complete the first check before any media can become a retained match.
+      if (!shouldLookupSingleVideo || distinguishNotFound || bareHexLookup) {
         // Still clear any single-video edge global (e.g., on /v/ strict lookups)
         // so it cannot leak onto a later in-session /video/:id navigation.
         clearEdgeSingleVideo();
@@ -899,7 +904,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     });
     return changed ? merged : baseVideos;
   }, [bareHexLookup, baseVideos, directModerationSources, directVideo]);
-  const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
+  const featuredPagesLoaded = pagedFeedData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';
     if (!eligibleFeaturedTabId) {
@@ -907,9 +912,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     }
     if (
       !contextVideo &&
-      !isFeaturedVideosLoading &&
-      !isFetchingNextFeaturedPage &&
-      (featuredPagesLoaded >= featuredPageBudget || !featuredHasNextPage)
+      !isFeedLoading &&
+      !isFetchingNextFeedPage &&
+      (featuredPagesLoaded >= feedPageBudget || !feedHasNextPage)
     ) {
       return 'target-out-of-range';
     }
@@ -925,8 +930,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       ? (hashtagVideosQuery.data?.pages.reduce((sum, page) => sum + page.videos.length, 0) ?? 0)
       : searchValue
         ? (searchVideosQuery.data?.pages.reduce((sum, page) => sum + page.videos.length, 0) ?? 0)
-        : eligibleFeaturedTabId
-          ? (featuredVideosData?.pages.reduce((sum, page) => sum + page.videos.length, 0) ?? 0)
+        : hasPagedFeed
+          ? (pagedFeedData?.pages.reduce((sum, page) => sum + page.videos.length, 0) ?? 0)
           : 0;
   const hasNextPage = pubkey
     ? Boolean(userVideosQuery.hasNextPage)
@@ -934,14 +939,14 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       ? Boolean(hashtagVideosQuery.hasNextPage)
       : searchValue
         ? Boolean(searchVideosQuery.hasNextPage)
-        : Boolean(eligibleFeaturedTabId && featuredHasNextPage);
+        : Boolean(hasPagedFeed && feedHasNextPage);
   const isFetchingNextPage = pubkey
     ? userVideosQuery.isFetchingNextPage
     : hashtag
       ? hashtagVideosQuery.isFetchingNextPage
       : searchValue
         ? searchVideosQuery.isFetchingNextPage
-        : Boolean(eligibleFeaturedTabId && isFetchingNextFeaturedPage);
+        : Boolean(hasPagedFeed && isFetchingNextFeedPage);
 
   return {
     video,
@@ -952,7 +957,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,
-    windowOffset: eligibleFeaturedTabId ? 0 : windowOffset,
+    windowOffset: hasPagedFeed ? 0 : windowOffset,
     fetchedCount,
     hasNextPage,
     isFetchingNextPage,
@@ -972,8 +977,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         return fetchVisiblePagePastBlocked(searchVideosQuery.fetchNextPage, searchVideosForContext, blockedPubkeys, isVideoVisible);
       }
 
-      if (!eligibleFeaturedTabId || !featuredHasNextPage) return featuredVideos;
-      return fetchVisiblePagePastBlocked(fetchNextFeaturedPage, featuredVideos, blockedPubkeys, isVideoVisible);
+      if (!hasPagedFeed || !feedHasNextPage) return feedVideos;
+      return fetchVisiblePagePastBlocked(fetchNextFeedPage, feedVideos, blockedPubkeys, isVideoVisible);
     },
     isLoading,
     isLookupPending: singleVideoQuery.fetchStatus !== 'idle',

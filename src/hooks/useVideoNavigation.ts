@@ -92,11 +92,12 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   );
 
   // Fetch videos based on context
-  // Map 'foryou' to 'trending' for WebSocket fallback (foryou only works via Funnelcake API)
+  // Recommendations have no relay equivalent. Only look up the exact event on a miss.
   const feedTypeForWebSocket: WebSocketFeedType | undefined = (() => {
     if (!context) return undefined;
     if (isPeopleListContext || isVideoListContext) return 'discovery';
-    if (context.source === 'foryou' || context.source === 'popular') return 'trending';
+    if (context.source === 'foryou') return undefined;
+    if (context.source === 'popular') return 'trending';
     if (context.source === 'search') return 'discovery';
     if (
       context.source === 'hashtag' ||
@@ -113,7 +114,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
     return 'discovery';
   })();
   const blockedPubkeys = useFeedBlocklist();
-  const hasFeedContext = Boolean(context && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
+  const hasFeedContext = Boolean(context && context.source !== 'foryou' && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
   const { data: feedVideos, isLoading: feedVideosLoading } = useVideoEvents({
     feedType: feedTypeForWebSocket,
     hashtag: context?.hashtag,

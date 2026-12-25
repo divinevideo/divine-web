@@ -57,11 +57,14 @@ function matchesFilter(event: NostrEvent, filter: NostrFilter): boolean {
   return true;
 }
 
+const mockRecommendations = vi.hoisted(() => vi.fn());
+const viewer = vi.hoisted(() => ({ user: undefined as { pubkey: string } | undefined }));
 const mockReq = vi.hoisted(() => vi.fn());
 const disabledPresetUrls = vi.hoisted(() => [] as string[]);
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mockQuery, req: mockReq } }) }));
 vi.mock('@/lib/funnelcakeClient', () => ({
   fetchVideoById: mockFetchVideoById,
+  fetchRecommendations: mockRecommendations,
   // The author's newest videos do not include this one, so after REST
   // answers with another account's video only the relay can find it.
   fetchUserVideos: mockFetchUserVideos,
@@ -85,7 +88,7 @@ vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: undefined }) }))
 vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteractions: () => ({ interactions: new Map() }) }));
 vi.mock('@/hooks/useNostrPublish', () => ({ useNostrPublish: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock('@/hooks/usePublishVideo', () => ({ useRepostVideo: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
-vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: undefined }) }));
+vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => viewer }));
 vi.mock('@/hooks/useVideoSocialMetrics', () => ({
   useVideoSocialMetrics: () => ({ data: null }),
   useVideoUserInteractions: () => ({ data: undefined }),
@@ -145,6 +148,8 @@ describe('VideoPage author-named video links', () => {
     }));
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
+    viewer.user = undefined;
+    mockRecommendations.mockReset();
     peopleList.data = null;
     relayEvents.length = 0;
     mockFetchVideoById.mockReset();
@@ -1190,6 +1195,49 @@ describe('VideoPage author-named video links', () => {
     const card = await screen.findByText(id);
     expect(card).toHaveAttribute('data-src', 'https://media.example/' + id + '.mp4');
     expect(card).toHaveAttribute('data-mirrors', 'https://media.example/mirror.mp4');
+  });
+
+  it.each(['miss', 'profile'])('drops cached edge media on the first direct %s fallback', async fallback => {
+    const id = 'd'.repeat(64);
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/stale.mp4',
+    };
+    window.__DIVINE_FEED_TYPE__ = 'single';
+    window.__DIVINE_FEED__ = { videos: [row] } as never;
+    const profile = fallback === 'profile';
+    relayEvents.push(videoEvent(AUTHOR, id));
+    mockFetchVideoById.mockImplementation(async (_url, _id, _author, _signal, options) => {
+      if (!profile) return null;
+      options.onProfileFallback();
+      return { ...row, video_url: 'https://media.example/profile.mp4' };
+    });
+    client = renderAt('/video/' + id + (profile ? '?source=profile&pubkey=' + AUTHOR : ''));
+    const expected = profile ? 'profile' : id;
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveAttribute('data-src', 'https://media.example/' + expected + '.mp4'));
+    expect(window.__DIVINE_FEED__).toBeUndefined();
+  });
+
+  it('keeps the For You successor and the checked media when opening Play all', async () => {
+    const id = 'd'.repeat(64);
+    const recommended = 'e'.repeat(64);
+    const trending = 'f'.repeat(64);
+    viewer.user = { pubkey: '1'.repeat(64) };
+    relayEvents.push(videoEvent(AUTHOR, id), videoEvent(SQUATTER, trending));
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/stale.mp4',
+    };
+    mockRecommendations.mockResolvedValue({ videos: [
+      row, { ...row, id: recommended, pubkey: SQUATTER, video_url: 'https://media.example/next.mp4' },
+    ], has_more: false });
+    mockFetchVideoById.mockResolvedValue({ ...row, video_url: 'https://media.example/checked.mp4' });
+    client = renderAt('/video/' + id + '?source=foryou&play=compilation&event=' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', 'https://media.example/checked.mp4');
+    await screen.findByText(recommended);
+    expect(screen.queryByText(trending)).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + recommended)));
   });
 
   it('keeps a corrected search clip across a direct miss until an explicit removal', async () => {
