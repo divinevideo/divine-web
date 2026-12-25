@@ -30,11 +30,13 @@ boundary tries one automatic reload per tab and build and reports the error.
 If the full page fails while offline, that same recovery runs on reconnect
 only while the failed page is still open. Dialogs never schedule a later reload.
 The offline page disables reload controls and checks the same-origin app
-manifest on reconnect. Three failed checks across reconnects leave manual retry available
-without spending the automatic attempt. Forward preserves this limit for
-the same failed import. Going Back to another URL clears
-the failed page and remounts the router without reloading. Going Forward
-to the same rejection reuses the pending report. React can log the error
+manifest on reconnect, up to three times, two and then four seconds
+apart. Checks cut short by another disconnect resume on the next reconnect,
+and three failed checks in total leave manual retry available without
+spending the automatic attempt. Forward preserves this limit for the same failed import.
+Going Back to another URL clears the failed page and remounts the router
+without reloading. Going Forward to the same rejection reuses the pending
+report. React can log the error
 before the boundary catches it, so the transport holds the scrubbed event
 until the boundary decides how to recover. This lets the SDK finish a
 background flush while offline. After a network failure or a 5xx response,
@@ -48,9 +50,8 @@ original import error reports the outcome. Delivery is best effort within
 the original document. A successful reconnect can trigger a reload before
 a Sentry backoff expires or a retry runs. Reloading or closing the page
 discards the pending report. Recovery never waits for telemetry.
-Try again waits while offline and
-requests a fresh page when online because React remembers the rejected
-import. Other errors still reset the component tree in place.
+Try again waits while offline and requests a fresh page when online
+because React remembers the rejected import. Other errors still reset the component tree in place.
 Only a failure that reaches a boundary reloads the page. Background prefetches
 and code that handles a failed `import()` itself do not, because a reload would
 discard what the person is typing; that is why there is no global
