@@ -30,7 +30,7 @@ import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
 // A direct event can have a caption URL even when all media tags are
 // missing. Only list projections may provide a media field without tags.
-function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = false): boolean {
+function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = false, profileProjection = false): boolean {
   const media = readMediaUrl(video.videoUrl);
   if (revision && !media) return false;
   let url: URL;
@@ -42,8 +42,13 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   const gif = !revision && url.pathname.toLowerCase().endsWith('.gif');
   const explicitUrl = videoPath || (!revision && (bareBlob || gif || /\.(mpd|avi|mkv|ogv|ogg)$/i.test(url.pathname)));
   const isVideoMime = (value: string) => /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$))/i.test(value);
-  const explicitBlob = !revision && /^\/[a-f0-9]{64}$/i.test(url.pathname);
+  // The event parser supports extensionless media. A named source on
+  // the exact event is stronger evidence than a URL found in its caption.
+  const namedSource = !revision && !/\.(jpe?g|png|webp|avif|svg|html?|json|vtt|srt)$/i.test(url.pathname);
   const declaredType = !revision && tags?.find(tag => tag[0] === 'm')?.[1];
+  // A profile row carries a separate video_url even if the author also
+  // pasted it into the caption. Direct event parsing can infer one from prose.
+  if (profileProjection && namedSource) return true;
   // Some list and archive projections carry a standalone media field
   // alongside identity tags. Never treat a link parsed from prose as one.
   if (!tags || !tags.some(tag => ['imeta', 'url', 'r'].includes(tag[0]))) {
@@ -51,13 +56,14 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   }
   return tags.some(tag => {
     if (tag[0] === 'url' || (!revision && tag[0] === 'r')) {
-      return tag[1] === video.videoUrl && (explicitUrl || explicitBlob || (!!declaredType && isVideoMime(declaredType)));
+      if (tag[1] !== video.videoUrl) return false;
+      if (declaredType) return isVideoMime(declaredType) || (gif && declaredType.toLowerCase() === 'image/gif');
+      return explicitUrl || (tag[0] === 'url' && namedSource);
     }
     const meta = parseImetaTag(tag);
     if (!meta || meta.url !== video.videoUrl) return false;
-    if (!revision && !meta.mimeType && meta.hlsUrl === video.videoUrl) return true;
     if (gif && meta.mimeType?.toLowerCase() === 'image/gif') return true;
-    return meta.mimeType ? isVideoMime(meta.mimeType) : explicitUrl || explicitBlob;
+    return meta.mimeType ? isVideoMime(meta.mimeType) : explicitUrl || namedSource;
   });
 }
 
@@ -750,7 +756,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
-        const partial = isTarget(video) ? !hasDirectMedia(video, raw?.tags)
+        const partial = isTarget(video) ? !hasDirectMedia(video, raw?.tags, false, profileFallback)
           : sameClip && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
         if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
@@ -768,7 +774,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
               relaySkipped = !!config.disabledPresetUrls?.some(url => relayUrlKey(url) === relayUrlKey(PRIMARY_RELAY.url));
               return relaySkipped ? null : readOriginalFromRelay(nostr, id, signal);
             });
-            if (checked === 'gone') return { status: 'other', video: candidate, originalGone: true };
+            if (checked === 'gone') return { status: 'other', video: candidate, originalGone: true, preservedRestrictions };
             if (checked) {
               const original = preservedRestrictions?.id === videoId && preservedRestrictions.pubkey === checked.pubkey
                 && preservedRestrictions.kind === checked.kind ? preservedRestrictions : null;

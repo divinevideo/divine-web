@@ -397,16 +397,27 @@ describe('VideoPage author-named video links', () => {
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('event=' + id));
   });
 
-  it('retains a tagless age warning received between removal and restoration', async () => {
+  it.each(['direct', 'revision removed'])('retains a tagless age warning between removal and restoration (%s)', async mode => {
     const id = 'd'.repeat(64);
     const row = { id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000 };
     mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { videoGone: true }))
       .mockResolvedValueOnce({ ...row, d_tag: '', tags: [], video_url: '', age_restricted: true })
       .mockResolvedValue({ ...row, d_tag: SHARED_D_TAG, video_url: 'https://media.example/restored.mp4' });
+    if (mode === 'revision removed') {
+      mockFetchVideoById.mockResolvedValueOnce({
+        ...row, id: 'e'.repeat(64), d_tag: SHARED_D_TAG, video_url: 'https://media.example/revision.mp4',
+        tags: [['imeta', 'url https://media.example/revision.mp4', 'm video/mp4']],
+      });
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 410 }));
+    }
     client = renderAt('/video/' + id);
     await screen.findByText('Video not found');
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     expect(screen.queryByTestId('video-card')).toBeNull();
+    if (mode === 'revision removed') {
+      await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+      expect(screen.queryByTestId('video-card')).toBeNull();
+    }
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     expect(await screen.findByText(id)).toHaveAttribute('data-age-restricted', 'true');
     expect(screen.getByText(id)).toHaveAttribute('data-media-auth', 'false');
@@ -504,10 +515,15 @@ describe('VideoPage author-named video links', () => {
 
   it('keeps the exact profile fallback outside the navigation window before any removal', async () => {
     const id = 'd'.repeat(64);
-    mockFetchVideoById.mockImplementation(async (_url, _id, profile) => profile === AUTHOR ? {
-      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
-      d_tag: SHARED_D_TAG, video_url: 'https://media.example/profile.mp4',
-    } : null);
+    mockFetchVideoById.mockImplementation(async (_url, _id, profile, _signal, options) => {
+      if (profile !== AUTHOR) return null;
+      options.onProfileFallback();
+      return {
+        id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/profile.mp4',
+        content: 'Share https://media.example/profile.mp4',
+      };
+    });
     client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
     expect(await screen.findByText(id)).toBeInTheDocument();
   });
@@ -588,6 +604,8 @@ describe('VideoPage author-named video links', () => {
     const id = 'd'.repeat(64);
     const shared = slot === 'shared neighbour';
     const anchor = shared ? 'b'.repeat(64) : id;
+    const neighbour = 'a'.repeat(64);
+    if (shared) relayEvents.push(videoEvent(AUTHOR, anchor), videoEvent(SQUATTER, neighbour));
     const route = shared ? '?source=trending' : '?source=search&q=clip';
     const current = {
       id: shared ? anchor : slot === 'exact missing' ? id : 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -601,7 +619,9 @@ describe('VideoPage author-named video links', () => {
       ? { ...current, id, d_tag: 'first' } : current);
     function Queue() {
       const { state, requestFullscreen } = useFullscreenFeed();
-      return <button onClick={requestFullscreen}>{state.isOpen ? state.videos[0]?.id : 'Closed'}</button>;
+      return <button onClick={requestFullscreen} data-queue={state.videos.map(row => row.id).join(',')}>
+        {state.isOpen ? state.videos[state.startIndex]?.id : 'Closed'}
+      </button>;
     }
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -616,8 +636,9 @@ describe('VideoPage author-named video links', () => {
         </QueryClientProvider>
       </UnheadProvider>,
     );
-    await screen.findByTestId('video-card');
-    expect(await screen.findByRole('button', { name: current.id })).toBeInTheDocument();
+    await screen.findAllByTestId('video-card');
+    const active = await screen.findByRole('button', { name: current.id });
+    if (shared) await waitFor(() => expect(active.getAttribute('data-queue')).toContain(neighbour));
     mockFetchVideoById.mockRejectedValue(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', anchor] }); });
     await screen.findByText('Video not found');
@@ -763,6 +784,17 @@ describe('VideoPage author-named video links', () => {
     } finally {
       localStorage.removeItem(key);
     }
+  });
+
+  it.each(['url', 'imeta'])('accepts a MIME-less %s media source on an exact event', async form => {
+    const id = 'd'.repeat(64);
+    const url = 'https://media.example/video/stream';
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG, video_url: url,
+      tags: [['d', SHARED_D_TAG], form === 'url' ? ['url', url] : ['imeta', 'url ' + url]],
+    });
+    client = renderAt('/video/' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', url);
   });
 
   it('plays an exact event with a declared extensionless HLS source and no relay copy', async () => {

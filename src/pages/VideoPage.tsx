@@ -137,9 +137,9 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
       const byAddress = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
       // An addressless result can restrict only the event that supplied it.
-      const exact = !revision?.vineId && revision?.id === item.id && revision.pubkey === item.pubkey && revision.kind === item.kind
-        ? revision : undefined;
-      const merged = mergeKnownRestrictions(byAddress, exact);
+      const exact = observed.get(item.id) ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', item.id]);
+      const merged = exact?.pubkey === item.pubkey && exact.kind === item.kind
+        ? mergeKnownRestrictions(byAddress, exact) : byAddress;
       // A refusal observed by the player establishes a viewer gate only.
       if (!merged.ageRestricted && !merged.inheritedAgeRestriction &&
         hasDiscoveredGate(discoveries, item)) {
@@ -149,7 +149,7 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
     };
     const preserved = video ? reconcile(video) : previous;
     return { preserved, reconciledRows: rows?.map(row => mergeKnownRestrictions(reconcile(row), preserved ?? undefined)) };
-  }, [client, discoveries, observed, previous, revision, rows, video]);
+  }, [client, discoveries, observed, previous, rows, video]);
 }
 
 interface VideoPageCardActions {
@@ -480,8 +480,13 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // start a new fallback feed for the superseded ID.
   const resolvedRevision = !archiveEventId && !isRestorations && funnelcakeVideo
     && standardPlayback.directVideo?.id === funnelcakeVideo.id && !isRouteVideo(funnelcakeVideo);
-  const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
-    !funnelcakeVideo ||
+  // A cold shared compilation can have a checked clip before its source
+  // window arrives. Only use the relay for neighbours on relay-backed feeds.
+  const loadCompilationQueue = !!effectiveNavigationContext && !archiveEventId && !routeAuthor
+    && !routeTarget.eventId && anchor === lookupId && !standardPlayback.contextVideos
+    && !['profile', 'hashtag', 'search', 'featured', 'video-list'].includes(effectiveNavigationContext.source);
+  const shouldEnableWebsocketNavigation = (!resolvedRevision || loadCompilationQueue) && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
+    !funnelcakeVideo || loadCompilationQueue ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
 
@@ -512,7 +517,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
   const rows = useMemo(() => {
-    const queue = funnelcakeVideos || wsVideos;
+    const queue = funnelcakeVideos || wsVideos || (loadCompilationQueue ? relayRows : undefined);
+    if (loadCompilationQueue && wsLoading && !queue?.length) return undefined;
     if (!resolvedRevision || !funnelcakeVideo) {
       if (archiveEventId || isRestorations || !funnelcakeVideo || routeAuthor
         || standardPlayback.directVideo?.id !== lookupId || funnelcakeVideo.id !== lookupId) return queue;
@@ -539,7 +545,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     return queue.flatMap(item => item === slot ? [replacement]
       : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
   }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision, routeAuthor,
-    searchParams, standardPlayback.directVideo?.id, wsVideos]);
+    loadCompilationQueue, relayRows, searchParams, standardPlayback.directVideo?.id, wsLoading, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,

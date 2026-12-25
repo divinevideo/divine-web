@@ -864,6 +864,27 @@ describe('VideoCard', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
   });
 
+  it.each(['<html>Missing</html>', '#EXTM3U'])('rejects an ambiguous HTTP 200 download containing %s', async body => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={baseVideo} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([403, 500, 200])('saves only successful GIF downloads and keeps the file type (%i)', async status => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('data', {
       status, headers: { 'Content-Type': status === 200 ? 'image/gif' : 'text/html' },

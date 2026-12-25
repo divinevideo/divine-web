@@ -1,3 +1,5 @@
+// ABOUTME: Shares public video downloads between inline and fullscreen players.
+// ABOUTME: Rejects incomplete or ambiguous responses before offering a file.
 import { isDiscoveredAgeRestricted, markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
 import { requiresAgeVerification } from '@/lib/contentWarnings';
 import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
@@ -8,11 +10,10 @@ const mediaExtensions: Record<string, string> = {
   'video/ogg': 'ogv', 'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi', 'video/x-m4v': 'm4v',
 };
 
-function downloadExtension(blob: Blob, url: string): string | undefined {
-  const mime = blob.type.split(';')[0].toLowerCase();
-  if (Object.prototype.hasOwnProperty.call(mediaExtensions, mime)) return mediaExtensions[mime];
-  if (mime && mime !== 'application/octet-stream') return undefined;
-  return new URL(url).pathname.match(/\.(mp4|webm|gif|mov|ogv|ogg|mkv|avi|m4v)$/i)?.[1].toLowerCase();
+function downloadExtension(blob: Blob): string | undefined {
+  const mime = blob.type.split(';')[0].trim().toLowerCase();
+  // A path suffix cannot distinguish a file from a generic error response.
+  return Object.prototype.hasOwnProperty.call(mediaExtensions, mime) ? mediaExtensions[mime] : undefined;
 }
 
 /** Download only a complete public media file, never a playlist or error page. */
@@ -26,7 +27,7 @@ export async function downloadVideo(video: ParsedVideoData): Promise<void> {
     throw new Error('Download failed');
   }
   const blob = await response.blob();
-  const extension = downloadExtension(blob, video.videoUrl);
+  const extension = downloadExtension(blob);
   if (!extension || !blob.size || isDiscoveredAgeRestricted(video)) throw new Error('Download unavailable');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
