@@ -1006,6 +1006,7 @@
     "searchPrefix": "Zoeken: {{query}}",
     "searchResults": "Zoekresultaten",
     "authorVideos": "Video's van {{name}}",
+    "moreFromCreator": "Meer van {{name}}",
     "featuredVideos": "Uitgelichte video's",
     "featuredTabWrappedDescription": "Dat uitgelichte tabblad is voorbij. Hier is Trending.",
     "featuredNavigationEndedDescription": "Deze video staat er nog, maar zit niet meer in het geladen deel van het tabblad.",

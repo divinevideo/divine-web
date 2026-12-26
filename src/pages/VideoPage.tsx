@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { VideoCard } from '@/components/VideoCard';
 import { MobileAppLink } from '@/components/MobileAppLink';
+import { MoreFromCreator } from '@/components/MoreFromCreator';
 import { isPopularRestorationsEnabled, mapToFunnelcakeSortMode } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { getFunnelcakeBaseUrl } from '@/config/api';
@@ -1466,6 +1467,11 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     return () => clearTimeout(timer);
   }, [id, isRestorations]);
 
+  // A single video has no feed to scroll, so the next feed opened from it starts fresh.
+  useEffect(() => {
+    if (!showFeedMode) hasScrolledRef.current = false;
+  }, [showFeedMode]);
+
   // Scroll to the initial video when feed mode loads
   useEffect(() => {
     if (context && videos && videos.length > 1 && currentIndex >= 0 && !hasScrolledRef.current) {
@@ -1934,6 +1940,9 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
         )}
         {currentVideo && playedVideoId === currentVideo.id && <MobileAppLink />}
       </div>
+
+      {/* A single video has no feed around it, so offer the creator's other loops. */}
+      {currentVideo && <MoreFromCreator video={currentVideo} shouldHideVideo={shouldHideVideo} />}
 
       {/* Navigation Hint */}
       {(hasNext || hasPrevious) && (

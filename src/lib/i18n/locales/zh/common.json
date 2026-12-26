@@ -1006,6 +1006,7 @@
     "searchPrefix": "搜索：{{query}}",
     "searchResults": "搜索结果",
     "authorVideos": "{{name}} 的视频",
+    "moreFromCreator": "{{name}} 的更多视频",
     "featuredVideos": "精选视频",
     "featuredTabWrappedDescription": "那个精选标签已经结束了。这是趋势。",
     "featuredNavigationEndedDescription": "这个视频还在，但已经不在已加载的标签范围里了。",

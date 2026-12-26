@@ -1006,6 +1006,7 @@
     "searchPrefix": "تلاش: {{query}}",
     "searchResults": "تلاش کے نتائج",
     "authorVideos": "{{name}} کی ویڈیوز",
+    "moreFromCreator": "{{name}} کی مزید ویڈیوز",
     "featuredVideos": "نمایاں ویڈیوز",
     "featuredTabWrappedDescription": "وہ نمایاں ٹیب ختم ہو گیا۔ یہ رہا ٹرینڈنگ۔",
     "featuredNavigationEndedDescription": "یہ ویڈیو اب بھی موجود ہے، لیکن ٹیب کے لوڈ شدہ حصے میں نہیں رہی۔",

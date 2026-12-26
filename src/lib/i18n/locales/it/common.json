@@ -1013,6 +1013,7 @@
     "searchPrefix": "Cerca: {{query}}",
     "searchResults": "Risultati di ricerca",
     "authorVideos": "Video di {{name}}",
+    "moreFromCreator": "Altro da {{name}}",
     "featuredVideos": "Video in evidenza",
     "featuredTabWrappedDescription": "Quella scheda in evidenza è finita. Ecco Di tendenza.",
     "featuredNavigationEndedDescription": "Questo video c'è ancora, ma non rientra più nella parte caricata della scheda.",

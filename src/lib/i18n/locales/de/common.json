@@ -1006,6 +1006,7 @@
     "searchPrefix": "Suche: {{query}}",
     "searchResults": "Suchergebnisse",
     "authorVideos": "Videos von {{name}}",
+    "moreFromCreator": "Mehr von {{name}}",
     "featuredVideos": "Featured-Videos",
     "featuredTabWrappedDescription": "Dieser Featured-Tab ist durch. Hier ist Im Trend.",
     "featuredNavigationEndedDescription": "Dieses Video gibt es noch, aber es liegt nicht mehr im geladenen Ausschnitt des Tabs.",

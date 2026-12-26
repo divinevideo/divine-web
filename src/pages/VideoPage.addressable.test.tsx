@@ -112,6 +112,7 @@ vi.mock('react-infinite-scroll-component', () => ({
     </div>
   ),
 }));
+vi.mock('@/components/MoreFromCreator', () => ({ MoreFromCreator: () => null }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
     <div data-testid="video-card" data-index={video.navigationIndex} data-src={video.videoUrl} data-mirrors={video.fallbackVideoUrls?.join(',')} data-counts={[video.likeCount, video.commentCount, video.repostCount].join(',')} data-cc={video.textTrackContent} data-track={video.textTrackRef} data-pubkey={video.pubkey} data-share-url={shareUrl}

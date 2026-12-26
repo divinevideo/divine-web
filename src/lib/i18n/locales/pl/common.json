@@ -1020,6 +1020,7 @@
     "searchPrefix": "Szukaj: {{query}}",
     "searchResults": "Wyniki wyszukiwania",
     "authorVideos": "Wideo od {{name}}",
+    "moreFromCreator": "Więcej od {{name}}",
     "featuredVideos": "Polecane wideo",
     "featuredTabWrappedDescription": "Ta polecana zakładka się skończyła. Oto Popularne.",
     "featuredNavigationEndedDescription": "To wideo wciąż tu jest, ale nie mieści się już we wczytanym fragmencie zakładki.",

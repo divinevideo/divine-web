@@ -1013,6 +1013,7 @@
     "searchPrefix": "Búsqueda: {{query}}",
     "searchResults": "Resultados de búsqueda",
     "authorVideos": "Videos de {{name}}",
+    "moreFromCreator": "Más de {{name}}",
     "featuredVideos": "Videos destacados",
     "featuredTabWrappedDescription": "Esa pestaña destacada terminó. Aquí tienes Tendencias.",
     "featuredNavigationEndedDescription": "Este video sigue aquí, pero ya no está en la parte cargada de la pestaña.",
