@@ -26,50 +26,96 @@ const ALLOWLISTED_HTTP_SPAN_HOSTS = new Set([
 ]);
 const ALLOWLISTED_HTTP_SPAN_METHODS = new Set(['GET', 'HEAD', 'POST']);
 
+// Public first-party route templates whose shape may be reported on http.client
+// spans. `:id` matches any one segment and is reported as a placeholder, never
+// verbatim; `:sha256` matches only a 64-hex segment. A path matching no template
+// is reported as `/:unmatched`, so unknown, auth and wallet routes (including
+// Lightning address lookups that carry a recipient name) never leak a segment.
+// Static templates are listed before dynamic ones that would also match them.
+const HTTP_SPAN_ROUTE_TEMPLATES = [
+  '/api/analytics/events',
+  '/api/analytics/events/anonymous',
+  '/api/categories',
+  '/api/event/:id',
+  '/api/featured-tabs',
+  '/api/featured-tabs/:id/videos',
+  '/api/hashtags',
+  '/api/hashtags/trending',
+  '/api/health',
+  '/api/leaderboard/creators',
+  '/api/leaderboard/videos',
+  '/api/nostr',
+  '/api/notifications',
+  '/api/polls/:id/results',
+  '/api/report',
+  '/api/search',
+  '/api/search/profiles',
+  '/api/stats',
+  '/api/verify',
+  '/api/viners',
+  '/api/bunny-playback/:id',
+  '/api/users/bulk',
+  '/api/users/:id',
+  '/api/users/:id/analytics',
+  '/api/users/:id/collabs',
+  '/api/users/:id/events/:id',
+  '/api/users/:id/feed',
+  '/api/users/:id/followers',
+  '/api/users/:id/following',
+  '/api/users/:id/notifications',
+  '/api/users/:id/notifications/read',
+  '/api/users/:id/recommendations',
+  '/api/users/:id/social',
+  '/api/users/:id/status',
+  '/api/users/:id/videos',
+  '/api/v2/videos',
+  '/api/v2/videos/:id',
+  '/api/videos',
+  '/api/videos/bulk',
+  '/api/videos/recent-restorations',
+  '/api/videos/stats/bulk',
+  '/api/videos/:id',
+  '/api/videos/:id/stats',
+  '/api/videos/:id/zaps',
+  '/.well-known/nostr.json',
+  '/u/:id',
+  '/profile/:id',
+  '/t/:id',
+  '/:sha256',
+  '/:sha256/480p.mp4',
+  '/:sha256/720p.mp4',
+  '/:sha256/downloads/default.mp4',
+  '/:sha256/hls/master.m3u8',
+  '/:sha256/hls/stream_480p.m3u8',
+  '/:sha256/hls/stream_720p.m3u8',
+  '/:sha256/hls/:id',
+  '/:sha256/manifest/video.m3u8',
+  '/:sha256/manifest/:id',
+  '/:sha256/vtt',
+].map(template => template.split('/').filter(Boolean));
+
+function matchHttpSpanTemplateSegment(templateSegment: string, segment: string): string | null {
+  const placeholder = normalizeHttpClientPathSegment(segment);
+  if (templateSegment === ':sha256') return placeholder.startsWith(':sha256') ? placeholder : null;
+  if (templateSegment === ':id') return placeholder !== segment ? placeholder : ':id';
+  return templateSegment === segment ? segment : null;
+}
+
 function normalizeHttpSpanPath(pathname: string): string {
   const segments = normalizePathname(pathname).split('/').filter(Boolean);
   if (segments.length === 0) return '/';
 
-  const normalized = segments.map((segment, index) => {
-    const placeholder = normalizeHttpClientPathSegment(segment);
-    if (placeholder !== segment) return placeholder;
-    // Parameterize dynamic API resource identifiers while keeping static routes.
-    if (index === 2 && segments[0] === 'api' && segments[1] === 'users' && segment !== 'bulk') {
-      return ':id';
+  for (const template of HTTP_SPAN_ROUTE_TEMPLATES) {
+    if (template.length !== segments.length) continue;
+    const normalized: string[] = [];
+    for (const [index, segment] of segments.entries()) {
+      const match = matchHttpSpanTemplateSegment(template[index], segment);
+      if (match === null) break;
+      normalized.push(match);
     }
-    if (
-      index === 2
-      && segments[0] === 'api'
-      && segments[1] === 'videos'
-      && segment !== 'bulk'
-      && segment !== 'stats'
-    ) {
-      return ':id';
-    }
-    if (
-      index === 3
-      && segments[0] === 'api'
-      && segments[1] === 'v2'
-      && segments[2] === 'videos'
-      && segment !== 'bulk'
-      && segment !== 'stats'
-    ) {
-      return ':id';
-    }
-    if (
-      index === 2
-      && segments[0] === 'api'
-      && (segments[1] === 'event' || segments[1] === 'polls' || segments[1] === 'bunny-playback')
-    ) {
-      return ':id';
-    }
-    if (index === 1 && (segments[0] === 'u' || segments[0] === 'profile' || segments[0] === 't')) {
-      return ':id';
-    }
-    return segment;
-  });
-
-  return `/${normalized.join('/')}`;
+    if (normalized.length === segments.length) return `/${normalized.join('/')}`;
+  }
+  return '/:unmatched';
 }
 
 function sanitizeHttpClientSpan(span: SpanJSON): {
