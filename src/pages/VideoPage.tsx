@@ -12,11 +12,16 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { VideoCard } from '@/components/VideoCard';
 import { MobileAppLink } from '@/components/MobileAppLink';
-import { isPopularRestorationsEnabled } from '@/config/feed';
+import { isPopularRestorationsEnabled, mapToFunnelcakeSortMode } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
+import { getFunnelcakeBaseUrl } from '@/config/api';
+import { getFunnelcakeUrl } from '@/config/relays';
+import { useAppContext } from '@/hooks/useAppContext';
+import { useInfiniteVideosFunnelcake } from '@/hooks/useInfiniteVideosFunnelcake';
 import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
-import { useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
+import { useContentModeration } from '@/hooks/useModeration';
+import { hasDiscoveredGate, useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useBatchedVideoInteractions } from '@/hooks/useBatchedVideoInteractions';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
@@ -35,6 +40,7 @@ import { useToast } from '@/hooks/useToast';
 import {
   buildCompilationPlaybackUrl,
   formatCompilationAnchor,
+  setDetailNavigationIndex,
 } from '@/lib/compilationPlayback';
 import { isSubdomainOwner } from '@/lib/subdomainLinks';
 import { genUserName } from '@/lib/genUserName';
@@ -42,6 +48,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
 import { matchesVideoTarget, parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
+import { restoreExactRow } from '@/lib/funnelcakeTransform';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
@@ -134,10 +141,14 @@ function useRouteRestrictions({ video, previous, revision, context, relayRows, r
       const address = videoAddress(item);
       const known = address ? observed.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
-      const merged = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      const byAddress = mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+      // An addressless result can restrict only the event that supplied it.
+      const exact = observed.get(item.id) ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', item.id]);
+      const merged = exact?.pubkey === item.pubkey && exact.kind === item.kind
+        ? mergeKnownRestrictions(byAddress, exact) : byAddress;
       // A refusal observed by the player establishes a viewer gate only.
       if (!merged.ageRestricted && !merged.inheritedAgeRestriction &&
-        (discoveries.has(address) || discoveries.has(item.id))) {
+        hasDiscoveredGate(discoveries, item)) {
         return { ...merged, inheritedAgeRestriction: true };
       }
       return merged;
@@ -259,12 +270,41 @@ type VideoPageProps =
 export function VideoPage(props: VideoPageProps = {}) {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
+  if (context && ['foryou', 'classics', 'trending', 'discovery', 'recent', 'home'].includes(context.source)) {
+    return <DiscoveryVideoPage context={context} {...props} />;
+  }
   if (context?.source === 'restorations') {
     return isPopularRestorationsEnabled()
       ? <RestorationsVideoPage context={context} {...props} />
       : <VideoPageContent context={null} {...props} />;
   }
   return <VideoPageContent context={context} {...props} />;
+}
+
+function DiscoveryVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
+  const { config } = useAppContext();
+  const { user } = useCurrentUser();
+  const [params] = useSearchParams();
+  const { id } = useParams<{ id: string }>();
+  const { source, sortMode } = context;
+  const discovery = source === 'foryou' || source === 'classics';
+  const compilation = params.get('play') === 'compilation' && isHex64(params.get('event') ?? '')
+    && !params.get('author') && !props.archiveEventId && isHex64(props.videoId ?? id ?? '');
+  const enabled = (discovery || compilation) && ((source !== 'foryou' && source !== 'home') || !!user?.pubkey);
+  const feedType = source === 'foryou' ? 'recommendations'
+    : source === 'classics' || source === 'home' || source === 'recent' ? source : 'trending';
+  const feed = useInfiniteVideosFunnelcake({
+    feedType,
+    enabled,
+    pubkey: source === 'home' ? user?.pubkey : undefined,
+    sortMode: discovery || sortMode === 'relevance' ? undefined : mapToFunnelcakeSortMode(sortMode),
+    apiUrl: getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl(),
+  });
+  // Keep the relay fallback if the source is unavailable. A populated
+  // source retains its own cursor and can continue past the relay window.
+  const discoveryFeed = enabled && (discovery || feed.isLoading || feed.data?.pages.some(page => page.videos.length))
+    ? feed : undefined;
+  return <VideoPageContent context={context} discoveryFeed={discoveryFeed} {...props} />;
 }
 
 function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
@@ -280,8 +320,9 @@ function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context
   return <VideoPageContent context={playbackContext} restorations={restorations} {...props} />;
 }
 
-function VideoPageContent({ context, restorations, videoId, archiveEventId, archiveVideo }: VideoPageProps & {
+function VideoPageContent({ context, discoveryFeed, restorations, videoId, archiveEventId, archiveVideo }: VideoPageProps & {
   context: VideoNavigationContext | null;
+  discoveryFeed?: ReturnType<typeof useInfiniteVideosFunnelcake>;
   restorations?: ReturnType<typeof useRecentRestorations>;
 }) {
   const { t } = useTranslation();
@@ -289,20 +330,37 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const { toast } = useToast();
   const { id: routeId, legacyVineId: legacyRouteId } = useParams<{ id: string; legacyVineId: string }>();
   const { pathname, search, state } = useLocation();
-  const id = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
+  const pathId = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
+  // Swiping in Play all updates the exact anchor without changing the
+  // detail path. Recheck that event on a cold visit, even without a feed.
+  const anchor = searchParams.get('play') === 'compilation' ? searchParams.get('event') : null;
+  const compilationEvent = context && !archiveEventId && !restorations && !legacyAuthor && pathId && isHex64(pathId)
+    && anchor && isHex64(anchor) ? anchor : undefined;
+  const id = compilationEvent ?? pathId;
+  // Keep the inline page's own index intact when closing Play all.
+  const eventIndex = searchParams.get('eventIndex');
+  const sourceIndex = anchor && id === anchor && eventIndex && /^\d{1,9}$/.test(eventIndex)
+    ? Number(eventIndex) : context?.currentIndex;
   const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
     ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
     : parseVideoRouteId(id || '', legacyAuthor, search), [archiveEventId, id, legacyAuthor, search]);
+  const navigationTarget = useMemo(() => compilationEvent
+    ? { ...routeTarget, eventId: compilationEvent } : routeTarget, [compilationEvent, routeTarget]);
   const { lookupId, address: routeAddress } = routeTarget;
   const routeAuthor = routeAddress?.pubkey ?? routeTarget.legacyAuthor;
   const isRouteVideo = useCallback(
-    (video: ParsedVideoData) => matchesVideoTarget(video, routeTarget),
-    [routeTarget],
+    (video: ParsedVideoData) => matchesVideoTarget(video, navigationTarget),
+    [navigationTarget],
   );
   const navigate = useSubdomainNavigate();
-  const { shouldHideVideo } = useAgeRestrictedPreference();
+  const { shouldHideVideo: hiddenByAge } = useAgeRestrictedPreference();
+  const { checkContent } = useContentModeration();
+  const shouldHideVideo = useCallback((video: ParsedVideoData) =>
+    hiddenByAge(video) || checkContent({
+      pubkey: video.pubkey, eventId: video.id, hashtags: video.hashtags, text: video.content,
+    }).shouldFilter, [checkContent, hiddenByAge]);
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
   const excludePinnedDuplicateRef = useRef<((video: ParsedVideoData) => boolean) | null>(null);
   const isContextPageVideoVisible = useCallback(
@@ -331,12 +389,14 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     videoId: lookupId,
     author: routeAuthor,
     routeTarget,
+    exactAnchor: Boolean(compilationEvent),
     pubkey: profileContextPubkey,
+    discoveryFeed,
     hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
     query: context?.source === 'search' ? context.query : undefined,
     featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
     sortMode: context?.sortMode,
-    currentIndex: context?.currentIndex,
+    currentIndex: sourceIndex,
     enabled: Boolean(lookupId) && (!isRestorations || Boolean(archiveEventId)),
     isVideoVisible: isContextPageVideoVisible,
     preserveContextVideos: Boolean(archiveEventId),
@@ -346,8 +406,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     (archiveEventId && standardPlayback.isDefinitiveNotFound) || standardPlayback.originalGone,
   );
   const archiveLookupFailed = Boolean(archiveEventId && standardPlayback.isLookupFailed);
-  const awaitingArchiveVerification = Boolean(
-    archiveEventId && (standardPlayback.isInitialLookupPending || archiveLookupFailed),
+  const awaitingVideoVerification = Boolean(
+    standardPlayback.isInitialLookupPending || archiveLookupFailed,
   );
   const restorationVideosList = restorations?.videos;
   const restorationIsVideoAllowed = restorations?.isVideoAllowed;
@@ -466,12 +526,17 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  // A resolved revision has no old-ID row to anchor the fallback feed.
-  // Render it on its own, including when trending rows are already cached.
+  // A verified revision can occupy its original slot, but it must never
+  // start a new fallback feed for the superseded ID.
   const resolvedRevision = !archiveEventId && !isRestorations && funnelcakeVideo
     && standardPlayback.directVideo?.id === funnelcakeVideo.id && !isRouteVideo(funnelcakeVideo);
-  const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isRequestedVideoRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
-    !funnelcakeVideo ||
+  // A cold shared compilation can have a checked clip before its source
+  // window arrives. Only use the relay for neighbours on relay-backed feeds.
+  const loadCompilationQueue = !!effectiveNavigationContext && !archiveEventId && !routeAuthor
+    && !routeTarget.eventId && anchor === lookupId && !standardPlayback.contextVideos
+    && ['home', 'trending', 'discovery', 'recent', 'people-list'].includes(effectiveNavigationContext.source);
+  const shouldEnableWebsocketNavigation = (!resolvedRevision || loadCompilationQueue) && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
+    !funnelcakeVideo || loadCompilationQueue ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
 
@@ -490,7 +555,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     enabled: shouldEnableWebsocketNavigation,
     context: effectiveNavigationContext,
     address: routeAddress,
-    routeTarget,
+    routeTarget: navigationTarget,
   });
 
   // ALWAYS prefer Funnelcake REST API first - it's much faster
@@ -501,7 +566,38 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const rows = resolvedRevision ? undefined : funnelcakeVideos || wsVideos;
+  const { reconcileNeighbours } = standardPlayback;
+  const rows = useMemo(() => {
+    const source = funnelcakeVideos || wsVideos || (loadCompilationQueue ? relayRows : undefined);
+    const queue = source && reconcileNeighbours ? reconcileNeighbours(source) : source;
+    if (loadCompilationQueue && wsLoading && !queue?.length) return undefined;
+    if (!resolvedRevision || !funnelcakeVideo) {
+      if (archiveEventId || isRestorations || !funnelcakeVideo || routeAuthor
+        || standardPlayback.directVideo?.id !== lookupId || funnelcakeVideo.id !== lookupId) return queue;
+      // A tag-only hit from another author cannot stand in for a checked ID.
+      const exact = queue?.find(row => row.id === lookupId);
+      const slot = exact ?? queue?.find(row => row.vineId === lookupId);
+      if (!queue || !slot) {
+        const anchored = searchParams.get('play') === 'compilation' && searchParams.get('event') === lookupId;
+        return anchored ? [funnelcakeVideo] : queue;
+      }
+      return queue.flatMap((row, index) => {
+        if (row === slot) {
+          if (!exact) return [{ ...funnelcakeVideo, navigationIndex: getNavigationIndex(row, index) }];
+          return [funnelcakeVideos ? row : restoreExactRow(funnelcakeVideo, row)];
+        }
+        return !exact && row.vineId === lookupId ? [] : [row];
+      });
+    }
+    const original = queue?.find(item => item.id === lookupId && videoAddress(item) === videoAddress(funnelcakeVideo));
+    const slot = original ?? queue?.find(item => item.id === funnelcakeVideo.id);
+    const checked = { ...funnelcakeVideo, compilationAnchorId: lookupId };
+    if (!slot || !queue) return [checked];
+    const replacement = { ...checked, navigationIndex: getNavigationIndex(slot, queue.indexOf(slot)) };
+    return queue.flatMap(item => item === slot ? [replacement]
+      : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
+  }, [archiveEventId, funnelcakeVideo, funnelcakeVideos, isRestorations, lookupId, resolvedRevision, routeAuthor,
+    loadCompilationQueue, reconcileNeighbours, relayRows, searchParams, standardPlayback.directVideo?.id, wsLoading, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,
@@ -539,7 +635,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   );
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !isRequestedVideoRemoved
-    && !awaitingArchiveVerification
+    && !awaitingVideoVerification
     && !(isRestorations && (
       awaitingRestorationBatch
       || exactRestorationWasFiltered
@@ -548,7 +644,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ))
     ? knownArchiveRestrictions
     : undefined;
-  const resolvedCurrentVideo = (isRequestedVideoRemoved || awaitingArchiveVerification)
+  const resolvedCurrentVideo = (isRequestedVideoRemoved || awaitingVideoVerification)
     ? undefined
     : (fallbackArchiveVideo || funnelcakeVideo || wsVideo);
   const currentVideo = useMemo(
@@ -624,18 +720,26 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ];
   }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);
   const videos = useMemo(
-    () => ((isRequestedVideoRemoved || awaitingArchiveVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
-    [applyArchiveQueue, awaitingArchiveVerification, isRequestedVideoRemoved, prependedFallbackArchive, rawVideos],
+    () => ((isRequestedVideoRemoved || awaitingVideoVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
+    [applyArchiveQueue, awaitingVideoVerification, isRequestedVideoRemoved, prependedFallbackArchive, rawVideos],
   );
-  const isLoading = awaitingArchiveVerification || (!fallbackArchiveVideo && !isRequestedVideoRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
+  const isLoading = awaitingVideoVerification || (!fallbackArchiveVideo && !isRequestedVideoRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
 
   usePageContentReady(archiveLookupFailed ? 'error' : isLoading ? null : currentVideo ? 'ready' : 'error');
 
   // Calculate navigation state from available videos
-  const currentIndex = useMemo(() => {
-    if (!videos || !id) return -1;
-    return videos.findIndex(isRouteVideo);
-  }, [videos, id, isRouteVideo]);
+  const findActiveSlot = useCallback((queue: ParsedVideoData[]) => {
+    if (resolvedRevision && funnelcakeVideo) {
+      // A fetched page can still name the original. A tag alone cannot identify this slot.
+      const original = queue.findIndex(row => row.compilationAnchorId === lookupId ||
+        (row.id === lookupId && videoAddress(row) === videoAddress(funnelcakeVideo)));
+      return original >= 0 ? original : queue.findIndex(row => row.id === funnelcakeVideo.id);
+    }
+    const exact = queue.findIndex(row => row.id === lookupId);
+    return exact >= 0 && !routeAuthor && standardPlayback.directVideo?.id === lookupId
+      ? exact : queue.findIndex(isRouteVideo);
+  }, [funnelcakeVideo, isRouteVideo, lookupId, resolvedRevision, routeAuthor, standardPlayback.directVideo?.id]);
+  const currentIndex = useMemo(() => videos && id ? findActiveSlot(videos) : -1, [videos, id, findActiveSlot]);
   const navigationIndexBase = isUsingFunnelcakeVideos
     ? funnelcakeWindowOffset - (prependedFallbackArchive ? 1 : 0)
     : 0;
@@ -669,7 +773,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       try {
         const fetched = await fetchNextFunnelcakePage();
         if (fetched) {
-          nextVideos = applyArchiveQueue(fetched, prependedFallbackArchive) ?? fetched;
+          nextVideos = reconcileNeighbours?.(fetched) ?? applyArchiveQueue(fetched, prependedFallbackArchive) ?? fetched;
         }
       } catch {
         nextVideos = videos;
@@ -678,7 +782,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
 
-    const activeIndexInNext = nextVideos.findIndex(isRouteVideo);
+    const activeIndexInNext = findActiveSlot(nextVideos);
     const baseIndex = activeIndexInNext >= 0 ? activeIndexInNext : currentIndex;
     const nextIndex = nextVideos.findIndex((video, index) => index > baseIndex && !shouldHideVideo(video));
     const nextVideo = nextVideos[nextIndex];
@@ -695,6 +799,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     if (isRestorations) navigate(nextUrl, { replace: true, state });
     else navigate(nextUrl);
   }, [
+    reconcileNeighbours,
     hasNext,
     isRestorations,
     videos,
@@ -705,7 +810,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     isFetchingNextFunnelcakePage,
     applyArchiveQueue,
     prependedFallbackArchive,
-    isRouteVideo,
+    findActiveSlot,
     currentIndex,
     navigate,
     state,
@@ -767,7 +872,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     );
   }, [visibleVideos]);
 
-  const prefetchVideos = useMemo(() => videos?.filter(isVideoVisible) ?? [], [videos, isVideoVisible]);
+  const prefetchVideos = useMemo(() => videos?.filter((video, index) =>
+    index === currentIndex || !shouldHideVideo(video)) ?? [],
+  [videos, currentIndex, shouldHideVideo]);
 
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
@@ -812,8 +919,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   useEffect(() => {
     if (!id || funnelcakeLoading || resolvedRevision || isRequestedVideoRemoved) return;
 
-    const usingWebsocketFallback = (!funnelcakeVideo && !!wsVideo) || (!funnelcakeVideos && !!wsVideos?.length);
-    if (!usingWebsocketFallback) return;
+    // Play all can fetch relay neighbours after REST supplied the clip.
+    // Disabled relay queries may also retain that queue after fullscreen closes.
+    if (funnelcakeVideo || (!wsVideo && !wsVideos?.length)) return;
 
     const reason = funnelcakeError?.message || 'REST returned no matching video';
     const fallbackKey = `VideoPage|${id}|${profileContextPubkey ?? ''}|${context?.hashtag ?? ''}|${reason}`;
@@ -841,7 +949,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     isRequestedVideoRemoved,
     funnelcakeLoading,
     funnelcakeVideo,
-    funnelcakeVideos,
     id,
     wsVideo,
     wsVideos,
@@ -1082,7 +1189,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Filled by PlaybackStateMirror; the page itself stays off the context.
   const playbackRef = useRef<VideoPlaybackContextType | null>(null);
   const [autoPlayActiveVideoId, setAutoPlayActiveVideoId] = useState<string | null>(null);
-  const { state: fullscreenState, enterFullscreen, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
+  // Let useCompilationFullscreen release its own queue when removal empties
+  // it. Registering an empty queue here would invalidate its close callback.
+  const { state: fullscreenState, enterFullscreen, exitFullscreen } = useFullscreenFeed();
   useEffect(() => {
     if (!isRequestedVideoRemoved) return;
     if (
@@ -1091,7 +1200,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ) {
       exitFullscreen(fullscreenState.requestId);
     }
-    setVideosForFullscreen([], undefined, false);
   }, [
     lookupId,
     standardPlayback.directRevision?.id,
@@ -1100,7 +1208,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     fullscreenState.requestId,
     fullscreenState.videos,
     isRequestedVideoRemoved,
-    setVideosForFullscreen,
   ]);
 
   // Tracked only with Auto-play on. Play all reads the live clip when clicked.
@@ -1284,10 +1391,14 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       cleanBasePath = '/home';
     }
 
-    // Archive routes stay on the current `/v/` route so exact-event verification,
-    // removal detection, and moderation reconciliation remain active throughout
-    // compilation playback.
-    if (cleanBasePath && !archiveEventId) {
+    // A source page can still have a superseded event, stale media or
+    // fewer warnings. Keep checked bare links on the reconciled queue.
+    const keepDetailQueue = archiveEventId || resolvedRevision || (
+      !isRestorations && !routeAuthor && !routeTarget.eventId && isHex64(lookupId)
+      && currentVideo && (standardPlayback.directVideo?.id === currentVideo.id
+        || requiresAgeVerification(currentVideo) || currentVideo.contentWarnings?.length)
+    );
+    if (cleanBasePath && !keepDetailQueue) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
         videoId: startVideo?.id,
         extraParams: { sort: effectiveNavigationContext?.sortMode },
@@ -1305,9 +1416,13 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     const legacyParams = new URLSearchParams(search);
     legacyParams.set('play', 'compilation');
     if (startVideo?.id) {
-      if (archiveEventId) {
-        legacyParams.set('event', startVideo.id);
+      if (keepDetailQueue) {
+        legacyParams.set('event', startVideo.compilationAnchorId ?? startVideo.id);
         legacyParams.delete('video');
+        legacyParams.delete('eventIndex');
+        if (startVideo.navigationIndex !== (effectiveNavigationContext?.currentIndex ?? 0)) {
+          setDetailNavigationIndex(legacyParams, pathname, startVideo.navigationIndex);
+        }
       } else {
         legacyParams.set('video', startVideo.id);
       }
@@ -1317,6 +1432,12 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }, [
     activeVisibleIndex,
     archiveEventId,
+    resolvedRevision,
+    isRestorations,
+    routeAuthor,
+    routeTarget.eventId,
+    lookupId,
+    standardPlayback.directVideo?.id,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,

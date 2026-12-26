@@ -15,11 +15,11 @@ import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { checkMediaAuth, useAdultVerification } from '@/hooks/useAdultVerification';
 import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
-import { useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
+import { hasDiscoveredGate, useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
 import { contentWarningLabelKey, getContentWarningBackdropUrl, mediaAuthKey, requiresAgeVerification } from '@/lib/contentWarnings';
+import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { cn } from '@/lib/utils';
-import { videoAddress } from '@/lib/videoAddress';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import type { ParsedVideoData } from '@/types/video';
 import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
@@ -186,7 +186,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   const handleThumbnailError = async (video: ParsedVideoData) => {
     const urlToCheck = video.thumbnailUrl || video.videoUrl;
 
-    if (urlToCheck) {
+    if (urlToCheck && isDivineMediaOrigin(urlToCheck)) {
       const { authorized, status } = await checkMediaAuth(urlToCheck);
       if (!authorized && (status === 401 || status === 403)) {
         markAgeRestricted(video);
@@ -239,7 +239,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
     video.ageRestricted === true || refusedMedia.has(mediaAuthKey(video));
   const isAgeGatedVideo = (video: ParsedVideoData) =>
     (!user || !isAdultVerified) && (requiresAgeVerification(video) || isKnownAgeRestrictedVideo(video)
-      || discoveries.has(videoAddress(video)) || discoveries.has(video.id));
+      || hasDiscoveredGate(discoveries, video));
 
   const visibleVideos = videos
     .map((video, index) => ({ video, index }))

@@ -86,6 +86,11 @@ export function decodeRouteId(rawId) {
   }
 }
 
+/** Bare event IDs need a client lookup before the browser loads media. */
+export function needsVideoPageCheck(videoId, isLegacyAlias, author) {
+  return !isLegacyAlias && !author && /^[0-9a-f]{64}$/i.test(decodeRouteId(videoId));
+}
+
 /**
  * Whether a raw `/video/:id` segment names its video by author or exact event:
  * a `kind:pubkey:d` coordinate, or an `naddr1`, `nevent1` or `note1` reference.

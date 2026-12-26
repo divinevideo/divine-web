@@ -43,6 +43,7 @@ export interface FunnelcakeVideoRaw {
   thumbnail?: string;     // Thumbnail URL
   video_url: string;      // Primary video URL
   hls_url?: string;       // Manifest URL when present in detail metadata
+  mediaHashConflict?: boolean; // Conflicting evidence cannot support a copied proof verdict.
   sha256?: string;        // Blossom/media SHA-256 when supplied by compact endpoints
   blurhash?: string;      // Progressive loading placeholder
   dim?: string;           // Video dimensions, v1 (e.g., "1080x1920")

@@ -510,6 +510,19 @@ describe('edge page templates', () => {
     document.body.innerHTML = '';
   });
 
+  it('defers checked bare media on encoded hex links while keeping public metadata', () => {
+    const id = 'a'.repeat(64);
+    const video = {
+      id, title: 'Test clip', thumbnail: 'https://media.example/poster.jpg',
+      video_url: 'https://media.example/video.mp4',
+    };
+    const html = renderVideoPage({ videoId: '%61' + id.slice(1), video });
+    expect(html).toContain('og:image');
+    expect(html).not.toContain('<video');
+    expect(html).not.toMatch(/<(?:link|img) [^>]*poster\.jpg/);
+    expect(renderVideoPage({ videoId: id, author: 'b'.repeat(64), video })).toContain('<video');
+  });
+
   it('renders single video pages with the matching VideoCard layout and instant autoplaying #divine-ssr-video (including for logged-in visitors)', () => {
     const hash = '6'.repeat(64);
     const html = renderVideoPage({

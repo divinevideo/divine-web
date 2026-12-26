@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeVideoStats, parseFullEvent, transformFunnelcakeResponse, transformFunnelcakeVideo, transformToVideoPage } from './funnelcakeTransform';
+import { mergeVideoStats, parseFullEvent, restoreExactRow, transformFunnelcakeResponse, transformFunnelcakeVideo, transformToVideoPage } from './funnelcakeTransform';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -690,6 +690,14 @@ function makeResponse(overrides: Partial<FunnelcakeResponse> = {}): FunnelcakeRe
 }
 
 describe('transformToVideoPage', () => {
+  it('keeps raw positions across duplicate and dropped rows for sharing', () => {
+    const repeated = makeRawVideo({ id: 'first', d_tag: 'clip' });
+    const target = makeRawVideo({ id: 'last', d_tag: 'selected' });
+    const rows = [...Array(14).fill(repeated), makeRawVideo({ d_tag: '', tags: [] }), target];
+    const page = transformToVideoPage(rows, 'offset', 16);
+    expect(page.videos.map(row => [row.id, row.navigationIndex])).toEqual([['first', 16], ['last', 31]]);
+  });
+
   it('normalizes bare edge-injected video arrays', () => {
     const page = transformToVideoPage([makeRawVideo()]);
 
@@ -861,6 +869,35 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
     expect(videos[0].inheritedAgeRestriction).toBe(true);
     expect(videos[0].ageRestricted).toBeFalsy();
     expect(videos[0].contentWarnings).toEqual(['nudity']);
+  });
+
+  it('retains verified proof only for unchanged exact media with no new verdict', () => {
+    const direct = transformOk(makeRawVideo());
+    const row: ParsedVideoData = { ...direct, proofVerdict: 'verified', proofMode: { level: 'verified_web' } };
+    expect(restoreExactRow(direct, row)).toMatchObject({ proofMode: row.proofMode, proofVerdict: 'verified' });
+    expect(restoreExactRow({ ...direct, proofVerdict: 'rejected' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow({ ...direct, videoUrl: 'https://media.example/other.mp4' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow({ ...direct, id: 'new-id' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow(row, { ...direct, proofVerdict: 'rejected' }).proofMode).toBeUndefined();
+  });
+
+  it('retains the archive identity supplied only on the exact list row', () => {
+    const row = { ...transformOk(makeRawVideo({ classic: true, loops: 45 })),
+      originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,
+    };
+    const direct = transformOk(makeRawVideo({ classic: false, video_url: 'https://media.example/new.mp4' }));
+    expect(restoreExactRow(direct, row)).toMatchObject({
+      isVineMigrated: true, origin: row.origin, loopCount: 45, videoUrl: direct.videoUrl,
+      originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,
+    });
+  });
+
+  it('retains the validated series from a list row when restoring the same event', () => {
+    const pubkey = 'a'.repeat(64);
+    const series = '30005:' + pubkey + ':my-series';
+    const row = transformOk(makeRawVideo({ pubkey, series }));
+    const direct = transformOk(makeRawVideo({ pubkey, video_url: 'https://media.example/new.mp4' }));
+    expect(restoreExactRow(direct, row)).toMatchObject({ seriesCoordinate: series, videoUrl: direct.videoUrl });
   });
 
   it('extracts valid same-author seriesCoordinate from API series field or marked event tags', () => {

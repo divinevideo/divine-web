@@ -14,8 +14,9 @@ const mockTransformToVideoPage = vi.fn((response: {
   videos: Array<{ id: string; pubkey: string; d_tag?: string }>;
   has_more?: boolean;
   next_cursor?: string;
-}) => ({
-  videos: response.videos.map((video) => ({
+}, _cursorType?: string, navigationOffset = 0) => ({
+  videos: response.videos.map((video, index) => ({
+    navigationIndex: navigationOffset + index,
     id: video.id,
     pubkey: video.pubkey,
     kind: 34236,
@@ -575,6 +576,36 @@ describe('useVideoByIdFunnelcake', () => {
     await waitFor(() => {
       expect(result.current.videos?.map(video => video.id)).toEqual(['target-video', 'visible-video']);
     });
+  });
+
+  it('reopens a shared clip from the third featured page with its neighbours', async () => {
+    mockUseFeaturedTab.mockReturnValue({ tab: { id: 'ft_1234abcd' }, isResolved: true });
+    mockFetchFeaturedTabVideos.mockImplementation(async (_url, _tab, cursor) => {
+      const page = Number(cursor ?? 0);
+      return {
+        videos: Array.from({ length: 12 }, (_, i) => ({
+          id: 'clip-' + (page * 12 + i), pubkey: 'a'.repeat(64), d_tag: 'tag-' + (page * 12 + i),
+        })),
+        has_more: page < 2,
+        next_cursor: page < 2 ? String(page + 1) : undefined,
+      };
+    });
+    const open = (videoId: string, currentIndex: number) => renderHook(
+      () => useVideoByIdFunnelcake({ videoId, currentIndex, featuredTabId: 'ft_1234abcd' }),
+      { wrapper: createWrapper() },
+    );
+    const first = open('clip-0', 0);
+    await waitFor(() => expect(first.result.current.videos).toHaveLength(12));
+    for (const length of [24, 36]) {
+      await act(async () => { await first.result.current.fetchNextPage(); });
+      await waitFor(() => expect(first.result.current.videos).toHaveLength(length));
+    }
+    const index = first.result.current.videos?.[27].navigationIndex;
+    first.unmount();
+    expect(index).toBe(27);
+    const fresh = open('clip-27', index ?? 0);
+    await waitFor(() => expect(fresh.result.current.videos?.slice(26, 29).map(row => row.id))
+      .toEqual(['clip-26', 'clip-27', 'clip-28']));
   });
 
   it('walks featured cursor pages up to the index-derived budget for cold links', async () => {

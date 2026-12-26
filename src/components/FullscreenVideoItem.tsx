@@ -43,6 +43,7 @@ import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
+import { usePlayerAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
 import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/video';
@@ -106,19 +107,21 @@ export function FullscreenVideoItem({
   const { isVerified: isAdultVerified } = useAdultVerification();
   // Keyed by video so an item reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
-  const isAgeGated = requiresAgeVerification(video) && !isAdultVerified;
+  const effectiveHlsUrl = getInitialHlsUrl(video);
+  const { discoveredAgeGate, refusedPlaybackUrl, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
+  const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && !isAdultVerified;
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
   const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
+  const downloadDisabled = showContentWarning || requiresAgeVerification(video) || discoveredAgeGate;
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
-
-  const effectiveHlsUrl = getInitialHlsUrl(video);
 
   const [showComments, setShowComments] = useState(false);
   const sourceKey = mediaAuthKey(video);
   const [videoError, setVideoError] = useState(false);
+  const [retryVisible, setRetryVisible] = useState(false);
   useEffect(() => { setVideoError(false); }, [sourceKey]);
   const [showHeartAnimation, setShowHeartAnimation] = useState(false);
   const [showReactionsModal, setShowReactionsModal] = useState<'likes' | 'reposts' | null>(null);
@@ -317,6 +320,9 @@ export function FullscreenVideoItem({
             showStickers={false}
             subtitleCues={subtitleCues}
             subtitlesVisible={showSubtitles}
+            onAuthRequired={onAuthRequired}
+            onRetryVisibleChange={setRetryVisible}
+            refusedPlaybackUrl={refusedPlaybackUrl}
             videoData={video}
             trafficSource={trafficSource}
           />
@@ -341,10 +347,12 @@ export function FullscreenVideoItem({
       {/* Overlay UI - z-50 */}
       <div className="absolute inset-0 z-50 pointer-events-none">
         {/* Tap area for play/pause - covers the center, behind buttons */}
-        <div
-          className="absolute inset-0 pointer-events-auto"
-          onClick={handleOverlayClick}
-        />
+        {!retryVisible && (
+          <div
+            className="absolute inset-0 pointer-events-auto"
+            onClick={handleOverlayClick}
+          />
+        )}
 
         {/* Above the tap area so its buttons take clicks; the controls below stay on top */}
         {isMediaCovered && (
@@ -362,7 +370,7 @@ export function FullscreenVideoItem({
         )}
 
         {/* Buttons over the stickers in the frames, above the tap area */}
-        {!videoError && !isMediaCovered && (
+        {!videoError && !isMediaCovered && !retryVisible && (
           <VideoStickerOverlay
             videoElement={videoElement}
             video={video}
@@ -578,9 +586,9 @@ export function FullscreenVideoItem({
 
               {/* Download button */}
               <button
-                disabled={isMediaCovered}
+                disabled={downloadDisabled}
                 aria-label={t('videoCard.ariaDownload')}
-                onClick={(e) => { e.stopPropagation(); if (!isMediaCovered) onDownload(); }}
+                onClick={(e) => { e.stopPropagation(); if (!downloadDisabled) onDownload(); }}
                 className="flex flex-col items-center"
               >
                 <div className="w-12 h-12 rounded-full flex items-center justify-center bg-black/50 backdrop-blur-sm">

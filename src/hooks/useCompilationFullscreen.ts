@@ -29,13 +29,12 @@ export function useCompilationFullscreen({
 }: UseCompilationFullscreenOptions) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const request = useMemo(
-    () => parseCompilationPlaybackParams(searchParams, {
-      pathname: location.pathname,
-      hash: location.hash,
-    }),
-    [location.hash, location.pathname, searchParams]
-  );
+  const request = useMemo(() => {
+    const parsed = parseCompilationPlaybackParams(searchParams, location);
+    if (!parsed.videoId) return parsed;
+    const replacement = videos.find(video => video.compilationAnchorId === parsed.videoId);
+    return replacement ? { ...parsed, videoId: replacement.id, exactEventId: true } : parsed;
+  }, [location, searchParams, videos]);
   const {
     state: fullscreenState,
     setVideosForFullscreen,

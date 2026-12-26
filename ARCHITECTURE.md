@@ -297,15 +297,79 @@ and direct results contribute moderation flags to the query cache by full
 video address, even before the requested address is known. Regular events
 use the event ID. These flags follow the same identity across ordinary video
 routes until cache eviction.
-Only the direct bare-ID lookup may substitute a revision. A profile fallback
+Only the direct bare-ID lookup may substitute a revision. A cached navigation
+row waits for that initial lookup. A 410 from the profile list does not
+remove a video. A profile fallback
 can recover a matching ID or d tag beyond the navigation window until a 410
 has been recorded. It cannot clear that removal. Before displaying a replacement, check the
 raw or wrapped event at `/api/event/{id}` and retain the original warnings,
 including warnings that still apply after age verification. On a 404, ask
 the Divine video relay for the exact ID unless the viewer disabled it.
 Retry a skipped relay check on the next visit. Viewer gates discovered by the
-player or grid follow the address. Poster authentication stays with the
-exact media that returned a refusal.
+player or grid follow the address and update inline and fullscreen controls
+during playback. Only addressable kinds share new discoveries across event IDs.
+Older regular-event tag entries stay gated until a player can check that
+individual event. Only contact Divine media for this check and leave the
+gate in place on uncertain results. A public HLS manifest does not establish
+that its segments are public. This includes fallback playlists derived from
+the primary media URL. A probe redirected to another origin leaves
+the decision unchanged. Store decisions by event ID.
+A checked exact event takes precedence over a tag-only match. A profile
+fallback can add restrictions without displacing a previously checked
+source. When the profile is the only source, a refresh can update its URL.
+Keep archive metadata from an exact list row. If a direct lookup omits the proof verdict, keep a verified verdict only for the same event and unchanged playable sources. Conflicting hash declarations block proof reuse even when the filename resembles a hash. An incomplete refresh of
+the same event or a newer revision at
+the same address can add warnings without replacing checked media.
+When a checked event leaves the source window, an exact Play all link
+can still open a single-clip queue. On a shared bare-ID Play all link, the
+event anchor follows the selected clip even when the path still names the
+first video. Share the selected row’s position before deduplication to load
+its neighbours. Featured, Classics and For You links use the page number and raw
+slot within the page so an opaque cursor can be replayed within the five-page
+limit. Cache recommendations by viewer. Retain the original page position on
+grid and feed links even when the visible list has fewer rows.
+Popular and Category links lack the original feed settings. Play the
+selected clip alone instead of attaching unrelated relay results.
+Check that selected event before restoring the queue. Keep its declared MP4
+mirrors and retain checked sources across a temporary miss. A direct 410
+still removes the clip. Reload
+the relay feed for neighbours when a shared compilation opens cold. A verified revision takes precedence over a stale feed match. The replaced
+row still contributes warnings. A player can retry with authentication
+after verification only for the refused event and source combination.
+Playback refusals do not turn on poster authentication. Protected posters
+and GIFs use the same HTTPS origin check as video playback. A failed
+public GIF can trigger a check and one authenticated load after verification.
+Defer GIF loading and signing until the same preparation threshold as video.
+Route previews and the shared feed prefetcher respect pending legacy gates.
+An exact event without its address can still restrict the same feed or
+relay event. Never authorize a media request from that partial response.
+Inline and fullscreen downloads share [downloadVideo](./src/lib/downloadVideo.ts).
+Playback verification does not grant a download. Omit credentials and save only complete public
+media files with a recognized response type. A generic file type is
+inconclusive even when the request URL ends in a video extension.
+Keep a validated series coordinate from the same event when a detail
+response omits it. Use its text-track tag when no caption field is projected. With hls.js a verified
+viewer gets one automatic authenticated retry after a refused unsigned
+Divine manifest. Native HLS cannot attach these headers. A refusal records
+the viewer gate in either player layout, even for a verified viewer, only
+when the final response after redirects belongs to Divine media. Other hosts can retry
+without setting an age gate. The hls.js loader checks the HTTPS media
+origin separately for each request. Progressive retries resume at the refused
+URL and check the same origin before authentication. A restored exact
+event uses its direct media URLs and keeps captions, engagement totals
+and stricter warnings from its original slot. A failed external thumbnail
+does not record a viewer gate.
+An exact row without usable media contributes warnings only. A cached
+removal is checked again on revisit. Fullscreen hides the tap layer
+and stickers while Retry is visible so the action takes pointer input.
+A matching cached feed slot keeps its neighbours when replaced. Play all
+keeps checked rows on the detail queue. The original event anchor follows
+its verified revision in history, autoplay and compilation shares. The
+player still uses the current event ID. When the original leaves the feed,
+reuse the replacement slot or open just the checked clip. Other anchors
+remain exact. With only a relay
+result and no direct restrictions, Play all uses the paginated source. Removal
+releases the registered fullscreen queue and closes the replacement.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses
 until an authoritative match or verified revision restores playback.
@@ -330,7 +394,7 @@ embeds for bare hex responses matching neither the event ID nor the d tag.
 Those embeds show a Watch on Divine link to the player that checks the
 original. They never autoplay a replacement or expose its metadata.
 Fastly uses a new cache key for bare hex video pages so older cached HTML
-cannot autoplay the unchecked revision. A revision
+cannot autoplay before the removal and viewer checks. A revision
 without a matching feed row opens on its own, even if fallback rows for a
 removed featured tab are cached. Feed rows,
 relay results, named authors, exact references and pinned archive clips
@@ -472,7 +536,7 @@ Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mir
 real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
 Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
 `max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
-and direct `/video/:id` routes, the edge renders an instant autoplaying
+and direct `/video/:id` routes except bare 64-hex IDs, the edge renders an instant autoplaying
 `#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
 aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
 `#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
@@ -483,9 +547,10 @@ adopts the exact playing DOM element without reloading `src`, losing buffered fr
 a viewer who already unmuted.
 [`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
 single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
-ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
-background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
-until client verification completes). Unclaimed parked videos are paused and disposed immediately
+eligible `/video/:id` loads so `VideoCard` mounts while revalidating in the background.
+Bare 64-hex links defer both the poster and video in the browser body until the
+client checks the current record. Strict `/v/` archive lookups with
+`distinguishNotFound` also withhold playback until client verification completes. Unclaimed parked videos are paused and disposed immediately
 when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
 non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,

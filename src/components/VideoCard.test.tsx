@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -854,6 +855,96 @@ describe('VideoCard', () => {
 
     expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
+  });
+
+  it('keeps restricted downloads disabled after the viewer can play the clip', () => {
+    authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    render(<VideoCard video={makeVideo({ ageRestricted: true })} />);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+  });
+
+  it.each(['<html>Missing</html>', '#EXTM3U'])('rejects an ambiguous HTTP 200 download containing %s', async body => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={baseVideo} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never uses session cookies to authorize a same-origin download', async () => {
+    const videoUrl = new URL('/clip.mp4', location.origin).href;
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) =>
+      options?.credentials === 'omit' ? new Response(null, { status: 401 })
+        : new Response('private', { headers: { 'Content-Type': 'video/mp4' } }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={{ ...baseVideo, videoUrl }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalled());
+      expect(request).toHaveBeenCalledWith(videoUrl, expect.objectContaining({ credentials: 'omit' }));
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([403, 500, 200])('saves only successful GIF downloads and keeps the file type (%i)', async status => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('data', {
+      status, headers: { 'Content-Type': status === 200 ? 'image/gif' : 'text/html' },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={{ ...baseVideo, videoUrl: 'https://media.example/clip.gif?v=2' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalled());
+      if (status === 200) {
+        expect(click.mock.instances[0]).toHaveProperty('download', 'Test Video.gif');
+      } else {
+        expect(click).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+        expect(playbackMocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+      }
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      open.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('blocks downloads when playback discovers an age gate', () => {
+    render(<VideoCard video={baseVideo} />);
+    try {
+      act(() => markAgeRestricted(baseVideo));
+      expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
   });
 
   it('holds downloads until the warning is revealed', () => {

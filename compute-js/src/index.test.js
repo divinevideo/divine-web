@@ -1041,6 +1041,23 @@ describe('author-named video links', () => {
     return response.text();
   }
 
+  it('defers checked bare media even when the previous cache entry could autoplay', async () => {
+    cacheWrongAuthorPage(`page:video-verified:${eventId}`);
+    const fetchSpy = mockFunnelcake(eventId, videoPayload());
+    try {
+      for (let visit = 0; visit < 2; visit++) {
+        const page = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' }, []);
+        const html = await page.text();
+        expect(html).toContain('Red algae');
+        expect(html).not.toContain('<video');
+        expect(html).not.toMatch(/<(?:link|img) [^>]*algae\.jpg/);
+      }
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it.each([true, false])('withholds a replacement from edge HTML, embeds and previews (cached %s)', async cached => {
     const oldId = '1'.repeat(64);
     if (cached) cacheWrongAuthorPage(`page:video:${oldId}`);

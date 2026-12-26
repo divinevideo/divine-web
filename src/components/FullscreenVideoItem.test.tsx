@@ -1,4 +1,5 @@
-import { fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
@@ -70,8 +71,12 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // Forward the ref to the <video> so the component can target its own element,
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
-  VideoPlayer: forwardRef<HTMLVideoElement, { videoId: string; onError?: () => void }>(({ videoId, onError }, ref) => (
-    <video ref={ref} onError={onError} data-testid={`vp-${videoId}`} />
+  VideoPlayer: forwardRef<HTMLVideoElement, {
+    videoId: string; videoData: ParsedVideoData; refusedPlaybackUrl?: string; onError?: () => void; onAuthRequired?: (url: string) => void; onRetryVisibleChange?: (visible: boolean) => void;
+  }>(({ videoId, videoData, refusedPlaybackUrl, onError, onAuthRequired, onRetryVisibleChange }, ref) => (
+    <video ref={ref} onError={onError} onStalled={() => onAuthRequired?.(videoData.videoUrl)}
+      onAbort={() => onRetryVisibleChange?.(true)} onPlaying={() => onRetryVisibleChange?.(false)}
+      data-auth={String(!!refusedPlaybackUrl)} data-metadata-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
   )),
 }));
 
@@ -166,6 +171,17 @@ function setPaused(el: HTMLMediaElement, paused: boolean) {
 beforeEach(() => {
   authMocks.useCurrentUser.mockReturnValue({ user: null });
   authMocks.useAdultVerification.mockReturnValue({ isVerified: false });
+});
+
+it('leaves the player retry action reachable until playback resumes', () => {
+  const { container } = renderItem();
+  const player = screen.getByTestId('vp-video-1');
+  const tapLayer = () => container.querySelector('.absolute.inset-0.pointer-events-auto');
+  expect(tapLayer()).not.toBeNull();
+  fireEvent.abort(player);
+  expect(tapLayer()).toBeNull();
+  fireEvent.playing(player);
+  expect(tapLayer()).not.toBeNull();
 });
 
 it('clears a fullscreen playback error when only the manifest changes', () => {
@@ -320,6 +336,41 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 });
 
 describe('FullscreenVideoItem content warnings', () => {
+  it('remembers a player refusal across verification only for the same sources', () => {
+    const clip = { ...video, hlsUrl: 'https://media.example/protected.m3u8' };
+    const view = renderItem(undefined, clip);
+    fireEvent.stalled(screen.getByTestId('vp-video-1'));
+    try {
+      act(() => markAgeRestricted(clip));
+      expect(screen.queryByTestId('vp-video-1')).toBeNull();
+      authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+      view.rerender(itemElement(undefined, clip));
+      expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-auth', 'true');
+      expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-metadata-auth', 'false');
+      view.rerender(itemElement(undefined, { ...clip, hlsUrl: 'https://media.example/public.m3u8' }));
+      expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-auth', 'false');
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
+  });
+
+  it('keeps restricted downloads disabled after the viewer can play the clip', () => {
+    authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    renderItem(undefined, { ageRestricted: true });
+    expect(screen.getByRole('button', { name: 'videoCard.ariaDownload' })).toBeDisabled();
+  });
+
+  it('blocks downloads when playback discovers an age gate', () => {
+    renderItem();
+    try {
+      act(() => markAgeRestricted(video));
+      expect(screen.getByRole('button', { name: 'videoCard.ariaDownload' })).toBeDisabled();
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
+  });
+
   it('blocks downloads and media backdrops while the viewer gate is up', () => {
     renderItem(undefined, { inheritedAgeRestriction: true, thumbnailUrl: video.videoUrl });
     expect(screen.getByTestId('age-verification-overlay')).not.toHaveAttribute('data-src');
