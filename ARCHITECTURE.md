@@ -506,6 +506,15 @@ identifiable by the `x-divine-edge: template` response header — and that shell
 boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
 `/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
+On the apex and creator subdomains, `GET /api/auth/time` returns an uncached
+edge timestamp in milliseconds. Notification, account status and supporter
+reads share this time for up to five minutes when signing NIP-98 requests.
+The same sample timestamps the POST that marks notifications read and the
+PATCH that changes supporter recognition. Other writes use device time.
+A device clock change or sleep that separates wall time from elapsed time
+invalidates the sample. If the clock request fails, or its answer is more than
+an hour from device time, signing uses device time.
+
 Feed HTML is cached by path so the homepage and discovery pages keep
 their own titles and canonical URLs (`/` and `/discovery/classics` inject the
 classics feed matching the anonymous default without redirecting `/`, while
@@ -619,10 +628,10 @@ five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
 divine-router sends the apex and every vanity subdomain to this worker under
 one backend `Host`, passing the visitor's host in `X-Original-Host` and
-`X-Forwarded-Host`. `/sw.js`, `/api/report` and `/api/auth/persist-cookie` are
-answered before the subdomain branch, so they work the same on every host. The
-subdomain branch then answers every other path, so `index.js`
-adds both headers to `Vary` on every response
+`X-Forwarded-Host`. `/sw.js`, `/api/auth/time`, `/api/report` and
+`/api/auth/persist-cookie` are answered before the subdomain branch, so they
+work the same on every host. The subdomain branch then answers every other
+path, so `index.js` adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
@@ -1237,8 +1246,8 @@ Limits, on web:
   cannot be reached, nobody can zap or open a wallet on web, including people
   it had already cleared, from the first failed check on.
 - The route accepts a signed request dated from 60 seconds in the past to 10
-  seconds in the future, as every signed API route does. A device whose clock
-  is further off than that always fails the check.
+  seconds in the future, as every signed API route does. When signing falls
+  back to device time, a device clock outside that range fails the check.
 - Nothing here knows whether the person being zapped is a minor. That is for
   the servers that publish a creator's Lightning address and receive record.
 - A second tab, or a browser just loaded, that has not yet learned of the

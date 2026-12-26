@@ -1,0 +1,257 @@
+import type { NostrSigner } from '@nostrify/nostrify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const server = 1_800_000_000_000;
+const local = server + 77_000;
+const reply = (time = server) => new Response(null, {
+  status: 204, headers: { 'X-Divine-Time': String(time) },
+});
+
+describe('signed requests on a device with an inaccurate clock', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers({ now: local });
+    vi.stubGlobal('location', new URL('https://alice.divine.video'));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply()));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('shares one fresh clock across signed reads and leaves unrelated writes alone', async () => {
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    const sign = async (url: string, method = 'GET') => {
+      const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, method);
+      return JSON.parse(atob(header!.slice(6))).created_at;
+    };
+    const url = 'https://relay.divine.video/api/users/test/notifications?limit=1';
+    expect(await sign(url, 'POST')).toBe(local / 1000);
+    expect(await sign('https://example.org/private')).toBe(local / 1000);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await Promise.all([sign(url), sign('https://api.divine.video/api/users/test/status')]))
+      .toEqual([server / 1000, server / 1000]);
+    expect(fetch).toHaveBeenCalledWith('/api/auth/time', expect.objectContaining({
+      credentials: 'omit', redirect: 'error', cache: 'no-store',
+    }));
+    vi.advanceTimersByTime(60_000);
+    expect(await sign('https://supporters.divine.video/v1/me')).toBe(server / 1000 + 60);
+    expect(fetch).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(300_000);
+    vi.mocked(fetch).mockResolvedValueOnce(reply(server + 360_000));
+    expect(await sign(url)).toBe(server / 1000 + 360);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['POST', 'PATCH'])('uses edge time for the paired %s write on a fast device', async method => {
+    const { markNotificationsRead } = await import('./funnelcakeClient');
+    const { updateSupporterRecognition } = await import('./supportersClient');
+    const pubkey = 'a'.repeat(64);
+    const signEvent = vi.fn(async event => ({ ...event, pubkey }));
+    const signer = { signEvent } as unknown as NostrSigner;
+    const recognition = { haloVisible: true, discoveryVisible: false, foundingHistoryVisible: true };
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (input === '/api/auth/time') return reply();
+      const header = new Headers(init?.headers).get('Authorization')!;
+      const event = JSON.parse(atob(header.slice(6)));
+      if (event.created_at > server / 1000 + 10) return new Response(null, { status: 401 });
+      expect(event.tags).toContainEqual(['method', method]);
+      expect(event.tags).toContainEqual(['u', String(input)]);
+      expect(event.tags).toContainEqual(['payload', expect.stringMatching(/^[a-f0-9]{64}$/)]);
+      return Response.json(method === 'POST' ? { marked_count: 3 } : {
+        status: 'active', entitlement: { isActive: true }, recognition,
+      });
+    });
+    if (method === 'POST') {
+      expect(await markNotificationsRead('https://relay.divine.video', pubkey, signer)).toMatchObject({ markedCount: 3 });
+    } else {
+      expect(await updateSupporterRecognition(signer, pubkey, recognition)).toMatchObject({ recognition });
+    }
+    expect(signEvent).toHaveBeenCalledOnce();
+  });
+
+  it('skips signing a cancelled recognition update during clock sampling', async () => {
+    const { updateSupporterRecognition } = await import('./supportersClient');
+    const controller = new AbortController();
+    const signEvent = vi.fn(async event => event);
+    const signer = { signEvent } as unknown as NostrSigner;
+    const request = updateSupporterRecognition(signer, 'a'.repeat(64), {
+      haloVisible: false, discoveryVisible: false, foundingHistoryVisible: false,
+    }, controller.signal);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signEvent).not.toHaveBeenCalled();
+  });
+
+  it('shares the sample with a read arriving as the clock request settles', async () => {
+    const { getSigningTime } = await import('./nip98Clock');
+    vi.mocked(fetch).mockResolvedValueOnce(reply()).mockRejectedValue(new Error('offline'));
+    const readings = [getSigningTime()];
+    // Each read starts one microtask later, including during promise cleanup.
+    for (let i = 0; i < 8; i++) {
+      await Promise.resolve();
+      readings.push(getSigningTime());
+    }
+    expect(await Promise.all(readings)).toEqual(readings.map(() => server));
+    expect(await getSigningTime()).toBe(server);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('gives the signer the full approval window after sampling the clock', async () => {
+    const { fetchAccountEnforcement } = await import('./accountStatus');
+    const pubkey = 'a'.repeat(64);
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(reply()), 1400)));
+    const signer = { signEvent: vi.fn(event => new Promise(resolve => setTimeout(() => resolve(event), 29_000))) };
+    const request = fetchAccountEnforcement('https://api.divine.video', pubkey,
+      signer as unknown as NostrSigner, undefined, async () => Response.json({ pubkey, status: 'active' }));
+    const outcome = expect(request).resolves.toBe('clear');
+    await vi.advanceTimersByTimeAsync(30_400);
+    await outcome;
+  });
+
+  it('does not prompt an abandoned account check while another read uses the sample', async () => {
+    const { fetchAccountEnforcement } = await import('./accountStatus');
+    const { getSigningTime } = await import('./nip98Clock');
+    const controller = new AbortController();
+    const signer = { signEvent: vi.fn(async event => event) };
+    const request = fetchAccountEnforcement('https://api.divine.video', 'a'.repeat(64),
+      signer as unknown as NostrSigner, controller.signal);
+    const other = getSigningTime();
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signer.signEvent).not.toHaveBeenCalled();
+    expect(await other).toBe(server);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['notifications', 'unread count', 'supporter status'])('does not prompt for an abandoned %s read', async read => {
+    const { fetchNotifications, fetchUnreadCount } = await import('./funnelcakeClient');
+    const { fetchSupporter } = await import('./supportersClient');
+    const controller = new AbortController();
+    const { signal } = controller;
+    const signEvent = vi.fn(async event => event);
+    const signer = { signEvent } as unknown as NostrSigner;
+    const api = 'https://relay.divine.video';
+    const pubkey = 'a'.repeat(64);
+    const request = read === 'notifications' ? fetchNotifications(api, pubkey, signer, { signal })
+      : read === 'unread count' ? fetchUnreadCount(api, pubkey, signer, signal)
+        : fetchSupporter(signer, pubkey, signal);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['https://supporters.staging.divine.video', server],
+    ['https://supporters.example.org', local],
+  ] as const)('uses edge time only for a configured Divine supporter service at %s', async (origin, expected) => {
+    vi.stubEnv('VITE_SUPPORTERS_SERVICE_URL', origin);
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    const url = origin + '/v1/me';
+    const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
+    expect(JSON.parse(atob(header!.slice(6)))).toMatchObject({
+      created_at: expected / 1000, tags: [['u', url], ['method', 'GET']],
+    });
+  });
+
+  it.each([
+    ['https://relay.staging.dvines.org', server],
+    ['https://api.preview.divine.video/', server],
+    ['https://relay.example.org', local],
+  ] as const)('honors the selected API host for both signed reads at %s', async (origin, expected) => {
+    vi.stubGlobal('location', new URL('https://alice.dvines.org'));
+    vi.stubEnv('VITE_FUNNELCAKE_API_URL', origin);
+    const { getFunnelcakeBaseUrl, getNotificationsBaseUrl } = await import('@/config/api');
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    for (const url of [
+      new URL('/api/users/test/status', getFunnelcakeBaseUrl()).href,
+      new URL('/api/users/test/notifications?limit=1', getNotificationsBaseUrl()).href,
+    ]) {
+      expect(new URL(url).origin).toBe(new URL(origin).origin);
+      const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
+      expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(expected / 1000);
+    }
+  });
+
+  it('signs account and notification reads against the configured staging services', async () => {
+    vi.stubGlobal('location', new URL('https://staging.divine.video'));
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    for (const url of [
+      'https://relay.staging.divine.video/api/users/test/notifications?limit=1',
+      'https://api.staging.divine.video/api/users/test/status',
+    ]) {
+      const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
+      expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(server / 1000);
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['dvines.org', 'alice.dvines.org', 'dvine.video'])('samples the shared edge on %s', async host => {
+    vi.stubGlobal('location', new URL(`https://${host}`));
+    const { getSigningTime } = await import('./nip98Clock');
+    expect(await getSigningTime()).toBe(server);
+  });
+
+  it.each(['http://divine.video', 'https://notdvines.org', 'https://divine.video.example.org'])(
+    'uses device time outside the HTTPS app origins (%s)', async origin => {
+      vi.stubGlobal('location', new URL(origin));
+      const { getSigningTime } = await import('./nip98Clock');
+      expect(await getSigningTime()).toBe(local);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('discards a reply that predates a sleep during the request', async () => {
+    const { getSigningTime } = await import('./nip98Clock');
+    const reading = getSigningTime();
+    vi.setSystemTime(local + 180_000);
+    vi.advanceTimersByTime(100);
+    expect(await reading).toBe(local + 180_100);
+    vi.mocked(fetch).mockResolvedValueOnce(reply(server + 180_100));
+    expect(await getSigningTime()).toBe(server + 180_100);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes when the device clock changes and rejects cached answers', async () => {
+    const { getSigningTime } = await import('./nip98Clock');
+    expect(await getSigningTime()).toBe(server);
+    vi.setSystemTime(server + 30_000);
+    const stale = reply();
+    stale.headers.set('Age', '55');
+    vi.mocked(fetch).mockResolvedValueOnce(stale);
+    expect(await getSigningTime()).toBe(server + 30_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting for a clock that never answers', async () => {
+    vi.mocked(fetch).mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    }));
+    const { getSigningTime } = await import('./nip98Clock');
+    const settled = vi.fn();
+    void getSigningTime().then(settled);
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith(local + 1500);
+  });
+
+  it.each([
+    new Response('<html>'),
+    new Response(null, { status: 200, headers: { 'X-Divine-Time': String(server) } }),
+    reply(0), reply(server - 86_400_000), reply(NaN), null,
+  ])(
+    'keeps local time when the edge clock cannot be used (%#)', async response => {
+      const { getSigningTime } = await import('./nip98Clock');
+      if (response) vi.mocked(fetch).mockResolvedValueOnce(response);
+      else vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+      expect(await getSigningTime()).toBe(local);
+    },
+  );
+});
