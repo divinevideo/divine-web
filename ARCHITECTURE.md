@@ -27,6 +27,31 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+If the full page fails while offline, that same recovery runs on reconnect
+only while the failed page is still open. Dialogs never schedule a later reload.
+The offline page disables reload controls and checks the same-origin app
+manifest on reconnect, up to three times, two and then four seconds
+apart. Checks cut short by another disconnect resume on the next reconnect,
+and three failed checks in total leave manual retry available without
+spending the automatic attempt. Forward preserves this limit for the same failed import.
+Going Back to another URL clears the failed page and remounts the router
+without reloading. Going Forward to the same rejection reuses the pending
+report. React can log the error
+before the boundary catches it, so the transport holds the scrubbed event
+until the boundary decides how to recover. This lets the SDK finish a
+background flush while offline. After a network failure or a 5xx response,
+the transport retries the envelope once if another online event arrives
+within ten minutes. A reconnect during the original send also counts.
+Both sends respect Sentry’s backoff and share the ten-minute deadline.
+Each send refreshes the envelope send time and keeps the original event
+timestamp so offline time is not counted as device clock skew.
+Handled manifest probes use a dedicated query parameter so only the
+original import error reports the outcome. Delivery is best effort within
+the original document. A successful reconnect can trigger a reload before
+a Sentry backoff expires or a retry runs. Reloading or closing the page
+discards the pending report. Recovery never waits for telemetry.
+Try again waits while offline and requests a fresh page when online
+because React remembers the rejected import. Other errors still reset the component tree in place.
 Only a failure that reaches a boundary reloads the page. Background prefetches
 and code that handles a failed `import()` itself do not, because a reload would
 discard what the person is typing; that is why there is no global

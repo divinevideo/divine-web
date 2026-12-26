@@ -2,14 +2,17 @@
 // ABOUTME: A null fallback renders nothing so a broken lazy dialog leaves the page up
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ErrorBoundary } from './ErrorBoundary';
 
 const recovery = vi.hoisted(() => ({ reloadAfterModuleLoadFailure: vi.fn() }));
 
 const reporting = vi.hoisted(() => ({ captureException: vi.fn(), trackError: vi.fn() }));
 
-vi.mock('@/lib/moduleLoadRecovery', () => recovery);
+vi.mock('@/lib/moduleLoadRecovery', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/moduleLoadRecovery')>(),
+  ...recovery,
+}));
 vi.mock('@/lib/sentry', () => ({ captureException: reporting.captureException }));
 vi.mock('@/lib/analytics', () => ({ trackError: reporting.trackError }));
 
@@ -22,7 +25,8 @@ function BrokenChunk(): never {
 
 describe('ErrorBoundary', () => {
   beforeEach(() => {
-    recovery.reloadAfterModuleLoadFailure.mockClear();
+    recovery.reloadAfterModuleLoadFailure.mockReset();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ short_name: 'Divine' })));
     reporting.captureException.mockClear();
     reporting.trackError.mockClear();
     chunkError = new TypeError(
@@ -33,6 +37,8 @@ describe('ErrorBoundary', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('renders nothing for a null fallback and leaves its siblings alone', () => {
@@ -97,6 +103,233 @@ describe('ErrorBoundary', () => {
     render(<ErrorBoundary fallback={null}><ThrowsString /></ErrorBoundary>);
 
     expect(reporting.captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['reloading', 'already-tried'])('reports the reconnect outcome once (%s)', async outcome => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline').mockReturnValueOnce(outcome);
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    expect(reporting.captureException).not.toHaveBeenCalled();
+    fireEvent(window, new Event('online'));
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2));
+    expect(reporting.captureException).toHaveBeenCalledOnce();
+    expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
+      moduleRecovery: outcome,
+    }));
+  });
+
+  it('keeps waiting if the browser goes offline again before handling the online event', async () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline')
+      .mockReturnValueOnce('offline').mockReturnValueOnce('reloading');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    await act(async () => { fireEvent(window, new Event('online')); });
+    expect(reporting.captureException).not.toHaveBeenCalled();
+    fireEvent(window, new Event('online'));
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(3));
+    expect(reporting.captureException).toHaveBeenCalledOnce();
+  });
+
+  it('waits through an unreachable site and a captive portal before spending the reload', async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('unreachable'))
+      .mockResolvedValueOnce(new Response('<html>Sign in</html>'));
+    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline').mockReturnValueOnce('reloading');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    fireEvent(window, new Event('online'));
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts completed checks across disconnects before enabling manual retry', async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockRejectedValue(new TypeError('unreachable'));
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) fireEvent(window, new Event('offline'));
+      fireEvent(window, new Event('online'));
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(fetch).toHaveBeenCalledTimes(attempt);
+    }
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('offers manual recovery without spending the automatic attempt after three failed checks', async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockRejectedValue(new TypeError('unreachable'));
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    fireEvent(window, new Event('online'));
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(reporting.captureException).toHaveBeenCalledWith(chunkError,
+      expect.objectContaining({ moduleRecovery: 'unreachable' }));
+  });
+
+  it.each([true, false])('protects a cached offline rejection on Forward after exhausted probes (%s)', async exhausted => {
+    vi.useFakeTimers();
+    const actual = await vi.importActual<typeof import('@/lib/moduleLoadRecovery')>('@/lib/moduleLoadRecovery');
+    recovery.reloadAfterModuleLoadFailure.mockImplementation(actual.reloadAfterModuleLoadFailure);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.mocked(fetch).mockResolvedValue(new Response('<html>Captive portal</html>'));
+    const original = window.location.href;
+    sessionStorage.clear();
+    function Page() {
+      if (window.location.href === original) throw chunkError;
+      return <p>Previous page</p>;
+    }
+    const tree = () => <ErrorBoundary><Page /></ErrorBoundary>;
+    try {
+      const page = render(tree());
+      if (exhausted) {
+        online.mockReturnValue(true);
+        fireEvent(window, new Event('online'));
+        await act(async () => vi.advanceTimersByTimeAsync(6000));
+      }
+      history.replaceState(null, '', '/previous');
+      fireEvent(window, new Event('popstate'));
+      expect(screen.getByText('Previous page')).toBeInTheDocument();
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      history.replaceState(null, '', original);
+      page.rerender(tree());
+      if (exhausted) expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+      await act(async () => vi.advanceTimersByTimeAsync(6000));
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(sessionStorage.length).toBe(0);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    } finally {
+      history.replaceState(null, '', original);
+      sessionStorage.clear();
+    }
+  });
+
+  it('cancels a pending reachability check when the failed page is left', async () => {
+    let finish!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    const page = render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    fireEvent(window, new Event('online'));
+    expect(fetch).toHaveBeenCalledOnce();
+    page.unmount();
+    await act(async () => finish(Response.json({ short_name: 'Divine' })));
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the offline document until the browser reconnects', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/moduleLoadRecovery')>('@/lib/moduleLoadRecovery');
+    recovery.reloadAfterModuleLoadFailure.mockImplementation(actual.reloadAfterModuleLoadFailure);
+    const original = window.location;
+    const reload = vi.fn();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: original.href, reload } });
+    try {
+      render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      expect(screen.getByText('Waiting for a connection.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
+      expect(reload).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+      sessionStorage.clear();
+    }
+  });
+
+  it.each(['popstate', 'online'])('returns to the working route on %s without reloading it', event => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    const original = window.location.href;
+    function Page() {
+      if (window.location.href === original) throw chunkError;
+      return <p>Previous page</p>;
+    }
+    try {
+      render(<ErrorBoundary><Page /></ErrorBoundary>);
+      history.replaceState(null, '', '/other-page');
+      fireEvent(window, new Event(event));
+      expect(screen.getByText('Previous page')).toBeInTheDocument();
+      fireEvent(window, new Event('online'));
+      expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+      expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
+        moduleRecovery: 'navigated',
+      }));
+    } finally {
+      history.replaceState(null, '', original);
+    }
+  });
+
+  it('guards both manual buttons across later disconnections without retrying automatically', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('already-tried');
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const original = window.location;
+    const reload = vi.fn();
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: original.href, reload } });
+    try {
+      render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      const refresh = screen.getByRole('button', { name: 'Reload page' });
+      online.mockReturnValue(false);
+      fireEvent.click(refresh);
+      expect(reload).not.toHaveBeenCalled();
+      fireEvent(window, new Event('offline'));
+      expect(retry).toBeDisabled();
+      expect(refresh).toBeDisabled();
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      expect(retry).toBeEnabled();
+      expect(refresh).toBeEnabled();
+      expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+      fireEvent.click(refresh);
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('resets other render failures in place', () => {
+    let broken = true;
+    function Child() {
+      if (broken) throw new Error('render failed');
+      return <p>Recovered</p>;
+    }
+    render(<ErrorBoundary><Child /></ErrorBoundary>);
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Recovered')).toBeInTheDocument();
+  });
+
+  it('never reloads a dismissed page or an offline dialog on reconnect', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>).unmount();
+    render(<ErrorBoundary fallback={null}><BrokenChunk /></ErrorBoundary>);
+    fireEvent(window, new Event('online'));
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads a fresh page when retrying a cached import rejection', () => {
+    const original = window.location;
+    const reload = vi.fn();
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload } });
+    try {
+      recovery.reloadAfterModuleLoadFailure.mockReturnValue('already-tried');
+      render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
   });
 
   it('shows the full-page error screen when no fallback is given', () => {

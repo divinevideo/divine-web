@@ -1,6 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { trackError } from '@/lib/analytics';
-import { reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
+import { beginRecoveryReport, canReachApp, MAX_MANIFEST_FAILURES, reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
 import { captureException } from '@/lib/sentry';
 import { releaseSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 
@@ -8,6 +8,7 @@ interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
   errorInfo: ErrorInfo | null;
+  waiting?: boolean;
 }
 
 interface ErrorBoundaryProps {
@@ -19,6 +20,9 @@ interface ErrorBoundaryProps {
 // component renders again, so each reopen of a dialog whose chunk failed reaches a fresh
 // boundary with the same error. Report each error object once.
 const reportedErrors = new WeakSet<object>();
+// A cached rejection can reappear on Forward even after its report was sent.
+// Remember whether that error still needs a probe or is manual-only.
+const offlinePages = new WeakMap<Error, { failures: number }>();
 
 /** Primitive throws can't go in a WeakSet, so they always count as unreported. */
 function wasReported(error: unknown): boolean {
@@ -30,10 +34,16 @@ function markReported(error: unknown): void {
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  private moduleFailed = false;
+  private stopWatching?: () => void;
+  private finishReport?: (outcome: string) => void;
+  private readonly leftPages = new Map<Error, { finish: (outcome: string) => void; info: ErrorInfo }>();
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = {
       hasError: false,
+      waiting: false,
       error: null,
       errorInfo: null,
     };
@@ -48,14 +58,98 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     releaseSsrVideoHandoff();
-    reloadAfterModuleLoadFailure(error, window);
+    const attempts = this.props.fallback === undefined ? offlinePages.get(error) : undefined;
+    const cached = attempts && (attempts.failures >= MAX_MANIFEST_FAILURES ? 'unreachable' : 'offline');
+    const moduleRecovery = cached ?? reloadAfterModuleLoadFailure(error, window);
+    this.moduleFailed = Boolean(moduleRecovery);
+    // React.lazy rethrows the same error when Forward reopens a failed page.
+    // Reuse the decision the original Sentry capture is already waiting for.
+    if (moduleRecovery) {
+      this.finishReport = this.leftPages.get(error)?.finish ?? beginRecoveryReport(error);
+      this.leftPages.delete(error);
+      if (!this.leftPages.size) window.removeEventListener('online', this.reportLeftPages);
+    }
+    const fullPage = moduleRecovery && this.props.fallback === undefined;
+    const pending = Boolean(fullPage && moduleRecovery === 'offline');
+    if (pending && !attempts) offlinePages.set(error, { failures: 0 });
+    const waiting = pending || (cached === 'unreachable' && !window.navigator.onLine);
+    if (fullPage) this.watchFailedPage(error, errorInfo, pending, cached === 'offline');
+    if (!pending) this.reportError(error, errorInfo, moduleRecovery);
+    this.setState({ error, errorInfo, waiting });
+  }
 
+  private watchFailedPage(error: Error, errorInfo: ErrorInfo, pending: boolean, revisiting: boolean) {
+    const failedPage = window.location.href;
+    const attempts = offlinePages.get(error);
+    const leavePage = () => {
+      if (window.location.href === failedPage) return false;
+      this.stopWatching?.();
+      if (pending && this.finishReport) {
+        this.leftPages.set(error, { finish: this.finishReport, info: errorInfo });
+        this.finishReport = undefined;
+        window.addEventListener('online', this.reportLeftPages);
+        this.reportLeftPages();
+      }
+      this.moduleFailed = false;
+      this.handleReset();
+      return true;
+    };
+    let probe: AbortController | undefined;
+    const offline = () => {
+      probe?.abort();
+      probe = undefined;
+      this.setState({ waiting: true });
+    };
+    const online = async () => {
+      if (leavePage() || !window.navigator.onLine || probe) return;
+      if (pending && attempts && this.props.fallback === undefined) {
+        const controller = new AbortController();
+        probe = controller;
+        const ready = await canReachApp(controller.signal, attempts);
+        if (controller.signal.aborted) return;
+        probe = undefined;
+        if (leavePage() || !window.navigator.onLine) return;
+        const outcome = ready ? reloadAfterModuleLoadFailure(error, window) : 'unreachable';
+        if (outcome === 'offline') return;
+        if (ready) offlinePages.delete(error);
+        pending = false;
+        this.reportError(error, errorInfo, outcome);
+      }
+      this.setState({ waiting: false });
+    };
+    window.addEventListener('popstate', leavePage);
+    window.addEventListener('hashchange', leavePage);
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    this.stopWatching = () => {
+      probe?.abort();
+      window.removeEventListener('popstate', leavePage);
+      window.removeEventListener('hashchange', leavePage);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+      this.stopWatching = undefined;
+    };
+    if (revisiting) void online();
+  }
+
+  private reportLeftPages = () => {
+    if (!window.navigator.onLine) return;
+    window.removeEventListener('online', this.reportLeftPages);
+    for (const [error, { finish, info }] of this.leftPages) {
+      this.reportError(error, info, 'navigated', finish);
+    }
+    this.leftPages.clear();
+  };
+
+  private reportError(error: Error, errorInfo: ErrorInfo, moduleRecovery?: string, finish = this.finishReport) {
+    if (moduleRecovery) finish?.(moduleRecovery);
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
 
     if (!wasReported(error)) {
       // Report to Sentry (primary crash reporting)
       captureException(error, {
         source: 'ErrorBoundary',
+        moduleRecovery,
         componentStack: errorInfo.componentStack,
       });
 
@@ -66,16 +160,32 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       });
       markReported(error);
     }
-
-    this.setState({
-      error,
-      errorInfo,
-    });
   }
 
+  componentWillUnmount() {
+    this.stopWatching?.();
+    window.removeEventListener('online', this.reportLeftPages);
+    for (const { finish } of this.leftPages.values()) finish('unmounted');
+    this.leftPages.clear();
+    this.finishReport?.('unmounted');
+  }
+
+  private reloadPage = () => {
+    if (this.moduleFailed && !window.navigator.onLine) {
+      this.setState({ waiting: true });
+      return;
+    }
+    window.location.reload();
+  };
+
   handleReset = () => {
+    if (this.moduleFailed) {
+      this.reloadPage();
+      return;
+    }
     this.setState({
       hasError: false,
+      waiting: false,
       error: null,
       errorInfo: null,
     });
@@ -97,7 +207,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 Something went wrong
               </h2>
               <p className="text-muted-foreground">
-                An unexpected error occurred. The error has been reported.
+                {this.state.waiting ? 'Waiting for a connection.' : 'An unexpected error occurred. The error has been reported.'}
               </p>
             </div>
 
@@ -127,14 +237,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
             <div className="flex gap-2">
               <button
+                disabled={this.state.waiting}
                 onClick={this.handleReset}
-                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:brightness-110 transition-colors"
+                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:brightness-110 transition-colors disabled:pointer-events-none disabled:opacity-50"
               >
                 Try again
               </button>
               <button
-                onClick={() => window.location.reload()}
-                className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors"
+                disabled={this.state.waiting}
+                onClick={this.reloadPage}
+                className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors disabled:pointer-events-none disabled:opacity-50"
               >
                 Reload page
               </button>

@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
+import { canReachApp, RECOVERY_PROBE_PATH, reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
 
 function createBrowser() {
   return {
@@ -51,11 +53,11 @@ describe('module load recovery', () => {
     const first = createBrowser();
     const error = new TypeError('Importing a module script failed.');
 
-    reloadAfterModuleLoadFailure(error, first);
+    expect(reloadAfterModuleLoadFailure(error, first)).toBe('reloading');
     expect(first.location.reload).toHaveBeenCalledOnce();
 
     const reloaded = createBrowser();
-    reloadAfterModuleLoadFailure(error, reloaded);
+    expect(reloadAfterModuleLoadFailure(error, reloaded)).toBe('already-tried');
 
     expect(reloaded.location.reload).not.toHaveBeenCalled();
   });
@@ -72,8 +74,7 @@ describe('module load recovery', () => {
     const browser = createBrowser();
     browser.navigator.onLine = false;
 
-    reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser);
-
+    expect(reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser)).toBe('offline');
     expect(browser.location.reload).not.toHaveBeenCalled();
   });
 
@@ -91,5 +92,26 @@ describe('module load recovery', () => {
     reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser);
 
     expect(browser.location.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('reachability check', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('recognizes the manifest the site actually serves', async () => {
+    vi.useFakeTimers();
+    const manifest = readFileSync(join(process.cwd(), 'public/manifest.webmanifest'), 'utf8');
+    const fetch = vi.fn(async () => new Response(manifest));
+    vi.stubGlobal('fetch', fetch);
+    const attempts = { failures: 0 };
+
+    const reachable = canReachApp(new AbortController().signal, attempts);
+    await vi.runAllTimersAsync();
+    await expect(reachable).resolves.toBe(true);
+    expect(fetch).toHaveBeenCalledWith(RECOVERY_PROBE_PATH, expect.anything());
+    expect(attempts.failures).toBe(0);
   });
 });

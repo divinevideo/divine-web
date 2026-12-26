@@ -13,6 +13,7 @@ vi.mock('@sentry/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sentry/react')>();
   return {
     ...actual,
+    makeFetchTransport: vi.fn(actual.makeFetchTransport),
     init: sentryMocks.init,
     replayIntegration: sentryMocks.replayIntegration,
     withScope: sentryMocks.withScope,
@@ -53,6 +54,254 @@ describe('initializeSentry', () => {
     sentryMocks.replayIntegration.mockClear();
     sentryMocks.withScope.mockClear();
     sentryMocks.captureException.mockClear();
+  });
+
+  it.each(['navigated', 'reloading'])('respects SDK backoff without blocking recovery (%s)', async outcome => {
+    vi.useFakeTimers();
+    try {
+      const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const network = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '30' } }))
+        .mockResolvedValue(new Response(null, { status: 200 }));
+      vi.mocked(makeFetchTransport).mockImplementationOnce(options => sdk.makeFetchTransport(options, network));
+      const recordDroppedEvent = vi.fn();
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent }, false);
+      const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
+      await transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
+      const event = { event_id: 'b'.repeat(32) };
+      const { beginRecoveryReport, getRecoveryOutcome, reloadAfterModuleLoadFailure } = await import('./moduleLoadRecovery');
+      const error = new TypeError('Failed to fetch dynamically imported module');
+      const finish = beginRecoveryReport(error);
+      deferModuleReport(event, getRecoveryOutcome(error));
+      const pending = transport.send([{ ...headers, ...event }, [[{ type: 'event' }, event]]]);
+      if (outcome === 'reloading') {
+        const reload = vi.fn();
+        const decision = reloadAfterModuleLoadFailure(error, {
+          navigator: { onLine: true },
+          sessionStorage: { getItem: () => null, setItem: vi.fn() },
+          location: { reload },
+        });
+        expect(reload).toHaveBeenCalledOnce();
+        expect(decision).toBe('reloading');
+        finish(decision!);
+        await vi.advanceTimersByTimeAsync(0);
+        // Reload replaces the document before its backoff timer can run.
+        expect(network).toHaveBeenCalledOnce();
+        vi.clearAllTimers();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(network).toHaveBeenCalledOnce();
+        return;
+      }
+      finish(outcome);
+      await vi.advanceTimersByTimeAsync(29999);
+      expect(network).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(recordDroppedEvent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('filters only the automatic same-origin manifest probe error', () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    initializeSentry();
+    const { beforeSend } = sentryMocks.init.mock.calls[0][0];
+    const probe = '/manifest.webmanifest?module-recovery=1';
+    const report = (url: string, method = 'GET', type = 'auto.http.client.fetch') => beforeSend({
+      request: { url, method },
+      exception: { values: [{ value: 'HTTP Client Error with status code: 503', mechanism: { type } }] },
+    });
+    expect(report(probe)).toBeNull();
+    expect(report(location.origin + probe)).toBeNull();
+    expect(report('https://example.org' + probe)).not.toBeNull();
+    expect(report('/manifest.webmanifest')).not.toBeNull();
+    expect(report(probe, 'POST')).not.toBeNull();
+    expect(report(probe, 'GET', 'generic')).not.toBeNull();
+  });
+
+  it.each([200, 503, 0])('remembers reconnects before a pending send settles (%i)', async statusCode => {
+    const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+    let finish!: () => void;
+    const send = vi.fn().mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => statusCode ? resolve({ statusCode }) : reject(new TypeError('Disconnected'));
+    })).mockResolvedValue({ statusCode: 200 });
+    vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+    const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+    const event = { event_id: 'a'.repeat(32) };
+    deferModuleReport(event, Promise.resolve('navigated'));
+    const pending = transport.send([{ event_id: event.event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+    finish();
+    if (statusCode) await pending;
+    else await expect(pending).rejects.toThrow('Disconnected');
+    expect(send).toHaveBeenCalledTimes(statusCode === 200 ? 1 : 2);
+    window.dispatchEvent(new Event('online'));
+    expect(send).toHaveBeenCalledTimes(statusCode === 200 ? 1 : 2);
+  });
+
+  it('sends after backoff when a concurrent 429 reaches the SDK just before the recovery decision', async () => {
+    vi.useFakeTimers();
+    try {
+      const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const network = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '1' } }))
+        .mockResolvedValue(new Response(null, { status: 200 }));
+      vi.mocked(makeFetchTransport).mockImplementationOnce(options => sdk.makeFetchTransport(options, network));
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event = { event_id: 'b'.repeat(32) };
+      let finish!: (outcome: string) => void;
+      deferModuleReport(event, new Promise<string>(resolve => { finish = resolve; }));
+      const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
+      const recovery = transport.send([{ ...headers, ...event }, [[{ type: 'event' }, event]]]);
+      const first = transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
+      // Let the SDK consume the fetch response while the outer send is pending.
+      await Promise.resolve();
+      finish('navigated');
+      await first;
+      await vi.advanceTimersByTimeAsync(999);
+      expect(network).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      await recovery;
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(network.mock.calls[1][1].body).toContain(event.event_id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('timestamps each transmission while preserving the original failure time and ID', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const send = vi.fn().mockResolvedValueOnce({ statusCode: 503 }).mockResolvedValue({ statusCode: 200 });
+      vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event_id = 'a'.repeat(32);
+      const timestamp = Date.now() / 1000;
+      const event = { event_id, timestamp };
+      let finish!: (outcome: string) => void;
+      deferModuleReport(event, new Promise<string>(resolve => { finish = resolve; }));
+      const pending = transport.send([{ event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      finish('navigated');
+      await pending;
+      const first = new Date().toISOString();
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      window.dispatchEvent(new Event('online'));
+      expect(send).toHaveBeenCalledTimes(2);
+      for (const [index, sent_at] of [first, new Date().toISOString()].entries()) {
+        expect(send.mock.calls[index][0]).toEqual([
+          { event_id, sent_at },
+          [[{ type: 'event' }, { event_id, timestamp, extra: { moduleRecovery: 'navigated' } }]],
+        ]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([30, 700])('honors a %i second Sentry backoff and the ten-minute report expiry', async seconds => {
+    vi.useFakeTimers();
+    try {
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const send = vi.fn().mockResolvedValueOnce({ statusCode: 503, headers: { 'retry-after': String(seconds) } })
+        .mockResolvedValue({ statusCode: 200 });
+      vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event = { event_id: 'a'.repeat(32) };
+      deferModuleReport(event, Promise.resolve('navigated'));
+      await transport.send([{ event_id: event.event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+      expect(send).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      window.dispatchEvent(new Event('online'));
+      expect(send).toHaveBeenCalledTimes(seconds < 600 ? 2 : 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('delivers one decision after React logs an offline rejection, including after Back and Forward', async () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
+    const { ErrorBoundary } = await import('@/components/ErrorBoundary');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    initializeSentry();
+    const { beforeSend, dsn, transport } = sentryMocks.init.mock.calls[0][0];
+    const send = vi.fn(async (_envelope: import('@sentry/core').Envelope) => ({ statusCode: 200 }));
+    vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+    const client = new BrowserClient({
+      dsn, beforeSend, stackParser: defaultStackParser,
+      integrations: [sdk.captureConsoleIntegration({ levels: ['error', 'warn'] }), sdk.dedupeIntegration()],
+      transport,
+    });
+    const scope = sdk.getCurrentScope();
+    const previous = scope.getClient();
+    scope.setClient(client);
+    client.init();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ short_name: 'Divine' }));
+    const url = window.location.href;
+    try {
+      vi.spyOn(Object.getPrototypeOf(window.sessionStorage), 'getItem').mockReturnValue('1');
+      // Console instrumentation is installed once by the SDK. Exercise all
+      // navigation paths with the same client, as in a running app.
+      for (const action of ['stay', 'revisit', 'leave', 'portal']) {
+        const error = new TypeError(`Failed to fetch dynamically imported module: /${action}.js`);
+        const boundary = new ErrorBoundary({ children: null });
+        vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
+        online.mockReturnValue(false);
+        send.mockClear();
+        try {
+          console.error(error);
+          boundary.componentDidCatch(error, { componentStack: 'Page' });
+          await Promise.resolve();
+          if (action !== 'stay') {
+            history.replaceState(null, '', '/previous');
+            window.dispatchEvent(new Event('popstate'));
+            if (action === 'revisit') {
+              history.replaceState(null, '', url);
+              console.error(error);
+              boundary.componentDidCatch(error, { componentStack: 'Page' });
+            }
+          }
+          expect.soft(await client.flush(100)).toBe(true);
+          expect(send).not.toHaveBeenCalled();
+          if (action === 'portal') send.mockRejectedValueOnce(new TypeError('Offline'));
+          online.mockReturnValue(true);
+          window.dispatchEvent(new Event('online'));
+          await client.flush(1000);
+          expect(send).toHaveBeenCalledOnce();
+          if (action === 'portal') {
+            window.dispatchEvent(new Event('online'));
+            await client.flush(1000);
+            expect(send).toHaveBeenCalledTimes(2);
+            const [headers, items] = send.mock.calls[0][0];
+            const [retryHeaders, retryItems] = send.mock.calls[1][0];
+            expect(retryItems).toBe(items);
+            expect(retryHeaders).toEqual({ ...headers, sent_at: expect.any(String) });
+            window.dispatchEvent(new Event('online'));
+            expect(send).toHaveBeenCalledTimes(2);
+          }
+          const moduleRecovery = ['leave', 'portal'].includes(action) ? 'navigated' : 'already-tried';
+          expect(send.mock.calls[0][0][1][0][1]).toMatchObject({ extra: { moduleRecovery } });
+        } finally {
+          history.replaceState(null, '', url);
+          boundary.componentWillUnmount();
+        }
+      }
+    } finally {
+      scope.setClient(previous);
+      await client.close();
+    }
   });
 
   it('records no breadcrumb for the removal of a Lightning address registration', () => {

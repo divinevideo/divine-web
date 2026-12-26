@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType } from 'react-router-dom';
 
 import { getLightningAddressApiUrl } from '@/config/wallet';
+import { isModuleLoadFailure, getRecoveryOutcome, RECOVERY_PROBE_PATH } from '@/lib/moduleLoadRecovery';
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
   getHttpClientEventFingerprint,
@@ -20,7 +21,7 @@ import {
   shouldDropHandledMediaHttpClientEvent,
   shouldDropThirdPartyNip05HttpClientEvent,
 } from '@/lib/sentryHttpClientFilter';
-import { makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
+import { deferModuleReport, makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
 
 export { isAllowedProductionSentryHostname };
 
@@ -386,7 +387,13 @@ export function initializeSentry() {
     ],
 
     // Don't send PII
-    beforeSend(event) {
+    beforeSend(event, hint) {
+      // The original import error records the outcome of these handled probes.
+      if (event.request?.method === 'GET'
+        && (event.request.url === RECOVERY_PROBE_PATH || event.request.url === window.location.origin + RECOVERY_PROBE_PATH)
+        && event.exception?.values?.some(value => value.mechanism?.type === 'auto.http.client.fetch')) {
+        return null;
+      }
       if (shouldDropHandledKeyExportHttpClientEvent(event)) {
         return null;
       }
@@ -450,6 +457,10 @@ export function initializeSentry() {
         // Only keep anonymized user ID (pubkey is already pseudonymous)
         delete event.user.email;
         delete event.user.ip_address;
+      }
+      const original = hint?.originalException;
+      if (isModuleLoadFailure(original)) {
+        deferModuleReport(event, getRecoveryOutcome(original));
       }
       return scrubSignInCode(event);
     },
