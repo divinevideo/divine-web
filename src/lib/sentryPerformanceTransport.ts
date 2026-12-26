@@ -178,7 +178,9 @@ function sanitizeHttpClientSpan(span: SpanJSON): {
   }
 
   const host = parsed.hostname.toLowerCase();
-  if (!ALLOWLISTED_HTTP_SPAN_HOSTS.has(host)) {
+  // The reported description names the canonical https origin, so only that
+  // exact origin (https on the default port) may keep attribution.
+  if (!ALLOWLISTED_HTTP_SPAN_HOSTS.has(host) || parsed.protocol !== 'https:' || parsed.port !== '') {
     return null;
   }
 

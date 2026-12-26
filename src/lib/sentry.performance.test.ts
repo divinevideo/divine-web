@@ -20,7 +20,7 @@ const privateSuffix = 'syntheticsuffix';
 function httpSpan(method: string, url: string, spanId: string) {
   return {
     op: 'http.client', description: `${method} ${url}`,
-    span_id: spanId.repeat(16), trace_id: 'a'.repeat(32),
+    span_id: spanId.padEnd(16, spanId), trace_id: 'a'.repeat(32),
     parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
     data: { 'url.full': url, 'http.request.method': method, 'http.response.status_code': 200 },
   };
@@ -106,7 +106,12 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
       httpSpan('GET', `https://api.divine.video/api/videos/${'9'.repeat(64)}.${privateSuffix}`, '9'),
       // A login origin configured onto an allowlisted host still keeps its signing RPC unnamed.
       httpSpan('POST', 'https://api.divine.video/api/nostr', '0'),
-      httpSpan('GET', `https://media.divine.video/${'8'.repeat(64)}.jpg`, 'a')],
+      httpSpan('GET', `https://media.divine.video/${'8'.repeat(64)}.jpg`, 'a'),
+      // Only the canonical HTTPS origin may carry production attribution.
+      httpSpan('HEAD', `https://media.divine.video/${'7'.repeat(64)}/hls/master.m3u8`, '12'),
+      httpSpan('HEAD', `http://media.divine.video/${'7'.repeat(64)}/hls/master.m3u8`, '34'),
+      httpSpan('HEAD', `https://media.divine.video:8443/${'7'.repeat(64)}/hls/master.m3u8`, '56'),
+      httpSpan('HEAD', `https://media.divine.video:443/${'7'.repeat(64)}/hls/master.m3u8`, '78')],
     });
   });
 
@@ -161,6 +166,15 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(performance).toContain('"description":"GET https://api.divine.video/api/videos/:id"');
   expect(performance).toContain('"description":"POST https://api.divine.video/:unmatched"');
   expect(performance).toContain('"description":"GET https://media.divine.video/:sha256.jpg"');
+  const sentSpans = sent.flatMap(request => request.body.split('\n').map(line => JSON.parse(line)))
+    .flatMap(item => item.spans ?? []);
+  const spanDescription = (id: string) => sentSpans.find(span => span.span_id === id.padEnd(16, id))?.description;
+  expect(spanDescription('9')).toBe('GET https://api.divine.video/api/videos/:id');
+  expect(spanDescription('12')).toBe('HEAD https://media.divine.video/:sha256/hls/master.m3u8');
+  expect(spanDescription('78')).toBe('HEAD https://media.divine.video/:sha256/hls/master.m3u8');
+  expect(spanDescription('34')).toBe('http.client');
+  expect(spanDescription('56')).toBe('http.client');
+  expect(sentSpans.find(span => span.span_id === '56'.padEnd(16, '56'))?.data).not.toHaveProperty('url.path');
 
   const earlierId = Sentry.captureMessage('Earlier browser diagnostic');
   const removalId = Sentry.captureEvent({
