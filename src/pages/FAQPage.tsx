@@ -517,10 +517,10 @@ export function FAQPage() {
                   <ol className="list-decimal list-inside space-y-1 ml-4">
                     <li>Open Settings, then Account, then Verified accounts.</li>
                     <li>Choose an account marked One tap. Right now that's Bluesky.</li>
-                    <li>Sign in to that account, then tap “Link to my Divine account.”</li>
+                    <li>Sign in to that account, then tap “Link to my Divine account”.</li>
                   </ol>
                   <p>
-                    Use the same Divine account you support us with, because your membership belongs to that account. Not a Supporter yet? You can join in the app under Settings, then Account, then Divine Supporters.
+                    Use the same Divine account you support us with, because your membership belongs to that account. Not a Supporter yet? You can join in the app under Settings, then Account, then Become a supporter.
                   </p>
                   <p><strong>Do I need to be a Supporter to link accounts?</strong></p>
                   <p>
