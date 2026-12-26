@@ -1013,6 +1013,7 @@
     "searchPrefix": "Căutare: {{query}}",
     "searchResults": "Rezultatele căutării",
     "authorVideos": "Videoclipurile lui {{name}}",
+    "moreFromCreator": "Mai multe de la {{name}}",
     "featuredVideos": "Videoclipuri recomandate",
     "featuredTabWrappedDescription": "Fila aceea recomandată s-a încheiat. Uite In tendinte.",
     "featuredNavigationEndedDescription": "Videoclipul e tot aici, dar nu mai e în partea încărcată a filei.",

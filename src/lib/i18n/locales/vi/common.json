@@ -1006,6 +1006,7 @@
     "searchPrefix": "Tìm kiếm: {{query}}",
     "searchResults": "Kết quả tìm kiếm",
     "authorVideos": "Video của {{name}}",
+    "moreFromCreator": "Thêm từ {{name}}",
     "featuredVideos": "Video nổi bật",
     "featuredTabWrappedDescription": "Tab nổi bật đó đã kết thúc. Đây là Thịnh hành.",
     "featuredNavigationEndedDescription": "Video này vẫn còn, nhưng không còn nằm trong phần tab đã tải nữa.",

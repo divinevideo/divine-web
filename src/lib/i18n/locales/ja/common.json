@@ -1006,6 +1006,7 @@
     "searchPrefix": "検索：{{query}}",
     "searchResults": "検索結果",
     "authorVideos": "{{name}}の動画",
+    "moreFromCreator": "{{name}}の他の動画",
     "featuredVideos": "注目の動画",
     "featuredTabWrappedDescription": "その注目タブは終了しました。トレンドをどうぞ。",
     "featuredNavigationEndedDescription": "この動画はまだありますが、読み込み済みのタブ範囲には入っていません。",

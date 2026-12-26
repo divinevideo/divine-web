@@ -562,6 +562,7 @@ vi.mock('@/components/VideoCard', () => ({
   },
 }));
 
+vi.mock('@/components/MoreFromCreator', () => ({ MoreFromCreator: ({ creatorName }: { creatorName: string }) => <p>More from {creatorName}</p> }));
 vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => <a href="/download">Get Divine</a> }));
 
 vi.mock('@/components/ui/card', () => ({
@@ -769,6 +770,16 @@ describe('VideoPage', () => {
     expect(screen.queryByRole('link', { name: 'Get Divine' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
     expect(screen.getByRole('link', { name: 'Get Divine' })).toBeInTheDocument();
+  });
+
+  it('offers more from the creator below a video opened from a direct link', () => {
+    renderPage('/video/video-2');
+    expect(screen.getByText(/^More from /)).toBeInTheDocument();
+  });
+
+  it('leaves the creator section out when the video is part of a feed', () => {
+    renderPage('/video/scroll-video-1?source=search&q=scroll-window&index=0');
+    expect(screen.queryByText(/^More from /)).not.toBeInTheDocument();
   });
 
   it('keeps the app link under the first played video while scrolling', async () => {

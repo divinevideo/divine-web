@@ -1062,6 +1062,7 @@
     "searchPrefix": "بحث: {{query}}",
     "searchResults": "نتائج البحث",
     "authorVideos": "فيديوهات {{name}}",
+    "moreFromCreator": "المزيد من {{name}}",
     "featuredVideos": "فيديوهات مميزة",
     "featuredTabWrappedDescription": "انتهى ذلك التبويب المميز. إليك الرائج.",
     "featuredNavigationEndedDescription": "هذا الفيديو ما زال موجوداً، لكنه لم يعد ضمن نطاق التبويب المُحمَّل.",

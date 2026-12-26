@@ -1006,6 +1006,7 @@
     "searchPrefix": "Carian: {{query}}",
     "searchResults": "Hasil carian",
     "authorVideos": "Video {{name}}",
+    "moreFromCreator": "Lagi daripada {{name}}",
     "featuredVideos": "Video pilihan",
     "featuredTabWrappedDescription": "Tab pilihan itu sudah tamat. Ini Trending.",
     "featuredNavigationEndedDescription": "Video ini masih ada, tetapi sudah tiada dalam bahagian tab yang dimuatkan.",

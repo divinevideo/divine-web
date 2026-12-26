@@ -47,6 +47,7 @@ vi.mock('@/hooks/useVideoSocialMetrics', () => ({
 vi.mock('@/hooks/useOptimisticLike', () => ({ useOptimisticLike: () => ({ toggleLike: vi.fn() }) }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
+vi.mock('@/components/MoreFromCreator', () => ({ MoreFromCreator: ({ creatorName }: { creatorName: string }) => <p>More from {creatorName}</p> }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: function VideoCard({ video }: { video: { id: string } }) {
     useProtectedMinorStatus();

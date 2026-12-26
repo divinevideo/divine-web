@@ -1013,6 +1013,7 @@
     "searchPrefix": "Busca: {{query}}",
     "searchResults": "Resultados da busca",
     "authorVideos": "Vídeos de {{name}}",
+    "moreFromCreator": "Mais de {{name}}",
     "featuredVideos": "Vídeos em destaque",
     "featuredTabWrappedDescription": "Essa aba em destaque acabou. Aqui está Em alta.",
     "featuredNavigationEndedDescription": "Esse vídeo continua aqui, mas não está mais na parte carregada da aba.",

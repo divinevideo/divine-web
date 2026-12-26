@@ -1006,6 +1006,7 @@
     "searchPrefix": "Arama: {{query}}",
     "searchResults": "Arama sonuçları",
     "authorVideos": "{{name}} kullanıcısının videoları",
+    "moreFromCreator": "{{name}} kullanıcısından daha fazlası",
     "featuredVideos": "Öne çıkan videolar",
     "featuredTabWrappedDescription": "O öne çıkan sekme sona erdi. İşte Gundemdekiler.",
     "featuredNavigationEndedDescription": "Bu video hâlâ burada ama artık sekmenin yüklenen bölümünde değil.",

@@ -1006,6 +1006,7 @@
     "searchPrefix": "Sök: {{query}}",
     "searchResults": "Sökresultat",
     "authorVideos": "{{name}}s videor",
+    "moreFromCreator": "Mer från {{name}}",
     "featuredVideos": "Utvalda videor",
     "featuredTabWrappedDescription": "Den utvalda fliken är slut. Här är Trendande.",
     "featuredNavigationEndedDescription": "Videon finns kvar, men den ligger inte längre i flikens laddade del.",

@@ -1006,6 +1006,7 @@
     "searchPrefix": "Hanap: {{query}}",
     "searchResults": "Resulta ng paghahanap",
     "authorVideos": "Mga loop ni {{name}}",
+    "moreFromCreator": "Iba pa mula kay {{name}}",
     "featuredVideos": "Mga featured na loop",
     "featuredTabWrappedDescription": "Tapos na 'yung featured tab. Eto ang Sumisikat.",
     "featuredNavigationEndedDescription": "Nandiyan pa 'yung loop, pero wala na sa na-load na bahagi ng tab.",

@@ -1006,6 +1006,7 @@
     "searchPrefix": "검색: {{query}}",
     "searchResults": "검색 결과",
     "authorVideos": "{{name}}님의 비디오",
+    "moreFromCreator": "{{name}}님의 다른 비디오",
     "featuredVideos": "추천 비디오",
     "featuredTabWrappedDescription": "그 추천 탭은 끝났어요. 인기를 보여드릴게요.",
     "featuredNavigationEndedDescription": "이 비디오는 아직 있지만, 불러온 탭 범위에는 더 이상 없어요.",

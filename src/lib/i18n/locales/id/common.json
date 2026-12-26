@@ -1006,6 +1006,7 @@
     "searchPrefix": "Cari: {{query}}",
     "searchResults": "Hasil pencarian",
     "authorVideos": "Video {{name}}",
+    "moreFromCreator": "Lainnya dari {{name}}",
     "featuredVideos": "Video unggulan",
     "featuredTabWrappedDescription": "Tab unggulan itu sudah selesai. Ini Sedang tren.",
     "featuredNavigationEndedDescription": "Video ini masih ada, tapi sudah tidak ada di bagian tab yang dimuat.",
