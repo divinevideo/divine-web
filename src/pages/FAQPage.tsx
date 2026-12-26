@@ -528,7 +528,7 @@ export function FAQPage() {
                   </p>
                   <p><strong>What if my membership ends?</strong></p>
                   <p>
-                    Links you made with a proof post aren't affected. Links that need Divine Confirmation stop counting as verified until you renew.
+                    Links you made with a proof post aren't affected. Once Divine Confirmation is required, links you make by signing in stop counting as verified while your membership has ended, and count again when you renew. You don't need to sign in again.
                   </p>
                   <p>
                     Supporting Divine doesn't link anything for you, and a Supporter badge isn't identity verification. Divine Confirmation shows that accounts belong together. It doesn't check your legal name.
