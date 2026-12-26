@@ -323,7 +323,7 @@ async function routeRequest(event) {
   // Link-preview bots, and searches whose page can't render, get the OG cards below.
   if (isSearchEngine) {
     try {
-      const pageResponse = await handleSearchEnginePage(event, request, url, funnelcakeTarget);
+      const pageResponse = await handleSearchEnginePage(request, url, funnelcakeTarget);
       if (pageResponse) return pageResponse;
     } catch (err) {
       console.error('Search engine page error:', err.message, err.stack);
@@ -1601,11 +1601,11 @@ async function fetchVideoList(funnelcakeTarget, path) {
  * Full category and creator pages for search engines. Returns null for other
  * paths, and when the page can't render, so the OG cards can answer instead.
  */
-async function handleSearchEnginePage(event, request, url, funnelcakeTarget) {
+async function handleSearchEnginePage(request, url, funnelcakeTarget) {
   const [, section, rawId, ...rest] = url.pathname.replace(/\/$/, '').split('/');
   if (rest.length > 0) return null;
   if (section === 'category') {
-    return await handleCategoryPage(event, request, decodeRouteId(rawId ?? '').toLowerCase(), funnelcakeTarget);
+    return await handleCategoryPage(request, decodeRouteId(rawId ?? '').toLowerCase(), funnelcakeTarget);
   }
   if (section === 'profile' && rawId) {
     return await handleApexProfilePage(request, rawId, funnelcakeTarget);
@@ -1617,69 +1617,60 @@ async function handleSearchEnginePage(event, request, url, funnelcakeTarget) {
  * Category page, or the category index when no name is given. Only names the
  * API lists reach the video query and the KV cache, so made-up paths stay cheap.
  */
-async function handleCategoryPage(event, request, name, funnelcakeTarget) {
+async function handleCategoryPage(request, name, funnelcakeTarget) {
   const staticAssets = await getStaticAssets();
   if (!staticAssets) return null;
 
-  const CACHE_KEY = `page:category:${name}`;
+  const CACHE_KEY = `page:category:${funnelcakeTarget.apiHost}:${name}`;
   const CACHE_TTL = 1800;
-  const STALE_MAX_AGE = 3600;
+  const EMPTY_TTL = 300;
   const assetKey = getStaticAssetCacheKey(staticAssets);
   const contentStore = new KVStore('divine-web-content');
   const respond = (html) => compressHtmlResponse(html, request, createEdgeTemplateHeaders({
     cacheControl: 'public, s-maxage=300, stale-while-revalidate=300',
   }));
 
-  let staleHtml = null;
   try {
     const cached = await contentStore.get(CACHE_KEY);
     const entry = cached ? JSON.parse(await cached.text()) : null;
-    const age = Math.floor(Date.now() / 1000) - entry?.timestamp;
-    if (entry?.html && entry.assetKey === assetKey) {
-      if (age < CACHE_TTL) return respond(entry.html);
-      if (age < STALE_MAX_AGE) staleHtml = entry.html;
+    if (entry?.assetKey === assetKey) {
+      const age = Math.floor(Date.now() / 1000) - entry.timestamp;
+      if (entry.html && age < CACHE_TTL) return respond(entry.html);
+      if (!entry.html && age < EMPTY_TTL) return null;
     }
   } catch (e) {
     console.error('Category page cache read error:', e.message);
   }
 
-  const refresh = async () => {
-    const categories = await fetchCategoriesMetadata(funnelcakeTarget);
-    if (!Array.isArray(categories) || categories.length === 0) return null;
+  const categories = await fetchCategoriesMetadata(funnelcakeTarget);
+  if (!Array.isArray(categories) || categories.length === 0) return null;
 
-    const category = name ? categories.find((entry) => entry.name === name) : null;
-    let videos = [];
-    if (name) {
-      if (!category) return null;
-      const listed = await fetchVideoList(
-        funnelcakeTarget,
-        `/api/videos?category=${encodeURIComponent(name)}&sort=trending&limit=24`,
-      );
-      videos = (listed ?? []).filter(canPreviewFeedVideo);
-      if (videos.length === 0) return null;
-    }
-
-    const html = renderCategoryPage({ category, categories, videos, staticAssets });
-    try {
-      await contentStore.put(CACHE_KEY, JSON.stringify({
-        html,
-        timestamp: Math.floor(Date.now() / 1000),
-        assetKey,
-      }));
-    } catch (e) {
-      console.error('Category page cache write error:', e.message);
-    }
-    return html;
-  };
-
-  if (staleHtml) {
-    event.waitUntil(refresh().catch((e) => {
-      console.error('Background category refresh failed:', e.message);
-    }));
-    return respond(staleHtml);
+  const category = name ? categories.find((entry) => entry.name === name) : null;
+  let videos = [];
+  if (name) {
+    if (!category) return null;
+    // These rows carry content warnings only when sticker_tags is requested.
+    const listed = await fetchVideoList(
+      funnelcakeTarget,
+      `/api/videos?category=${encodeURIComponent(name)}&sort=trending&limit=24&include=sticker_tags`,
+    );
+    videos = (listed ?? []).filter(canPreviewFeedVideo);
   }
 
-  const html = await refresh();
+  // An empty result is stored too: it replaces a page whose videos are gone, and
+  // keeps crawlers from repeating a query that fails.
+  const html = name && videos.length === 0
+    ? null
+    : renderCategoryPage({ category, categories, videos, staticAssets });
+  try {
+    await contentStore.put(CACHE_KEY, JSON.stringify({
+      html,
+      timestamp: Math.floor(Date.now() / 1000),
+      assetKey,
+    }));
+  } catch (e) {
+    console.error('Category page cache write error:', e.message);
+  }
   return html ? respond(html) : null;
 }
 
@@ -1705,12 +1696,12 @@ async function getProfileCanonicalUrl(pubkey, nip05) {
 }
 
 /**
- * Creator page at `/profile/<npub or hex pubkey>`. Not kept in KV, so a
- * removed profile or video is gone as soon as the API stops returning it.
+ * Creator page at `/profile/<npub>`. Other spellings of the key are left to
+ * the app. Not kept in KV, so removals show once the edge copy expires.
  */
 async function handleApexProfilePage(request, id, funnelcakeTarget) {
-  const pubkey = /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : decodeNpubToHex(id);
-  if (!pubkey || !profilePath(pubkey)) return null;
+  const pubkey = decodeNpubToHex(id);
+  if (!pubkey || profilePath(pubkey) !== `/profile/${id}`) return null;
 
   const staticAssets = await getStaticAssets();
   if (!staticAssets) return null;
@@ -1719,9 +1710,10 @@ async function handleApexProfilePage(request, id, funnelcakeTarget) {
     fetchProfileMetadata(pubkey, funnelcakeTarget),
     fetchVideoList(funnelcakeTarget, `/api/users/${pubkey}/videos?limit=24`),
   ]);
-  if (!data || !listed) return null;
-
+  if (!data) return null;
   const isVanished = data.has_vanish_request === true;
+  if (!isVanished && !listed) return null;
+
   const profile = (!isVanished && data.profile) || {};
   const videos = isVanished ? [] : listed.filter(canPreviewFeedVideo);
   const html = renderProfilePage({
@@ -1737,7 +1729,10 @@ async function handleApexProfilePage(request, id, funnelcakeTarget) {
     },
     videos,
     staticAssets,
-    canonicalUrl: await getProfileCanonicalUrl(pubkey, profile.nip05),
+    // A noindex page must not name another page as its canonical.
+    canonicalUrl: videos.length > 0
+      ? await getProfileCanonicalUrl(pubkey, profile.nip05)
+      : `https://divine.video${profilePath(pubkey)}`,
     injectUser: false,
   });
 
@@ -1756,8 +1751,9 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
     }
 
     const profileMeta = await fetchProfileMetadata(pubkey, funnelcakeTarget);
-    const profile = profileMeta?.profile || {};
-    const stats = profileMeta?.stats || {};
+    const isVanished = profileMeta?.has_vanish_request === true;
+    const profile = (!isVanished && profileMeta?.profile) || {};
+    const stats = (!isVanished && profileMeta?.stats) || {};
     const displayName = cleanText(profile.display_name) || cleanText(profile.name) || 'Profile on Divine';
     const about = cleanText(profile.about);
     const videoCount = typeof stats.video_count === 'number' ? stats.video_count : null;
@@ -1782,6 +1778,7 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
         'Vary': CRAWLER_VARY_HEADERS,
+        ...(isVanished ? { 'X-Robots-Tag': 'noindex' } : {}),
       },
     });
   } catch (err) {

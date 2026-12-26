@@ -561,10 +561,12 @@ own canonical URLs. `/discovery` gives search crawlers the Classics page and its
 canonical URL, because the app sends visitors there. When a discovery feed,
 category or creator page can't render, search crawlers get its OG response too,
 rather than the SPA shell's homepage metadata.
-Category pages live in KV for 30 minutes, and up to an hour while a refresh runs.
-Only names that `/api/categories` lists reach the video query, so made-up paths
-add no database reads. Creator pages are not kept in KV, so removed profiles and
-videos drop out as soon as the API stops returning them. Their canonical URL is
+Category pages live in KV for 30 minutes, and an empty or failed result for five,
+so crawlers do not keep repeating a failing query. Only names that
+`/api/categories` lists reach the video query. That query asks for
+`include=sticker_tags`, because category rows carry content warnings only then.
+Creator pages are not kept in KV, so removed profiles and videos drop out when
+the edge copy expires. Their canonical URL is
 the creator's own subdomain when `divine-names` ties that name to the same
 pubkey, and `/profile/:npub` otherwise. Creators with no public videos, and
 accounts with a vanish request, are `noindex`. Browsers still get the SPA shell

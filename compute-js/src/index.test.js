@@ -1588,6 +1588,11 @@ describe('search crawler pages', () => {
 
   afterEach(() => fetchSpy.mockRestore());
 
+  const categoryKey = (name) => `page:category:api.divine.video:${name}`;
+  const ageCategoryEntry = (seconds) => {
+    const entry = JSON.parse(kv.get(categoryKey('comedy')));
+    kv.set(categoryKey('comedy'), JSON.stringify({ ...entry, timestamp: entry.timestamp - seconds }));
+  };
   const requestedPaths = () => fetchSpy.mock.calls.map(([input]) => {
     const { pathname, search } = new URL(input);
     return `${pathname}${search}`;
@@ -1621,7 +1626,7 @@ describe('search crawler pages', () => {
     expect(html).toContain('href="/category/art"');
     expect(html).not.toContain('<video');
     expect(varyTokens(response)).toEqual(expect.arrayContaining(['X-Divine-Client-Class', 'User-Agent']));
-    expect(requestedPaths()).toContain('/api/videos?category=comedy&sort=trending&limit=24');
+    expect(requestedPaths()).toContain('/api/videos?category=comedy&sort=trending&limit=24&include=sticker_tags');
   });
 
   it('answers a repeat category visit from KV', async () => {
@@ -1634,25 +1639,23 @@ describe('search crawler pages', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('serves the stale category page when the refresh fails', async () => {
+  it('drops a cached category page once its videos are gone', async () => {
     await dispatch('/category/comedy', 'divine.video', SEARCH);
-    const entry = JSON.parse(kv.get('page:category:comedy'));
-    kv.set('page:category:comedy', JSON.stringify({ ...entry, timestamp: entry.timestamp - 2700 }));
-    api['/api/videos'] = () => new Response('down', { status: 500 });
+    ageCategoryEntry(1801);
+    api['/api/videos'] = () => Response.json([]);
 
-    const tasks = [];
-    const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH, tasks)).text();
-    await Promise.all(tasks);
+    const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH)).text();
 
-    expect(html).toContain(`href="/video/${videoId}"`);
+    expect(html).not.toContain(videoId);
+    expect(kv.get(categoryKey('comedy'))).not.toContain(videoId);
   });
 
   it('shares one entry between spellings of a category', async () => {
     const html = await (await dispatch('/category/Comedy', 'divine.video', SEARCH)).text();
 
     expect(html).toContain('rel="canonical" href="https://divine.video/category/comedy"');
-    expect(kv.has('page:category:comedy')).toBe(true);
-    expect(kv.has('page:category:Comedy')).toBe(false);
+    expect(kv.has(categoryKey('comedy'))).toBe(true);
+    expect(kv.has(categoryKey('Comedy'))).toBe(false);
   });
 
   it('spends no video query or KV entry on a category that does not exist', async () => {
@@ -1670,7 +1673,21 @@ describe('search crawler pages', () => {
 
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('<title>Comedy Videos - Divine</title>');
-    expect([...kv.keys()].some((key) => key.startsWith('page:category:'))).toBe(false);
+  });
+
+  it('waits five minutes before repeating a category query that failed', async () => {
+    const videoQueries = () => requestedPaths().filter((path) => path.startsWith('/api/videos')).length;
+    api['/api/videos'] = () => new Response('down', { status: 500 });
+    await dispatch('/category/comedy', 'divine.video', SEARCH);
+    await dispatch('/category/comedy', 'divine.video', SEARCH);
+    expect(videoQueries()).toBe(1);
+
+    ageCategoryEntry(301);
+    api['/api/videos'] = () => Response.json([clip]);
+    const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH)).text();
+
+    expect(videoQueries()).toBe(2);
+    expect(html).toContain(`href="/video/${videoId}"`);
   });
 
   it('survives a malformed category escape', async () => {
@@ -1678,12 +1695,40 @@ describe('search crawler pages', () => {
     expect((await dispatch('/category/%E0%A4%A', 'divine.video', SEARCH)).status).toBe(200);
   });
 
-  it('leaves restricted videos off category pages', async () => {
-    api['/api/videos'] = () => Response.json([clip, { ...clip, id: '8'.repeat(64), title: 'Gated', age_restricted: true }]);
+  // Category rows have no age or warning fields; the tags are the only sign.
+  const warned = {
+    ...clip, id: '8'.repeat(64), title: 'Gated',
+    tags: [['content-warning', 'alcohol'], ['l', 'alcohol', 'content-warning']],
+  };
+
+  it('leaves videos with a content warning off category pages', async () => {
+    api['/api/videos'] = () => Response.json([clip, warned]);
     const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH)).text();
 
     expect(html).toContain('Funny clip');
     expect(html).not.toContain('Gated');
+  });
+
+  it('leaves restricted videos off creator pages', async () => {
+    api[`/api/users/${ALICE_PUBKEY}/videos`] = () => Response.json([
+      clip, warned, { ...clip, id: '9'.repeat(64), title: 'Adults only', age_restricted: true },
+    ]);
+    const html = await (await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH)).text();
+
+    expect(html).toContain('Funny clip');
+    expect(html).not.toContain('Gated');
+    expect(html).not.toContain('Adults only');
+  });
+
+  it.each(['/category/comedy', `/profile/${aliceNpub}`])('serves %s to clients the router classed as search', async (path) => {
+    const html = await (await dispatch(path, 'divine.video', { 'X-Divine-Client-Class': 'search' })).text();
+    expect(html).toContain(`href="/video/${videoId}"`);
+  });
+
+  it.each(['/category/comedy', `/profile/${aliceNpub}`])('leaves %s to the app in a browser', async (path) => {
+    publisher.serveRequest = async () => new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html' } });
+    const html = await (await dispatch(path, 'divine.video', { 'User-Agent': 'Mozilla/5.0 Chrome/143.0' })).text();
+    expect(html).not.toContain(videoId);
   });
 
   it('links every category from the index', async () => {
@@ -1701,8 +1746,18 @@ describe('search crawler pages', () => {
     expect(html).not.toContain(`/video/${videoId}`);
   });
 
-  it.each([['npub', aliceNpub], ['hex', ALICE_PUBKEY]])('serves a creator page for a %s link', async (_form, id) => {
-    const response = await dispatch(`/profile/${id}`, 'divine.video', SEARCH);
+  it.each([
+    ['a hex key', ALICE_PUBKEY],
+    ['a wrong checksum', aliceNpub.slice(0, -1) + (aliceNpub.endsWith('q') ? 'p' : 'q')],
+    ['capitals', aliceNpub.toUpperCase()],
+  ])('looks up no videos for a creator link with %s', async (_form, id) => {
+    publisher.serveRequest = async () => new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html' } });
+    await dispatch(`/profile/${id}`, 'divine.video', SEARCH);
+    expect(requestedPaths().some((path) => path.includes('/videos'))).toBe(false);
+  });
+
+  it('serves a creator page', async () => {
+    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
     const html = await response.text();
 
     expect(response.status).toBe(200);
@@ -1721,7 +1776,7 @@ describe('search crawler pages', () => {
     ['the name is unknown', () => kv.delete('user:alice')],
   ])('is its own canonical page when %s', async (_reason, arrange) => {
     arrange();
-    const html = await (await dispatch(`/profile/${ALICE_PUBKEY}`, 'divine.video', SEARCH)).text();
+    const html = await (await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH)).text();
 
     expect(html).toContain(`rel="canonical" href="https://divine.video/profile/${aliceNpub}"`);
   });
@@ -1731,11 +1786,17 @@ describe('search crawler pages', () => {
     const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
 
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
+    expect(await response.text()).toContain(`rel="canonical" href="https://divine.video/profile/${aliceNpub}"`);
   });
 
-  it('does not publish or index someone who asked to vanish', async () => {
+  it.each([
+    ['search engines', SEARCH, 200],
+    ['search engines when the video list fails', SEARCH, 500],
+    ['social bots', SOCIAL, 200],
+  ])('does not show %s someone who asked to vanish', async (_client, headers, status) => {
     api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true });
-    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
+    api[`/api/users/${ALICE_PUBKEY}/videos`] = () => Response.json([clip], { status });
+    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', headers);
     const html = await response.text();
 
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
