@@ -1461,12 +1461,16 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   // Reset primary loaded state when video changes
   useEffect(() => {
     setPrimaryVideoLoaded(false);
-    // A single video has no feed to scroll, so the next feed opened from it starts fresh.
-    if (isRestorations || !showFeedMode) hasScrolledRef.current = false;
+    if (isRestorations) hasScrolledRef.current = false;
     // Mark as loaded after a short delay to allow video to start loading
     const timer = setTimeout(() => setPrimaryVideoLoaded(true), 500);
     return () => clearTimeout(timer);
-  }, [id, isRestorations, showFeedMode]);
+  }, [id, isRestorations]);
+
+  // A single video has no feed to scroll, so the next feed opened from it starts fresh.
+  useEffect(() => {
+    if (!showFeedMode) hasScrolledRef.current = false;
+  }, [showFeedMode]);
 
   // Scroll to the initial video when feed mode loads
   useEffect(() => {
