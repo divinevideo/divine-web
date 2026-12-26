@@ -134,6 +134,7 @@ describe('topPostToPerformance', () => {
     expect(perf.comments).toBe(7);
     expect(perf.reposts).toBe(3);
     expect(perf.totalEngagement).toBe(52);
+    expect(perf.hasEngagementData).toBe(true);
   });
 
   it('renders a placeholder when metadata is missing for the ID', () => {
@@ -145,6 +146,9 @@ describe('topPostToPerformance', () => {
     expect(perf.thumbnail).toBeUndefined();
     expect(perf.views).toBe(5);
     expect(perf.reactions).toBe(0);
+    expect(perf.hasViewData).toBe(true);
+    // Without metadata the counts are unknown, not zero
+    expect(perf.hasEngagementData).toBe(false);
   });
 
   it('treats an explicit zero-view top_post metric as view data', () => {
@@ -209,6 +213,7 @@ describe('buildAnalyticsData', () => {
     expect(data.kpis.totalReactions).toBe(30);
     expect(data.followerCount).toBe(500);
     expect(data.followingCount).toBe(100);
+    expect(data.hasFollowerData).toBe(true);
     expect(data.window).toBe('28d');
     expect(data.topVideos).toHaveLength(2);
     expect(data.topVideos[0].title).toBe('First');
@@ -221,6 +226,7 @@ describe('buildAnalyticsData', () => {
 
     expect(data.followerCount).toBe(0);
     expect(data.followingCount).toBe(0);
+    expect(data.hasFollowerData).toBe(false);
     expect(data.kpis.totalVideos).toBe(0);
     expect(data.topVideos).toEqual([]);
   });

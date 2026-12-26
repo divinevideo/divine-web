@@ -12,6 +12,7 @@ export interface VideoPerformance {
   createdAt: number;
   views: number;
   hasViewData: boolean;
+  hasEngagementData: boolean; // false when the video's metadata could not be fetched
   reactions: number;
   comments: number;
   reposts: number;
@@ -45,6 +46,7 @@ export interface CreatorAnalyticsData {
   topVideos: VideoPerformance[];
   followerCount: number;
   followingCount: number;
+  hasFollowerData: boolean; // false when the creator's profile could not be fetched
   window: CreatorAnalyticsWindow;
   fetchedAt: Date;
 }

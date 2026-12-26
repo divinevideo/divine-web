@@ -44,8 +44,9 @@ export function kpisFromAnalytics(
  * Merge a top_posts entry (id + a metric or two) with the full video record
  * fetched separately via bulk_videos, producing the row shape the UI renders.
  *
- * `videoById` may be missing the entry (deleted/unindexed); in that case
- * the row is rendered with the ID alone and a placeholder title.
+ * `videoById` may be missing the entry (deleted/unindexed, or the bulk
+ * fetch was skipped or failed); in that case the row is rendered with the ID
+ * alone and a placeholder title, and its engagement counts are unknown.
  */
 export function topPostToPerformance(
   post: FunnelcakeCreatorTopPost,
@@ -65,6 +66,7 @@ export function topPostToPerformance(
     createdAt: video?.created_at ?? 0,
     views: views ?? 0,
     hasViewData: post.views != null,
+    hasEngagementData: video !== undefined,
     reactions,
     comments,
     reposts,
@@ -95,6 +97,7 @@ export function buildAnalyticsData(
     topVideos,
     followerCount: profile?.follower_count ?? 0,
     followingCount: profile?.following_count ?? 0,
+    hasFollowerData: profile !== null,
     window: (analytics.window || analytics.period || '30d') as CreatorAnalyticsWindow,
     fetchedAt: new Date(),
   };
