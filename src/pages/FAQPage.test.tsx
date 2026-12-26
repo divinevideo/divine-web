@@ -197,4 +197,37 @@ describe('FAQPage', () => {
     expect(prerenderedFaq).toMatch(/preserved part of Vine through Internet Archive efforts/i);
     expect(prerenderedFaq).toMatch(/may not be part of\s+what we restored/i);
   });
+
+  it('gives the same Divine Confirmation answer on the page and in the prerendered copy', () => {
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /is divine confirmation included if i'm a divine supporter\?/i }),
+    );
+
+    const answer = screen.getByRole('region', { name: /is divine confirmation included/i });
+    expect(answer).toHaveTextContent(/comes with your supporter membership/i);
+    // Linking stays possible without paying.
+    expect(answer).toHaveTextContent(/anyone can link an account for free with a proof post/i);
+
+    // Visitors are served the prerendered file, so it has to say the same thing.
+    const prerendered = new DOMParser().parseFromString(
+      readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
+      'text/html',
+    );
+    const lines = (element: Element | null) =>
+      [...(element?.querySelectorAll('p, li') ?? [])].map((line) =>
+        line.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+    const prerenderedAnswer = prerendered.querySelector('#divine-confirmation');
+    expect(prerenderedAnswer?.querySelector('summary')?.textContent).toBe(
+      "Is Divine Confirmation included if I'm a Divine Supporter?",
+    );
+    expect(lines(answer).length).toBeGreaterThan(0);
+    expect(lines(prerenderedAnswer)).toEqual(lines(answer));
+  });
 });
