@@ -328,6 +328,17 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  // A card skipped by content-visibility must keep its real square size, so a
+  // remounted grid (Back from a video) restores scroll to the same tile at any column width.
+  it('sizes every skipped grid card as a square from its column width, not a fixed height', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'tile-a' }), makeVideo({ id: 'tile-b' })]} />);
+
+    for (const card of screen.getAllByTestId('video-grid-item')) {
+      expect(card).toHaveClass('[content-visibility:auto]', 'aspect-square');
+      expect(card.className).not.toMatch(/contain-intrinsic-size/);
+    }
+  });
+
   it('shows a tile’s metadata only while it is hovered, even if its media was covered during the hover', () => {
     const tileA = makeVideo({ id: 'tile-a', content: 'Tile A caption' });
     const tileB = makeVideo({ id: 'tile-b', content: 'Tile B caption' });

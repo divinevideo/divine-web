@@ -335,7 +335,7 @@ const VideoGridTile = memo(function VideoGridTile({
 
   return (
     <Card
-      className="overflow-hidden cursor-pointer transition-transform hover:scale-105 group [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
+      className="overflow-hidden cursor-pointer transition-transform hover:scale-105 group aspect-square [content-visibility:auto]"
       data-testid="video-grid-item"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
