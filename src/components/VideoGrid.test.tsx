@@ -309,6 +309,26 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('shows a tile’s metadata only while it is hovered, even if its media was covered during the hover', () => {
+    const tileA = makeVideo({ id: 'tile-a', content: 'Tile A caption' });
+    const tileB = makeVideo({ id: 'tile-b', content: 'Tile B caption' });
+    const { rerender } = renderGrid(<VideoGrid videos={[tileA, tileB]} />);
+    const [cardA, cardB] = screen.getAllByTestId('video-grid-item');
+
+    fireEvent.mouseEnter(cardA);
+    expect(screen.getByTestId('metadata-overlay-tile-a')).toBeInTheDocument();
+
+    rerender(<MemoryRouter><VideoGrid videos={[{ ...tileA, contentWarnings: ['flashing-lights'] }, tileB]} /></MemoryRouter>);
+    fireEvent.mouseLeave(cardA);
+    fireEvent.mouseEnter(cardB);
+    rerender(<MemoryRouter><VideoGrid videos={[tileA, tileB]} /></MemoryRouter>);
+
+    expect(screen.queryByTestId('metadata-overlay-tile-a')).not.toBeInTheDocument();
+    expect(screen.getByTestId('metadata-overlay-tile-b')).toBeInTheDocument();
+    fireEvent.mouseLeave(cardB);
+    expect(screen.queryByTestId('metadata-overlay-tile-b')).not.toBeInTheDocument();
+  });
+
   it('names a tile’s content warning instead of loading its media, and still links to the video', () => {
     renderGrid(<VideoGrid videos={[makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'] })]} />);
 

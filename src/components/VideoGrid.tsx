@@ -228,8 +228,8 @@ const VideoGridTile = memo(function VideoGridTile({
   };
 
   const handleMouseLeave = () => {
-    if (isMediaCovered) return;
     setIsHovered(false);
+    if (isMediaCovered) return;
     if (thumbnailFailed) {
       const videoEl = videoRefs.current.get(video.id);
       if (videoEl) {
