@@ -1720,6 +1720,27 @@ describe('search crawler pages', () => {
     expect(html).not.toContain('Adults only');
   });
 
+  it('leaves restricted videos off the creator subdomain that search engines are sent to', async () => {
+    api[`/api/users/${ALICE_PUBKEY}/videos`] = () => Response.json([clip, warned]);
+    const response = await dispatch('/', 'alice.divine.video', SEARCH);
+    const html = await response.text();
+
+    expect(response.headers.get('X-Robots-Tag')).toBeNull();
+    expect(html).toContain('Alice Loops');
+    expect(html).toContain('Funny clip');
+    expect(html).not.toContain('Gated');
+  });
+
+  it('does not show someone who asked to vanish on their subdomain', async () => {
+    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true });
+    const response = await dispatch('/', 'alice.divine.video', SEARCH);
+    const html = await response.text();
+
+    expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
+    expect(html).not.toContain('Alice Loops');
+    expect(html).not.toContain(videoId);
+  });
+
   it.each(['/category/comedy', `/profile/${aliceNpub}`])('serves %s to clients the router classed as search', async (path) => {
     const html = await (await dispatch(path, 'divine.video', { 'X-Divine-Client-Class': 'search' })).text();
     expect(html).toContain(`href="/video/${videoId}"`);

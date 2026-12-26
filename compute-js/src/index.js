@@ -1056,6 +1056,8 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   } catch (e) {
     console.error('Failed to fetch profile from Funnelcake:', e.message);
   }
+  const isVanished = profileData?.has_vanish_request === true;
+  if (isVanished) profileData = null;
 
   // Find the apex domain from the current hostname (use hostnameToUse for subdomain requests)
   let apexDomain = 'dvine.video';
@@ -1096,10 +1098,10 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   };
 
   // Fetch user's videos for the profile page
-  const userVideos = (await fetchVideoList(
-    funnelcakeTarget,
-    `/api/users/${userData.pubkey}/videos?limit=12`,
-  )) ?? [];
+  const listed = isVanished
+    ? null
+    : await fetchVideoList(funnelcakeTarget, `/api/users/${userData.pubkey}/videos?limit=12`);
+  const userVideos = (listed ?? []).filter(canPreviewFeedVideo);
 
   // Render full edge-templated profile page
   const staticAssets = await getStaticAssets();
@@ -1124,6 +1126,7 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
       subdomain,
       varyByUserAgent: !isVanitySubdomain,
+      noindex: isVanished,
     }),
   );
 }
