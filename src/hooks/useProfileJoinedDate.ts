@@ -116,7 +116,12 @@ export function useProfileJoinedDate(
           if (oldestVideo) {
             let joinedTimestamp = oldestVideo.created_at;
 
-            if (oldestVideo.platform === 'vine' || oldestVideo.classic === true) {
+            // The original Vine timestamp needs a single-video lookup, which
+            // answers to the videos breaker. Without it, keep created_at.
+            if (
+              (oldestVideo.platform === 'vine' || oldestVideo.classic === true)
+              && isFunnelcakeAvailable(apiUrl, 'videos')
+            ) {
               const fullVideo = await fetchVideoById(apiUrl, oldestVideo.id, pubkey, signal);
               const originalVineTimestamp = getOriginalVineTimestampFromRawVideo(fullVideo);
               if (originalVineTimestamp) {
