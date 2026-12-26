@@ -134,7 +134,9 @@ describe('topPostToPerformance', () => {
     expect(perf.comments).toBe(7);
     expect(perf.reposts).toBe(3);
     expect(perf.totalEngagement).toBe(52);
-    expect(perf.hasEngagementData).toBe(true);
+    expect(perf.hasReactionData).toBe(true);
+    expect(perf.hasCommentData).toBe(true);
+    expect(perf.hasRepostData).toBe(true);
   });
 
   it('renders a placeholder when metadata is missing for the ID', () => {
@@ -148,7 +150,9 @@ describe('topPostToPerformance', () => {
     expect(perf.reactions).toBe(0);
     expect(perf.hasViewData).toBe(true);
     // Without metadata the counts are unknown, not zero
-    expect(perf.hasEngagementData).toBe(false);
+    expect(perf.hasReactionData).toBe(false);
+    expect(perf.hasCommentData).toBe(false);
+    expect(perf.hasRepostData).toBe(false);
   });
 
   it('treats an explicit zero-view top_post metric as view data', () => {
@@ -157,6 +161,20 @@ describe('topPostToPerformance', () => {
 
     expect(perf.views).toBe(0);
     expect(perf.hasViewData).toBe(true);
+  });
+
+  it('marks each engagement count known only when the metadata carries it', () => {
+    const post: FunnelcakeCreatorTopPost = { id: 'v3', views: 10 };
+    const video = makeVideo({ id: 'v3', title: 'Partial', comments: 0, embedded_reposts: 4 });
+
+    const perf = topPostToPerformance(post, new Map([[video.id, video]]));
+
+    // A genuine zero is known; an absent count is not
+    expect(perf.hasCommentData).toBe(true);
+    expect(perf.comments).toBe(0);
+    expect(perf.hasRepostData).toBe(true);
+    expect(perf.reposts).toBe(4);
+    expect(perf.hasReactionData).toBe(false);
   });
 
   it('falls back to embedded_* counts when canonical fields are absent', () => {
@@ -229,5 +247,15 @@ describe('buildAnalyticsData', () => {
     expect(data.hasFollowerData).toBe(false);
     expect(data.kpis.totalVideos).toBe(0);
     expect(data.topVideos).toEqual([]);
+  });
+
+  it('marks the follower count known only when the profile carries it', () => {
+    const pubkeyOnly: FunnelcakeProfile = { pubkey: 'pk-1' };
+    expect(buildAnalyticsData(makeAnalytics(), [], pubkeyOnly).hasFollowerData).toBe(false);
+
+    const noFollowers: FunnelcakeProfile = { pubkey: 'pk-1', follower_count: 0 };
+    const data = buildAnalyticsData(makeAnalytics(), [], noFollowers);
+    expect(data.hasFollowerData).toBe(true);
+    expect(data.followerCount).toBe(0);
   });
 });

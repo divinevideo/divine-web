@@ -101,4 +101,48 @@ describe('AnalyticsPage', () => {
     expect(row).toHaveTextContent('95');
     expect(row).not.toHaveTextContent('0');
   });
+
+  it('shows each known per-post count, including a genuine zero, and hides the unknown ones', () => {
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) }, isAuthPending: false });
+    const analytics = {
+      total_views: 95,
+      total_loops: 0,
+      total_watch_time: 0,
+      unique_viewers: 0,
+      period: '30d',
+      pubkey: 'a'.repeat(64),
+      window: '30d',
+      summary: { video_count: 1, views: 95, reactions: 7, comments: 0, reposts: 0, has_view_data: true },
+      timeseries: { daily_views: [], daily_interactions: [], daily_follows: [] },
+      top_posts: [{ id: 'only-post', views: 95 }],
+    } as FunnelcakeCreatorAnalyticsResponse;
+    // The profile has no follower count, and the video only a comment count
+    mockAnalyticsData.current = buildAnalyticsData(
+      analytics,
+      [{
+        id: 'only-post',
+        pubkey: 'a'.repeat(64),
+        created_at: 1700000000,
+        kind: 34236,
+        d_tag: 'd-1',
+        title: 'Partial',
+        video_url: 'https://example.com/video.mp4',
+        comments: 0,
+      }],
+      { pubkey: 'a'.repeat(64) },
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/analytics']}>
+        <Routes>
+          <Route path="/analytics" element={<AnalyticsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('analyticsPage.followers').parentElement!).toHaveTextContent('--');
+    expect(screen.getByTestId('top-video-comments')).toHaveTextContent('0');
+    expect(screen.queryByTestId('top-video-reactions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('top-video-reposts')).not.toBeInTheDocument();
+  });
 });

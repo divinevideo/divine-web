@@ -118,21 +118,23 @@ function TopVideoRow({ video, rank }: { video: VideoPerformance; rank: number })
               {formatCompact(video.views)}
             </span>
           )}
-          {video.hasEngagementData && (
-            <>
-              <span className="flex items-center gap-1">
-                <Heart className="h-3 w-3" />
-                {formatCompact(video.reactions)}
-              </span>
-              <span className="flex items-center gap-1">
-                <MessageCircle className="h-3 w-3" />
-                {formatCompact(video.comments)}
-              </span>
-              <span className="flex items-center gap-1">
-                <Repeat2 className="h-3 w-3" />
-                {formatCompact(video.reposts)}
-              </span>
-            </>
+          {video.hasReactionData && (
+            <span className="flex items-center gap-1" data-testid="top-video-reactions">
+              <Heart className="h-3 w-3" />
+              {formatCompact(video.reactions)}
+            </span>
+          )}
+          {video.hasCommentData && (
+            <span className="flex items-center gap-1" data-testid="top-video-comments">
+              <MessageCircle className="h-3 w-3" />
+              {formatCompact(video.comments)}
+            </span>
+          )}
+          {video.hasRepostData && (
+            <span className="flex items-center gap-1" data-testid="top-video-reposts">
+              <Repeat2 className="h-3 w-3" />
+              {formatCompact(video.reposts)}
+            </span>
           )}
         </div>
       </div>

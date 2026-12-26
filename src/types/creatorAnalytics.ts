@@ -12,7 +12,10 @@ export interface VideoPerformance {
   createdAt: number;
   views: number;
   hasViewData: boolean;
-  hasEngagementData: boolean; // false when the video's metadata could not be fetched
+  // Each false when the video's metadata, or that count in it, is missing
+  hasReactionData: boolean;
+  hasCommentData: boolean;
+  hasRepostData: boolean;
   reactions: number;
   comments: number;
   reposts: number;
@@ -46,7 +49,7 @@ export interface CreatorAnalyticsData {
   topVideos: VideoPerformance[];
   followerCount: number;
   followingCount: number;
-  hasFollowerData: boolean; // false when the creator's profile could not be fetched
+  hasFollowerData: boolean; // false when the profile, or its follower count, is missing
   window: CreatorAnalyticsWindow;
   fetchedAt: Date;
 }
