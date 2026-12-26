@@ -5,7 +5,7 @@ import { parseByteArrayId } from './funnelcakeClient';
 import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import { debugLog } from './debug';
-import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
+import { getProofModeData, getTextTrackRef, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
 import { resolveVideoProof } from '@/lib/proofVerdict';
 import { extractHashtagsFromTags } from '@/lib/hashtag';
@@ -90,6 +90,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   const isVineMigrated = raw.platform === 'vine' || raw.classic === true || taggedPlatform === 'vine' || originPlatform === 'vine';
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
+  const track = fullEvent ? getTextTrackRef(fullEvent) : undefined;
   const fullEventProofMode = fullEvent ? getProofModeData(fullEvent) : undefined;
 
   // Thin list payloads can omit the top-level d_tag while still carrying the
@@ -118,6 +119,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     // Validated before it wins: a truthy but malformed backend hash would
     // otherwise shadow the URL-derived one, and downstream moderation lookups
     // silently no-op on anything that is not 64 hex.
+    ...(raw.mediaHashConflict && { mediaHashConflict: true }),
     sha256: normalizeSha256(raw.sha256) ?? extractSha256FromVideoUrl(raw.video_url),
     ageRestricted: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
     hashtags,
@@ -153,7 +155,8 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     } : undefined,
 
     // Subtitle / text track fields from API
-    textTrackRef: raw.text_track_ref,
+    textTrackRef: raw.text_track_ref ?? track?.ref,
+    textTrackLanguage: track?.language,
     textTrackContent: raw.text_track_content,
 
     // Clickable stickers and the video a reply answers, from the event's tags
@@ -207,6 +210,42 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
   };
 }
 
+// The list owns the combined archive and current counts. A direct response
+// can correct media but omit those totals and captions for the same event.
+export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
+  // A projection may omit the backend verdict. Only reuse verified proof
+  // for the exact event and playable sources it described.
+  const keepProof = !direct.proofVerdict && row.proofVerdict === 'verified'
+    && !direct.mediaHashConflict && !row.mediaHashConflict
+    && direct.pubkey === row.pubkey && direct.kind === row.kind && !!direct.videoUrl
+    && mediaAuthKey({ ...direct, thumbnailUrl: undefined, textTrackRef: undefined })
+      === mediaAuthKey({ ...row, thumbnailUrl: undefined, textTrackRef: undefined });
+  return mergeDuplicateRestrictions({
+    ...direct,
+    ...(keepProof ? { proofVerdict: row.proofVerdict, proofMode: row.proofMode } : {}),
+    navigationIndex: row.navigationIndex ?? direct.navigationIndex,
+    originalVineTimestamp: direct.originalVineTimestamp ?? row.originalVineTimestamp,
+    originalEvent: direct.originalEvent ?? row.originalEvent,
+    duration: direct.duration ?? row.duration,
+    dimensions: direct.dimensions ?? row.dimensions,
+    authorName: direct.authorName ?? row.authorName,
+    authorAvatar: direct.authorAvatar ?? row.authorAvatar,
+    title: direct.title ?? row.title,
+    reposts: row.reposts?.length ? row.reposts : direct.reposts,
+    isVineMigrated: direct.isVineMigrated || row.isVineMigrated,
+    origin: direct.origin ?? row.origin,
+    likeCount: row.likeCount ?? direct.likeCount,
+    commentCount: row.commentCount ?? direct.commentCount,
+    repostCount: row.repostCount ?? direct.repostCount,
+    loopCount: row.loopCount ?? direct.loopCount,
+    divineViewCount: row.divineViewCount ?? direct.divineViewCount,
+    seriesCoordinate: direct.seriesCoordinate ?? row.seriesCoordinate,
+    textTrackContent: direct.textTrackContent ?? row.textTrackContent,
+    textTrackRef: direct.textTrackRef ?? row.textTrackRef,
+    textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,
+  }, row);
+}
+
 /**
  * Deduplicate videos by key, preserving stricter moderation flags and any
  * rejected proof verdict for the same event ID from later duplicate rows.
@@ -233,7 +272,10 @@ export function dedupeVideos<T extends ParsedVideoData>(
 /**
  * Transform a Funnelcake API response to an array of ParsedVideoData
  */
-export function transformFunnelcakeResponse(response: FunnelcakeResponse | FunnelcakeVideoRaw[]): ParsedVideoData[] {
+export function transformFunnelcakeResponse(
+  response: FunnelcakeResponse | FunnelcakeVideoRaw[],
+  navigationOffset?: number,
+): ParsedVideoData[] {
   const rawVideos = Array.isArray(response) ? response : response.videos;
 
   if (!Array.isArray(rawVideos)) {
@@ -242,9 +284,12 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
   }
 
   const transformed = rawVideos
-    .map(raw => {
+    .map((raw, index) => {
       try {
-        return transformFunnelcakeVideo(raw);
+        const video = transformFunnelcakeVideo(raw);
+        // Shared links reopen a window in the raw API order, before deduplication.
+        if (video && navigationOffset !== undefined) video.navigationIndex = navigationOffset + index;
+        return video;
       } catch (err) {
         debugLog('[FunnelcakeTransform] Failed to transform video:', err, raw);
         return null;
@@ -270,7 +315,8 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
  */
 export function transformToVideoPage(
   response: FunnelcakeResponse | FunnelcakeVideoRaw[],
-  cursorType: 'timestamp' | 'offset' | 'cursor' = 'timestamp'
+  cursorType: 'timestamp' | 'offset' | 'cursor' = 'timestamp',
+  navigationOffset?: number,
 ): {
   videos: ParsedVideoData[];
   /**
@@ -287,7 +333,7 @@ export function transformToVideoPage(
   rawCursor?: string;
   hasMore: boolean;
 } {
-  const videos = transformFunnelcakeResponse(response);
+  const videos = transformFunnelcakeResponse(response, navigationOffset);
   const rawRows = Array.isArray(response) ? response : response.videos;
   const fetchedRows = Array.isArray(rawRows) ? rawRows.length : 0;
 

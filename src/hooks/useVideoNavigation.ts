@@ -92,11 +92,12 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   );
 
   // Fetch videos based on context
-  // Map 'foryou' to 'trending' for WebSocket fallback (foryou only works via Funnelcake API)
+  // The curated and personalized feeds have no relay equivalent. Only look up the exact event on a miss.
   const feedTypeForWebSocket: WebSocketFeedType | undefined = (() => {
     if (!context) return undefined;
     if (isPeopleListContext || isVideoListContext) return 'discovery';
-    if (context.source === 'foryou' || context.source === 'popular') return 'trending';
+    if (context.source === 'foryou' || context.source === 'classics'
+      || context.source === 'popular' || context.source === 'category') return undefined;
     if (context.source === 'search') return 'discovery';
     if (
       context.source === 'hashtag' ||
@@ -104,18 +105,19 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
       context.source === 'discovery' ||
       context.source === 'home' ||
       context.source === 'trending' ||
-      context.source === 'recent' ||
-      context.source === 'classics' ||
-      context.source === 'category'
+      context.source === 'recent'
     ) {
       return context.source;
     }
     return 'discovery';
   })();
   const blockedPubkeys = useFeedBlocklist();
-  const hasFeedContext = Boolean(context && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
+  const hasFeedContext = Boolean(feedTypeForWebSocket && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
   const { data: feedVideos, isLoading: feedVideosLoading } = useVideoEvents({
     feedType: feedTypeForWebSocket,
+    ...(context?.sortMode && context.sortMode !== 'relevance'
+      && ['hot', 'top', 'rising', 'controversial', 'classic'].includes(context.sortMode)
+      && { sortMode: context.sortMode }),
     hashtag: context?.hashtag,
     pubkey: context?.pubkey,
     limit: 50,

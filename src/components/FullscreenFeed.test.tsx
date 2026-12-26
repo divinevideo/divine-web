@@ -456,6 +456,35 @@ describe('FullscreenFeed', () => {
     expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active', 'true');
   });
 
+  it('keeps the verified route slot for history, auto-advance and sharing', () => {
+    const videos = [{ ...makeVideo('new'), compilationAnchorId: 'old' }, { ...makeVideo('next'), navigationIndex: 22 }];
+    const onVideoChange = vi.fn();
+    const onAutoAdvanceChange = vi.fn();
+    playbackState.activeId = 'fullscreen:new';
+    const path = '/video/old?source=search&play=compilation&event=old';
+    window.history.replaceState(null, '', path);
+    try {
+      render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()}
+        autoAdvance onVideoChange={onVideoChange} onAutoAdvanceChange={onAutoAdvanceChange} />);
+      expect(screen.getByTestId('fullscreen-item-new')).toHaveAttribute('data-active', 'true');
+      expect(onVideoChange).toHaveBeenLastCalledWith('old', 0);
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+      expect(mockShareDirect).toHaveBeenLastCalledWith({ url: window.location.origin + path });
+      const toggle = screen.getByRole('button', { name: /auto-play/i });
+      fireEvent.click(toggle);
+      fireEvent.click(toggle);
+      expect(onAutoAdvanceChange).toHaveBeenLastCalledWith(true, 0, 'old');
+      fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
+      expect(onVideoChange).toHaveBeenLastCalledWith('next', 1);
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+      const shared = new URL(mockShareDirect.mock.calls.at(-1)![0].url);
+      expect(shared.searchParams.get('event')).toBe('next');
+      expect(shared.searchParams.get('eventIndex')).toBe('22');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('preserves exact event= query parameter when sharing from a compilation started with event=', () => {
     const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
     playbackState.activeId = 'fullscreen:video-a';

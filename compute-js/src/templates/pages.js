@@ -20,7 +20,7 @@ import {
 } from './components.js';
 import { getDiscoveryMeta } from '../../../src/lib/discoveryMeta.ts';
 import { HOME_DESCRIPTION, HOME_TITLE } from '../siteCopy.js';
-import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
+import { hasAgeRestrictedContentWarning, hasAnyContentWarning, needsVideoPageCheck, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 // Strict allowlist of non-media tags permitted in public hydration JSON for
 // age-restricted videos. Excludes d (which is the blob SHA-256 on native
@@ -225,7 +225,9 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, author 
   // Warn-only content warnings keep public crawler metadata, while omitting
   // inline video and unblurred poster media from the browser body until the
   // app renders the viewer reveal step.
-  const detailVideo = hasContentWarning
+  // Bare-ID HTML can outlive the clip. Keep the public metadata but
+  // defer both the poster and the player until the client rechecks it.
+  const detailVideo = hasContentWarning || needsVideoPageCheck(videoId, isLegacyAlias, author)
     ? { ...publicVideo, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : publicVideo;
   const thumbnail = (!isAgeRestricted && video.thumbnail) || DEFAULT_OG_IMAGE_URL;

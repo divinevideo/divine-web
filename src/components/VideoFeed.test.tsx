@@ -689,6 +689,22 @@ describe('VideoFeed', () => {
     );
   });
 
+  it.each(['featured', 'foryou'] as const)('keeps source page positions in %s grid and feed links', feedType => {
+    const rows = [0, 12, 24, 26].map(navigationIndex => ({
+      id: String(navigationIndex), pubkey: 'a'.repeat(64), vineId: String(navigationIndex), navigationIndex,
+    }));
+    mockUseVideoProvider.mockReturnValue({
+      data: { pages: [{ videos: rows }] }, fetchedCount: 4, dataSource: 'funnelcake',
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false, error: null, refetch: vi.fn(),
+    });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType={feedType} viewMode="grid" /></MemoryRouter>);
+    expect(mockVideoGrid.mock.calls.at(-1)?.[0].navigationIndices.get('26')).toBe(26);
+    rerender(<MemoryRouter><VideoFeed feedType={feedType} /></MemoryRouter>);
+    expect(mockVideoCardWithMetrics).toHaveBeenCalledWith(expect.objectContaining({
+      video: expect.objectContaining({ id: '26' }), index: 3, navigationIndex: 26,
+    }));
+  });
+
   it('passes featured tab context to grid cards', () => {
     render(
       <MemoryRouter initialEntries={['/discovery/seasonal-theme']}>

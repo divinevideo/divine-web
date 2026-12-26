@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
+import type { ParsedVideoData } from '@/types/video';
 
 const mockRegisterVideo = vi.fn();
 const mockUnregisterVideo = vi.fn();
@@ -60,6 +61,7 @@ vi.mock('@/hooks/useAdultVerification', () => ({
     getAuthHeader: vi.fn().mockResolvedValue(null),
   })),
   checkMediaAuth: vi.fn().mockResolvedValue({ authorized: true, status: 200 }),
+  fetchWithAuth: vi.fn(),
 }));
 
 vi.mock('@/hooks/useVideoMetricsTracker', () => ({
@@ -132,6 +134,7 @@ vi.mock('hls.js', () => {
   return {
     default: Object.assign(HlsMock, {
       isSupported: hlsTestState.isSupported,
+      DefaultConfig: { loader: class {} },
       Events: { MANIFEST_PARSED: 'hlsManifestParsed', ERROR: 'hlsError' },
       ErrorDetails: { MANIFEST_LOAD_ERROR: 'manifestLoadError' },
     }),
@@ -214,6 +217,87 @@ describe('VideoPlayer', () => {
       render(<VideoPlayer videoId={'a'.repeat(64)} src="https://example.com/video.mp4" />);
       await act(async () => { await vi.dynamicImportSettled(); });
       expect(hlsTestState.moduleLoaded).toBe(false);
+    });
+
+    it('reports playback when a prepared GIF becomes active so the card can remove its poster', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const playback = useVideoPlayback();
+      const onPlaybackStarted = vi.fn();
+      const props = { videoId: 'gif', src: 'https://example.com/clip.gif', prepareMedia: true, onPlaybackStarted };
+      const view = render(<VideoPlayer {...props} />);
+      fireEvent.load(view.container.querySelector('img')!);
+      expect(onPlaybackStarted).not.toHaveBeenCalled();
+      vi.mocked(useVideoPlayback).mockReturnValue({ ...playback, activeVideoId: 'gif' });
+      view.rerender(<VideoPlayer {...props} />);
+      await waitFor(() => expect(onPlaybackStarted).toHaveBeenCalledOnce());
+    });
+
+    it('renders a GIF with its full query and fragment', () => {
+      const src = 'https://example.com/clip.GIF?version=2#preview';
+      const view = render(<VideoPlayer videoId="gif" src={src} />);
+      expect(view.container.querySelector('img')).toHaveAttribute('src', src);
+    });
+
+    it.each([false, true])('recovers a refused GIF for a viewer with verification %s', async isVerified => {
+      const { useAdultVerification, checkMediaAuth, fetchWithAuth } = await import('@/hooks/useAdultVerification');
+      const src = 'https://media.divine.video/clip.gif?v=2';
+      const getAuthHeader = vi.fn().mockResolvedValue('Nostr signed');
+      const verification = { ...useAdultVerification(), isVerified, getAuthHeader };
+      vi.mocked(checkMediaAuth).mockResolvedValueOnce({ authorized: false, status: 403 });
+      vi.mocked(fetchWithAuth).mockResolvedValue(new Response(new Blob(['gif'], { type: 'image/gif' })));
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:gif');
+      const refused = vi.fn();
+      const restore = vi.mocked(useAdultVerification).getMockImplementation();
+      vi.mocked(useAdultVerification).mockReturnValue(verification);
+      try {
+        const view = render(<VideoPlayer videoId="gif" src={src} onAuthRequired={refused} />);
+        fireEvent.error(view.container.querySelector('img')!);
+        await waitFor(() => expect(refused).toHaveBeenCalledWith(src));
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('gif');
+        if (isVerified) {
+          await waitFor(() => expect(view.container.querySelector('img')).toHaveAttribute('src', 'blob:gif'));
+          expect(fetchWithAuth).toHaveBeenCalledWith(src, 'Nostr signed');
+          expect(getAuthHeader).toHaveBeenCalledTimes(1);
+        } else {
+          expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
+          expect(getAuthHeader).not.toHaveBeenCalled();
+        }
+      } finally {
+        vi.mocked(checkMediaAuth).mockReset();
+        if (restore) vi.mocked(useAdultVerification).mockImplementation(restore);
+      }
+    });
+
+    it.each([true, false])('defers an inactive GIF until preparation (restricted %s)', async restricted => {
+      const { useAdultVerification, fetchWithAuth } = await import('@/hooks/useAdultVerification');
+      const getAuthHeader = vi.fn().mockResolvedValue('Nostr signed');
+      const restore = vi.mocked(useAdultVerification).getMockImplementation();
+      vi.mocked(useAdultVerification).mockReturnValue({ ...useAdultVerification(), isVerified: true, getAuthHeader });
+      const src = 'https://media.divine.video/clip.gif?v=3';
+      const videoData = { id: 'idle', videoUrl: src, ageRestricted: restricted } as ParsedVideoData;
+      vi.mocked(fetchWithAuth).mockResolvedValue(new Response(new Blob(['gif'], { type: 'image/gif' })));
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:idle');
+      try {
+        const props = { videoId: 'idle', src, manageVisibility: false, videoData };
+        const view = render(<VideoPlayer {...props} prepareMedia={false} />);
+        expect(getAuthHeader).not.toHaveBeenCalled();
+        expect(view.container.querySelector('img')).toBeNull();
+        view.rerender(<VideoPlayer {...props} prepareMedia />);
+        await waitFor(() => expect(view.container.querySelector('img')).toHaveAttribute('src', restricted ? 'blob:idle' : src));
+        expect(getAuthHeader).toHaveBeenCalledTimes(restricted ? 1 : 0);
+      } finally {
+        if (restore) vi.mocked(useAdultVerification).mockImplementation(restore);
+      }
+    });
+
+    it('does not probe or sign failed GIFs on another origin', async () => {
+      const { checkMediaAuth, fetchWithAuth } = await import('@/hooks/useAdultVerification');
+      const view = render(<VideoPlayer videoId="external" src="https://media.divine.video:8443/clip.gif" />);
+      fireEvent.error(view.container.querySelector('img')!);
+      await act(async () => {});
+      expect(checkMediaAuth).not.toHaveBeenCalled();
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+      expect(localStorage.getItem('discovered-age-restricted-video-ids')).toBeNull();
     });
 
     it('does not attach HLS after a player unmounts during runtime loading', async () => {
@@ -1036,14 +1120,89 @@ describe('VideoPlayer', () => {
   });
 
   describe('protected media auth failures', () => {
-    it('removes both posters when verified HLS playback needs a retry', async () => {
+    it.each(['responseURL', 'url'])('uses the final HLS response origin from %s on a redirect', async field => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const verification = { ...useAdultVerification(), isVerified: true };
+      const manifest = 'https://media.divine.video/clip/hls/master.m3u8';
+      hlsTestState.isSupported.mockReturnValue(true);
+      await vi.mocked(useAdultVerification).withImplementation(() => verification, async () => {
+        render(<VideoPlayer videoId="redirected" src={manifest} hlsUrl={manifest} isPriority />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', {
+          details: 'manifestLoadError', response: { code: 403, url: manifest },
+          networkDetails: { [field]: 'https://other.example/stream.m3u8' },
+        }));
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(hlsTestState.instances).toHaveLength(1);
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).not.toContain('redirected');
+      });
+    });
+
+    it('records a refused Divine segment under an alternate playlist', async () => {
+      const { getCachedBunnyPlaybackPaths } = await import('@/lib/bunnyPlayback');
+      const path = '/' + 'b2'.repeat(32) + '/hls/master.m3u8';
+      vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(new Set([path]));
+      hlsTestState.isSupported.mockReturnValue(true);
+      render(<VideoPlayer videoId="selected" src="https://example.com/direct.mp4"
+        hlsUrl={'https://media.divine.video' + path} isPriority />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const hls = hlsTestState.instances[0];
+      expect(hls.loadSource).toHaveBeenCalledWith('https://media-bunny.divine.video' + path);
+      act(() => hls.handlers.hlsError[0]('hlsError', {
+        details: 'fragLoadError', response: { code: 403, url: 'https://media.divine.video/piece.ts' },
+      }));
+      expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('selected');
+    });
+
+    it.each([true, false])('tries authenticated HLS once without signing a public poster (known refusal %s)', async known => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const { default: Hls } = await import('hls.js');
+      const getAuthHeader = vi.fn().mockResolvedValue(null);
+      const verification = { ...useAdultVerification(), isVerified: true, getAuthHeader };
+      hlsTestState.isSupported.mockReturnValue(true);
+      const manifest = 'https://media.divine.video/clip/hls/master.m3u8';
+      const poster = 'https://media.divine.video/public.jpg';
+      const deny = (index: number) => act(() => hlsTestState.instances[index].handlers.hlsError[0](
+        'hlsError', { details: 'manifestLoadError', response: { code: 403 } },
+      ));
+      const restore = vi.mocked(useAdultVerification).getMockImplementation();
+      vi.mocked(useAdultVerification).mockImplementation(() => verification);
+      try {
+        render(<VideoPlayer videoId="gated" src={manifest} hlsUrl={manifest}
+          poster={poster} refusedPlaybackUrl={known ? manifest : undefined} isPriority />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        if (!known) {
+          expect(vi.mocked(Hls).mock.calls[0][0]?.loader).toBeUndefined();
+          deny(0);
+          await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+          const { useDiscoveredAgeRestrictedIds } = await import('@/hooks/useAgeRestrictedPreference');
+          const nextVisit = renderHook(() => useDiscoveredAgeRestrictedIds());
+          expect(nextVisit.result.current.has('gated')).toBe(true);
+        }
+        const index = known ? 0 : 1;
+        expect(vi.mocked(Hls).mock.calls[index][0]?.loader).toBeTypeOf('function');
+        expect(getAuthHeader).not.toHaveBeenCalledWith(poster);
+        deny(index);
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(hlsTestState.instances).toHaveLength(index + 1);
+      } finally {
+        if (restore) vi.mocked(useAdultVerification).mockImplementation(restore);
+      }
+    });
+
+    it.each([
+      ['https://example.com/video.m3u8', 'https://example.com/piece.ts', false],
+      ['https://example.com/video.m3u8', 'https://media.divine.video/piece.ts', true],
+      ['https://media.divine.video/video.m3u8', 'https://example.com/piece.ts', false],
+      ['https://media.divine.video/video.m3u8', 'https://media.divine.video/piece.ts', true],
+    ] as const)('removes posters and classifies the refused HLS resource on %s (%s)', async (manifest, resource, gated) => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       const verification = useAdultVerification();
       hlsTestState.isSupported.mockReturnValue(true);
       const posterUrl = 'https://example.com/hls-auth-poster.jpg';
       await vi.mocked(useAdultVerification).withImplementation(() => ({ ...verification, isVerified: true }), async () => {
         const { container } = render(<VideoPlayer videoId="hls-auth-poster" src="https://example.com/video.mp4"
-          hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+          hlsUrl={manifest} poster={posterUrl} isPriority />);
 
         await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
         const video = container.querySelector('video');
@@ -1051,11 +1210,12 @@ describe('VideoPlayer', () => {
         expect(video).toHaveAttribute('poster', posterUrl);
         expect(container.querySelector(posterSelector)).toBeInTheDocument();
 
-        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { response: { code: 403 } }));
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { details: 'fragLoadError', response: { code: 403, url: resource } }));
 
         expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
         expect(video).not.toHaveAttribute('poster');
         expect(container.querySelector(posterSelector)).not.toBeInTheDocument();
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]').includes('hls-auth-poster')).toBe(gated);
       });
     });
 
@@ -1107,8 +1267,10 @@ describe('VideoPlayer', () => {
         status: 200,
       });
 
+      const onAuthRequired = vi.fn();
       const { container } = render(
         <VideoPlayer
+          onAuthRequired={onAuthRequired}
           videoId="unknown-age-restricted"
           src="https://media.divine.video/protected-video"
           videoData={{
@@ -1143,6 +1305,7 @@ describe('VideoPlayer', () => {
         expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument();
       });
 
+      expect(onAuthRequired).toHaveBeenCalledWith('https://media.divine.video/protected-video');
       expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('unknown-age-restricted');
 
       expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
@@ -1233,11 +1396,32 @@ describe('VideoPlayer', () => {
           expect(screen.getByTestId('age-restricted-media-placeholder')).toBeInTheDocument();
         });
         await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('native-hls-verified-denied');
         expect(checkMediaAuth).toHaveBeenCalledTimes(1);
         expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
       } finally {
         canPlayType.mockRestore();
       }
+    });
+
+    it.each([false, true])('resumes only the refused fallback after verification (skipped HLS %s)', async skipped => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const getAuthHeader = vi.fn().mockResolvedValue(null);
+      vi.mocked(useAdultVerification).mockReturnValue({ ...useAdultVerification(), isVerified: true, getAuthHeader });
+      const external = 'https://example.com/primary.mp4';
+      const fallback = 'https://media.divine.video/refused.mp4';
+      const manifest = 'https://media.divine.video/' + '4a'.repeat(32) + '/hls/master.m3u8';
+      const { markHlsUnavailable } = await import('@/lib/divineMediaUrls');
+      if (skipped) markHlsUnavailable(manifest);
+      const view = render(<VideoPlayer videoId="mixed" src={skipped ? manifest : external}
+        hlsUrl={skipped ? manifest : undefined} fallbackUrls={[fallback]} refusedPlaybackUrl={fallback} />);
+      await waitFor(() => expect(getAuthHeader).toHaveBeenCalledWith(fallback, 'GET'));
+      expect(getAuthHeader).toHaveBeenCalledTimes(1);
+      view.unmount();
+      const { container } = render(<VideoPlayer videoId="external" src={external}
+        videoData={{ id: 'external', ageRestricted: true, videoUrl: external } as ParsedVideoData} />);
+      await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', external));
+      expect(getAuthHeader).toHaveBeenCalledTimes(1);
     });
 
     it('retries unknown age-restricted media with auth for verified viewers after a 401 probe', async () => {
@@ -1302,6 +1486,30 @@ describe('VideoPlayer', () => {
           }),
         );
       });
+    });
+
+    it.each([401, 403])('keeps an external signed MP4 redirect (%i) off the next public revision', async status => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const { isDiscoveredAgeRestricted } = await import('@/hooks/useAgeRestrictedPreference');
+      const verification = { ...useAdultVerification(), isVerified: true, getAuthHeader: vi.fn().mockResolvedValue('Nostr test') };
+      const video = {
+        id: 'old-clip', pubkey: 'author', kind: 34236, vineId: 'mp4-redirect', createdAt: 0, content: '',
+        videoUrl: 'https://media.divine.video/old.mp4', hashtags: [], reposts: [], isVineMigrated: false,
+      };
+      const response = new Response(null, { status });
+      Object.defineProperties(response, { redirected: { value: true }, url: { value: 'https://other.example/file.mp4' } });
+      const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+      try {
+        await vi.mocked(useAdultVerification).withImplementation(() => verification, async () => {
+          render(<VideoPlayer videoId={video.id} src={video.videoUrl} videoData={{ ...video, ageRestricted: true }} />);
+          await screen.findByRole('button', { name: 'Retry' });
+          expect(request).toHaveBeenCalledTimes(1);
+          expect(isDiscoveredAgeRestricted({ ...video, id: 'new-clip' })).toBe(false);
+          expect(screen.queryByTestId('age-restricted-media-placeholder')).toBeNull();
+        });
+      } finally {
+        request.mockRestore();
+      }
     });
 
     it('does not retry age verification indefinitely for already verified viewers when media fetch returns 401', async () => {

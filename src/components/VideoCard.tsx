@@ -2,6 +2,7 @@
 // ABOUTME: Shows video player, metadata, author info, and social interactions
 
 import { lazy, useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { downloadVideo } from '@/lib/downloadVideo';
 import { useTranslation } from 'react-i18next';
 import { Heart, Repeat as Repeat2, ChatCircle as MessageCircle, Share, Eye, DotsThreeVertical as MoreVertical, Flag, UserMinus as UserX, Trash as Trash2, SpeakerHigh as Volume2, SpeakerX as VolumeX, Code, Users, ListPlus, DownloadSimple as Download, ArrowsOutSimple as Maximize2, ClosedCaptioning as Captions, PushPin as Pin, PushPinSlash as PinOff, ArrowClockwise } from '@phosphor-icons/react';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
@@ -51,6 +52,7 @@ import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
 import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
+import { usePlayerAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
@@ -395,11 +397,13 @@ export function VideoCard({
   const timestamp = video.originalVineTimestamp || video.createdAt;
 
   const date = new Date(timestamp * 1000);
-  const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
+  const { discoveredAgeGate, refusedPlaybackUrl, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
+  const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && (!currentUser || !isAdultVerified);
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
   const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
+  const downloadDisabled = showContentWarning || requiresAgeVerification(video) || discoveredAgeGate;
   const { cues: subtitleCues, hasSubtitles } = useSubtitles(isMediaCovered ? null : video);
   // Subtitles default to ON when available, independent of mute state
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
@@ -617,7 +621,7 @@ export function VideoCard({
   };
 
   const handleDownload = async () => {
-    if (isMediaCovered) return;
+    if (downloadDisabled) return;
     if (!video.videoUrl) {
       toast({
         title: t('videoCard.toast.noDownloadUrl.title'),
@@ -628,28 +632,13 @@ export function VideoCard({
     }
 
     try {
-      // Fetch the video and create a blob for download
-      const response = await fetch(video.videoUrl);
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-
-      // Create download link
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${video.title || video.id}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-
+      await downloadVideo(video);
       toast({
         title: t('videoCard.toast.downloading.title'),
         description: t('videoCard.toast.downloading.description'),
       });
-    } catch (error) {
-      console.error('Download failed:', error);
-      // Fallback: open in new tab
-      window.open(video.videoUrl, '_blank');
+    } catch {
+      toast({ title: t('videoCard.failedToLoad'), variant: 'destructive' });
     }
   };
 
@@ -796,6 +785,8 @@ export function VideoCard({
                     onVideoDimensions={handleVideoDimensions}
                     subtitleCues={subtitleCues}
                     subtitlesVisible={showSubtitles}
+                    onAuthRequired={onAuthRequired}
+                    refusedPlaybackUrl={refusedPlaybackUrl}
                     videoData={video}
                     trafficSource={trafficSource}
                     analyticsPosition={videoIndex ?? 0}
@@ -1142,7 +1133,7 @@ export function VideoCard({
               "gap-2",
               !isHorizontal && "px-2"
             )}
-            disabled={isMediaCovered}
+            disabled={downloadDisabled}
             onClick={handleDownload}
             aria-label={t('videoCard.ariaDownload')}
           >

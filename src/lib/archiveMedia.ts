@@ -55,6 +55,12 @@ function imetaValues(tag: string[], key: string) {
 }
 
 export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) {
+  return resolveMediaHash(detail, mediaUrl) ?? undefined;
+}
+
+// A missing hash may be inferred from a filename. Conflicting declarations
+// must remain distinguishable when deciding whether to reuse proof.
+export function resolveMediaHash(detail: VideoDetail, mediaUrl?: string | null): string | null | undefined {
   if (!mediaUrl) return undefined;
   const hashes = new Set<string>();
   const add = (value: unknown) => {
@@ -64,13 +70,15 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   const tags = detail.event.tags ?? [];
   const renditions = tags.filter(tag => tag[0] === 'imeta');
   const source = readMediaUrl(mediaUrl);
-  if (!source) return undefined;
+  // A noncanonical CDN path can still play as an exact event. Its
+  // filename alone cannot establish that a past verdict applies to it.
+  if (!source) return null;
   add(source.hash);
   let matched = false;
   for (const tag of renditions) {
     const urls = imetaValues(tag, 'url');
     if (!urls.some(url => readMediaUrl(url)?.parsed.href === source.parsed.href)) continue;
-    if (urls.length !== 1) return undefined;
+    if (urls.length !== 1) return null;
     matched = true;
     imetaValues(tag, 'x').forEach(add);
   }
@@ -78,7 +86,7 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
     add(detail.stats?.sha256);
     for (const tag of tags) if (tag[0] === 'x') add(tag[1]);
   }
-  return hashes.size === 1 ? [...hashes][0] : undefined;
+  return hashes.size > 1 ? null : [...hashes][0];
 }
 
 // A well-formed answer that no retry can turn into a playable one.
