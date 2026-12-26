@@ -219,7 +219,15 @@ describe('FAQPage', () => {
       readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
       'text/html',
     );
-    const words = (element: Element | null) => element?.textContent?.replace(/\s+/g, '');
-    expect(words(prerendered.querySelector('#divine-confirmation > div'))).toBe(words(answer));
+    const lines = (element: Element | null) =>
+      [...(element?.querySelectorAll('p, li') ?? [])].map((line) =>
+        line.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+    const prerenderedAnswer = prerendered.querySelector('#divine-confirmation');
+    expect(prerenderedAnswer?.querySelector('summary')?.textContent).toBe(
+      "Is Divine Confirmation included if I'm a Divine Supporter?",
+    );
+    expect(lines(answer).length).toBeGreaterThan(0);
+    expect(lines(prerenderedAnswer)).toEqual(lines(answer));
   });
 });
