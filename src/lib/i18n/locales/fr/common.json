@@ -1013,7 +1013,7 @@
     "searchPrefix": "Recherche : {{query}}",
     "searchResults": "Résultats de recherche",
     "authorVideos": "Vidéos de {{name}}",
-    "moreFromCreator": "Plus de {{name}}",
+    "moreFromCreator": "Autres vidéos : {{name}}",
     "featuredVideos": "Vidéos en vedette",
     "featuredTabWrappedDescription": "Cet onglet en vedette est terminé. Voici Tendances.",
     "featuredNavigationEndedDescription": "Cette vidéo est toujours là, mais elle n'est plus dans la portion chargée de l'onglet.",

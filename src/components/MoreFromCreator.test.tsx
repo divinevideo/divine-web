@@ -5,18 +5,22 @@ import { MoreFromCreator } from './MoreFromCreator';
 import { initializeI18n } from '@/lib/i18n';
 import type { ParsedVideoData } from '@/types/video';
 
-const { feed, hidden, gridProps } = vi.hoisted(() => ({
+const { feed, view, author, hidden, gridProps } = vi.hoisted(() => ({
   feed: { videos: [] as unknown[] },
+  view: { near: true },
+  author: { data: undefined as unknown },
   hidden: new Set<string>(),
   gridProps: vi.fn(),
 }));
 
 vi.mock('@/hooks/useVideoProvider', () => ({
-  useVideoProvider: () => ({ data: { pages: [{ videos: feed.videos }] } }),
+  useVideoProvider: ({ feedType, pubkey, enabled }: { feedType: string; pubkey: string; enabled: boolean }) => ({
+    data: enabled && feedType === 'profile' && pubkey === 'a'.repeat(64)
+      ? { pages: [{ videos: feed.videos }] } : undefined,
+  }),
 }));
-vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
-  useAgeRestrictedPreference: () => ({ shouldHideVideo: (video: { id: string }) => hidden.has(video.id) }),
-}));
+vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => author }));
+vi.mock('react-intersection-observer', () => ({ useInView: () => ({ ref: vi.fn(), inView: view.near }) }));
 vi.mock('@/components/VideoGrid', () => ({
   VideoGrid: (props: { videos: { id: string }[] }) => {
     gridProps(props);
@@ -35,7 +39,9 @@ function clip(index: number): ParsedVideoData {
 
 function renderFor(video: ParsedVideoData) {
   return render(
-    <MemoryRouter><MoreFromCreator video={video} creatorName="Alice" /></MemoryRouter>,
+    <MemoryRouter>
+      <MoreFromCreator video={video} shouldHideVideo={item => hidden.has(item.id)} />
+    </MemoryRouter>,
   );
 }
 
@@ -43,6 +49,8 @@ describe('MoreFromCreator', () => {
   beforeEach(async () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
     feed.videos = [];
+    view.near = true;
+    author.data = { metadata: { name: 'Alice' } };
     hidden.clear();
     gridProps.mockClear();
   });
@@ -74,10 +82,33 @@ describe('MoreFromCreator', () => {
     expect(screen.getByText('event-2')).toBeInTheDocument();
   });
 
-  it('renders nothing when there is nothing else to watch', () => {
-    feed.videos = [clip(1), clip(2)];
-    hidden.add('event-2');
+  it('leaves out videos that need a prompt, that the viewer hides, or that someone else made', () => {
+    feed.videos = [
+      clip(1),
+      { ...clip(2), ageRestricted: true },
+      { ...clip(3), contentWarnings: ['alcohol'] },
+      clip(4),
+      { ...clip(5), pubkey: 'b'.repeat(64) },
+      clip(6),
+    ];
+    hidden.add('event-4');
+    renderFor(clip(1));
 
-    expect(renderFor(clip(1)).container).toBeEmptyDOMElement();
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['event-6']);
+  });
+
+  it('waits to load until the viewer scrolls near it', () => {
+    feed.videos = [clip(2)];
+    view.near = false;
+    renderFor(clip(1));
+
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  });
+
+  it('shows no heading when there is nothing else to watch', () => {
+    feed.videos = [clip(1)];
+    renderFor(clip(1));
+
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 });

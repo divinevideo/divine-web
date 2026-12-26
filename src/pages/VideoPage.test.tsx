@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import type { ContextType, HTMLAttributes, ReactNode } from 'react';
 import { nip19 } from 'nostr-tools';
@@ -562,7 +562,9 @@ vi.mock('@/components/VideoCard', () => ({
   },
 }));
 
-vi.mock('@/components/MoreFromCreator', () => ({ MoreFromCreator: ({ creatorName }: { creatorName: string }) => <p>More from {creatorName}</p> }));
+vi.mock('@/components/MoreFromCreator', () => ({
+  MoreFromCreator: ({ video }: { video: { id: string } }) => <p>More like {video.id}</p>,
+}));
 vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => <a href="/download">Get Divine</a> }));
 
 vi.mock('@/components/ui/card', () => ({
@@ -774,12 +776,36 @@ describe('VideoPage', () => {
 
   it('offers more from the creator below a video opened from a direct link', () => {
     renderPage('/video/video-2');
-    expect(screen.getByText(/^More from /)).toBeInTheDocument();
+    expect(screen.getByText('More like video-2')).toBeInTheDocument();
+  });
+
+  it('scrolls to the chosen video each time a feed is opened from a single video', async () => {
+    const feedUrl = (index: number) => `/video/scroll-video-${index}?source=search&q=scroll-window&index=${index - 1}`;
+    const Controls = () => {
+      const navigate = useNavigate();
+      return <><Link to={feedUrl(2)}>Second</Link><Link to={feedUrl(3)}>Third</Link><button onClick={() => navigate(-1)}>Back</button></>;
+    };
+    render(
+      <MemoryRouter initialEntries={['/video/video-2']}>
+        <Controls />
+        <Routes><Route path="/video/:id" element={<VideoPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+
+    fireEvent.click(screen.getByText('Second'));
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' }));
+    fireEvent.click(screen.getByText('Back'));
+    expect(screen.getByText('More like video-2')).toBeInTheDocument();
+    scroll.mockClear();
+
+    fireEvent.click(screen.getByText('Third'));
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' }));
   });
 
   it('leaves the creator section out when the video is part of a feed', () => {
     renderPage('/video/scroll-video-1?source=search&q=scroll-window&index=0');
-    expect(screen.queryByText(/^More from /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^More like /)).not.toBeInTheDocument();
   });
 
   it('keeps the app link under the first played video while scrolling', async () => {

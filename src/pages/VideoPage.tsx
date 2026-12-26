@@ -1461,11 +1461,12 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   // Reset primary loaded state when video changes
   useEffect(() => {
     setPrimaryVideoLoaded(false);
-    if (isRestorations) hasScrolledRef.current = false;
+    // A single video has no feed to scroll, so the next feed opened from it starts fresh.
+    if (isRestorations || !showFeedMode) hasScrolledRef.current = false;
     // Mark as loaded after a short delay to allow video to start loading
     const timer = setTimeout(() => setPrimaryVideoLoaded(true), 500);
     return () => clearTimeout(timer);
-  }, [id, isRestorations]);
+  }, [id, isRestorations, showFeedMode]);
 
   // Scroll to the initial video when feed mode loads
   useEffect(() => {
@@ -1936,10 +1937,8 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
         {currentVideo && playedVideoId === currentVideo.id && <MobileAppLink />}
       </div>
 
-      {/* A direct link has no feed around it, so offer the creator's other loops. */}
-      {currentVideo && !context && (
-        <MoreFromCreator video={currentVideo} creatorName={currentVideo.authorName || genUserName(currentVideo.pubkey)} />
-      )}
+      {/* A single video has no feed around it, so offer the creator's other loops. */}
+      {currentVideo && <MoreFromCreator video={currentVideo} shouldHideVideo={shouldHideVideo} />}
 
       {/* Navigation Hint */}
       {(hasNext || hasPrevious) && (
