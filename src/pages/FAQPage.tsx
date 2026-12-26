@@ -504,6 +504,37 @@ export function FAQPage() {
                   </p>
                 </div>
               </FAQQuestion>
+
+              <FAQQuestion value="divine-confirmation" question="Is Divine Confirmation included if I'm a Divine Supporter?">
+                <div className="text-muted-foreground space-y-2">
+                  <p>
+                    Yes. Divine Confirmation comes with your Supporter membership, monthly or annual, at no extra cost. You don't need to apply, and there's nothing else to buy.
+                  </p>
+                  <p>
+                    Divine Confirmation is a way to show that your Divine profile and your accounts on other platforms belong to the same person. You sign in to the other account, and we check that it's yours. Nothing gets posted.
+                  </p>
+                  <p><strong>How to link an account in the Divine app:</strong></p>
+                  <ol className="list-decimal list-inside space-y-1 ml-4">
+                    <li>Open Settings, then Account, then Verified accounts.</li>
+                    <li>Choose an account marked One tap. Right now that's Bluesky.</li>
+                    <li>Sign in to that account, then tap “Link to my Divine account.”</li>
+                  </ol>
+                  <p>
+                    Use the same Divine account you support us with, because your membership belongs to that account. Not a Supporter yet? You can join in the app under Settings, then Account, then Divine Supporters.
+                  </p>
+                  <p><strong>Do I need to be a Supporter to link accounts?</strong></p>
+                  <p>
+                    No. Anyone can link an account for free with a proof post: a public post on your other account that contains your Divine public key (npub). Verified accounts shows you your npub and what to post. We're still rolling out Divine Confirmation, so for now signing in to link Bluesky is open to everyone too. When that changes, your Supporter membership covers it.
+                  </p>
+                  <p><strong>What if my membership ends?</strong></p>
+                  <p>
+                    Links you made with a proof post aren't affected. Links that need Divine Confirmation stop counting as verified until you renew.
+                  </p>
+                  <p>
+                    Supporting Divine doesn't link anything for you, and a Supporter badge isn't identity verification. Divine Confirmation shows that accounts belong together. It doesn't check your legal name.
+                  </p>
+                </div>
+              </FAQQuestion>
             </Accordion>
           </CardContent>
         </Card>
