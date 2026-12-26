@@ -317,6 +317,41 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     }
   });
 
+  it('keeps the host-wide circuit open through its cooldown when a scoped request succeeds late', () => {
+    for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+
+    // A users request admitted before the host-wide circuit opened answers now
+    recordFunnelcakeSuccess(apiUrl, 'users');
+
+    expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(3);
+    expect(canAttemptFunnelcake(apiUrl, 'videos')).toBe(false);
+    expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+  });
+
+  it('lets only the scope that claimed the host-wide probe answer or give it back', () => {
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      vi.advanceTimersByTime(30_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+
+      // Search requests did not claim the probe, so they cannot settle it
+      recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+      releaseFunnelcakeProbe(apiUrl, 'search');
+      recordFunnelcakeSuccess(apiUrl, 'search');
+
+      expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(3);
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+      recordFunnelcakeSuccess(apiUrl, 'users');
+
+      expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(0);
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not consume the default half-open probe when the requested scope is still cooling down', () => {
     vi.useFakeTimers();
     try {

@@ -18,8 +18,9 @@ const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 // In-memory health status (keyed by API base URL + endpoint class)
 const healthStatusByKey = new Map<string, FunnelcakeHealthStatus>();
 
-// The `lastChecked` each claimed, unanswered half-open probe replaced
-const claimedProbes = new Map<string, number>();
+// Each claimed, unanswered half-open probe: the `lastChecked` it replaced and
+// the endpoint class whose request claimed it
+const claimedProbes = new Map<string, { previousLastChecked: number; claimant: FunnelcakeCircuitScope }>();
 
 function circuitKey(apiUrl: string, scope: FunnelcakeCircuitScope = 'default'): string {
   return scope === 'default' ? apiUrl : `${apiUrl}::${scope}`;
@@ -44,7 +45,7 @@ function canAttemptBucket(key: string): boolean {
     || Date.now() - status.lastChecked >= CIRCUIT_BREAKER_RESET_MS;
 }
 
-function isBucketAvailable(key: string, label: string): boolean {
+function isBucketAvailable(key: string, label: string, claimant: FunnelcakeCircuitScope): boolean {
   const status = getBucketStatus(key);
 
   if (status.errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
@@ -54,7 +55,7 @@ function isBucketAvailable(key: string, label: string): boolean {
       debugLog(`[FunnelcakeHealth] Circuit open for ${label}, waiting ${Math.round((CIRCUIT_BREAKER_RESET_MS - timeSinceLastCheck) / 1000)}s for retry`);
       return false;
     }
-    claimedProbes.set(key, status.lastChecked);
+    claimedProbes.set(key, { previousLastChecked: status.lastChecked, claimant });
     healthStatusByKey.set(key, {
       ...status,
       lastChecked: now,
@@ -67,11 +68,20 @@ function isBucketAvailable(key: string, label: string): boolean {
 }
 
 function releaseBucketProbe(key: string): void {
-  const previousLastChecked = claimedProbes.get(key);
-  if (previousLastChecked === undefined) return;
+  const probe = claimedProbes.get(key);
+  if (probe === undefined) return;
 
   claimedProbes.delete(key);
-  healthStatusByKey.set(key, { ...getBucketStatus(key), lastChecked: previousLastChecked });
+  healthStatusByKey.set(key, { ...getBucketStatus(key), lastChecked: probe.previousLastChecked });
+}
+
+/**
+ * Whether a request of this endpoint class claimed the host-wide probe. Only
+ * that class's outcomes settle it, so a late or unrelated response cannot
+ * close the host-wide circuit or let a second probe through.
+ */
+function hostProbeClaimedBy(apiUrl: string, scope: FunnelcakeCircuitScope): boolean {
+  return claimedProbes.get(apiUrl)?.claimant === scope;
 }
 
 function resetBucketToHealthy(key: string, label: string): void {
@@ -168,13 +178,13 @@ export function isFunnelcakeAvailable(
       return false;
     }
     if (getBucketStatus(apiUrl).errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
-      if (!isBucketAvailable(apiUrl, apiUrl)) {
+      if (!isBucketAvailable(apiUrl, apiUrl, scope)) {
         return false;
       }
     }
   }
   const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
-  return isBucketAvailable(key, label);
+  return isBucketAvailable(key, label, scope);
 }
 
 /**
@@ -182,14 +192,15 @@ export function isFunnelcakeAvailable(
  * said anything about the API, so the next caller can probe straight away.
  * Requests don't carry an owner, so a cancelled request that never claimed the
  * probe can also give it back. Each such cancellation while the probe is out
- * lets one more request through while recovering.
+ * lets one more request through while recovering. The host-wide probe records
+ * which endpoint class claimed it, so only that class can give it back.
  */
 export function releaseFunnelcakeProbe(
   apiUrl: string,
   scope: FunnelcakeCircuitScope = 'default',
 ): void {
   releaseBucketProbe(circuitKey(apiUrl, scope));
-  if (scope !== 'default') {
+  if (scope !== 'default' && hostProbeClaimedBy(apiUrl, scope)) {
     releaseBucketProbe(apiUrl);
   }
 }
@@ -206,7 +217,15 @@ export function recordFunnelcakeSuccess(
   const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
   resetBucketToHealthy(key, label);
 
-  if (scope !== 'default' && (claimedProbes.has(apiUrl) || getBucketStatus(apiUrl).errorCount > 0)) {
+  if (scope === 'default') return;
+
+  // A closed host-wide circuit's failure count resets on any answer, but an
+  // open one only closes through the probe its own class claimed.
+  const hostErrorCount = getBucketStatus(apiUrl).errorCount;
+  if (
+    hostProbeClaimedBy(apiUrl, scope)
+    || (hostErrorCount > 0 && hostErrorCount < CIRCUIT_BREAKER_THRESHOLD)
+  ) {
     resetBucketToHealthy(apiUrl, apiUrl);
   }
 }
@@ -223,7 +242,7 @@ export function recordFunnelcakeFailure(
   const key = circuitKey(apiUrl, scope);
   recordBucketFailure(key, apiUrl, scope, error);
 
-  if (scope !== 'default' && claimedProbes.has(apiUrl)) {
+  if (scope !== 'default' && hostProbeClaimedBy(apiUrl, scope)) {
     recordBucketFailure(apiUrl, apiUrl, 'default', error);
   }
 }
