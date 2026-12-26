@@ -28,9 +28,12 @@ const ALLOWLISTED_HTTP_SPAN_METHODS = new Set(['GET', 'HEAD', 'POST']);
 
 // Public first-party route templates whose shape may be reported on http.client
 // spans. `:id` matches any one segment and is reported as a placeholder, never
-// verbatim; `:sha256` matches only a 64-hex segment. A path matching no template
+// verbatim; `:sha256` matches only a 64-hex segment, followed by exactly the
+// extension written in the template (`:sha256.jpg`). A path matching no template
 // is reported as `/:unmatched`, so unknown, auth and wallet routes (including
-// Lightning address lookups that carry a recipient name) never leak a segment.
+// Lightning address lookups that carry a recipient name, and the signing and
+// verification RPCs, whose origins are configurable and may share an
+// allowlisted host) never leak a segment.
 // Static templates are listed before dynamic ones that would also match them.
 const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/api/analytics/events',
@@ -44,14 +47,12 @@ const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/api/health',
   '/api/leaderboard/creators',
   '/api/leaderboard/videos',
-  '/api/nostr',
   '/api/notifications',
   '/api/polls/:id/results',
   '/api/report',
   '/api/search',
   '/api/search/profiles',
   '/api/stats',
-  '/api/verify',
   '/api/viners',
   '/api/bunny-playback/:id',
   '/api/users/bulk',
@@ -82,6 +83,8 @@ const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/profile/:id',
   '/t/:id',
   '/:sha256',
+  '/:sha256.jpg',
+  '/:sha256.mp4',
   '/:sha256/480p.mp4',
   '/:sha256/720p.mp4',
   '/:sha256/downloads/default.mp4',
@@ -94,11 +97,22 @@ const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/:sha256/vtt',
 ].map(template => template.split('/').filter(Boolean));
 
+const HEX_64_SEGMENT_RE = /^[a-f0-9]{64}$/i;
+
+// Every result is either the template's own constant text or a fixed
+// placeholder, so no part of the requested segment is ever reported.
 function matchHttpSpanTemplateSegment(templateSegment: string, segment: string): string | null {
-  const placeholder = normalizeHttpClientPathSegment(segment);
-  if (templateSegment === ':sha256') return placeholder.startsWith(':sha256') ? placeholder : null;
-  if (templateSegment === ':id') return placeholder !== segment ? placeholder : ':id';
-  return templateSegment === segment ? segment : null;
+  if (templateSegment.startsWith(':sha256')) {
+    const extension = templateSegment.slice(':sha256'.length);
+    return HEX_64_SEGMENT_RE.test(segment.slice(0, 64)) && segment.slice(64).toLowerCase() === extension
+      ? templateSegment
+      : null;
+  }
+  if (templateSegment === ':id') {
+    if (HEX_64_SEGMENT_RE.test(segment)) return ':sha256';
+    return normalizeHttpClientPathSegment(segment) === ':nostr_id' ? ':nostr_id' : ':id';
+  }
+  return templateSegment === segment ? templateSegment : null;
 }
 
 function normalizeHttpSpanPath(pathname: string): string {
