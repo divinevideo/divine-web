@@ -59,10 +59,13 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
         try {
           debugLog(`[useProfileStats] Using Funnelcake REST API for ${pubkey}`);
 
-          // Fetch profile and loop stats in parallel
+          // Fetch profile and loop stats in parallel. Loop stats come from the
+          // leaderboard, which answers to the feeds breaker.
           const [profile, loopStats] = await Promise.all([
             fetchUserProfile(apiUrl, pubkey, signal),
-            fetchUserLoopStats(apiUrl, pubkey, signal),
+            isFunnelcakeAvailable(apiUrl, 'feeds')
+              ? fetchUserLoopStats(apiUrl, pubkey, signal)
+              : Promise.resolve(null),
           ]);
 
           if (profile) {

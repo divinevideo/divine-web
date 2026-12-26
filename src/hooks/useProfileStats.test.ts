@@ -167,6 +167,42 @@ describe('useProfileStats', () => {
     );
   });
 
+  it('gates the profile on the users breaker and loop stats on the feeds breaker', async () => {
+    fetchUserProfile.mockResolvedValueOnce({ pubkey: TEST_PUBKEY, follower_count: 100, following_count: 50 });
+
+    const { result } = renderHook(
+      () => useProfileStats(TEST_PUBKEY, []),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(isFunnelcakeAvailable).toHaveBeenCalledWith('https://api.divine.video', 'users');
+    expect(isFunnelcakeAvailable).toHaveBeenCalledWith('https://api.divine.video', 'feeds');
+  });
+
+  it('returns the REST profile without requesting loop stats while the feeds breaker is open', async () => {
+    isFunnelcakeAvailable.mockImplementation((_apiUrl: string, scope?: string) => scope !== 'feeds');
+    fetchUserProfile.mockResolvedValueOnce({ pubkey: TEST_PUBKEY, follower_count: 100, following_count: 50 });
+
+    const { result } = renderHook(
+      () => useProfileStats(TEST_PUBKEY, []),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(fetchUserLoopStats).not.toHaveBeenCalled();
+    expect(result.current.data?.followersCount).toBe(100);
+    expect(result.current.data?.totalLoops).toBe(0);
+    expect(result.current.data?.totalViews).toBe(0);
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
+
   it('calculates originalLoopCount from videos array', async () => {
     const mockProfile = {
       pubkey: TEST_PUBKEY,
