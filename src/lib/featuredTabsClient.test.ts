@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchFeaturedTabVideos, fetchFeaturedTabs } from './featuredTabsClient';
+import { fetchTrendingHashtags } from './funnelcakeClient';
 import {
   getFunnelcakeStatus,
   isFunnelcakeAvailable,
@@ -17,6 +18,7 @@ function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {
     status: init.status ?? (ok ? 200 : 500),
     statusText: ok ? 'OK' : 'Internal Server Error',
     json: async () => body,
+    text: async () => JSON.stringify(body),
   } as unknown as Response;
 }
 
@@ -105,6 +107,36 @@ describe('featuredTabsClient', () => {
     await fetchFeaturedTabs(API_URL);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Hashtag search sends the user's substring to /api/hashtags as `q`, a search
+  // query rather than the discovery list that shares the feeds breaker.
+  it('keeps calling the host after hashtag searches fail', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(fetchTrendingHashtags(API_URL, 20, undefined, 'ca')).rejects.toThrow(/503/);
+    }
+
+    expect(getFunnelcakeStatus(API_URL, 'search').errorCount).toBe(3);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
+    await fetchFeaturedTabs(API_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to call the host after the unfiltered hashtag list fails', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(fetchTrendingHashtags(API_URL, 100)).rejects.toThrow(/503/);
+    }
+
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(3);
+
+    fetchMock.mockReset();
+    await expect(fetchFeaturedTabs(API_URL)).rejects.toThrow('Funnelcake circuit open');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   // The core feeds (classics/hot/trending) share the `feeds` breaker for each

@@ -217,6 +217,10 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     expect(getFunnelcakeCircuitScope('/api/v2/videos', { sort: 'recent' })).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/videos/recent-restorations')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/viners')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/hashtags', { limit: 100 })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/hashtags', { limit: 100, q: undefined })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending', { limit: 20, q: 'cat' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending', { limit: 100 })).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123/recommendations')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123/feed')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123')).toBe('users');

@@ -37,6 +37,12 @@ export function getFunnelcakeCircuitScope(
     return 'search';
   }
 
+  // Hashtag search sends the user's substring as `q`; only the unfiltered
+  // trending list is a discovery feed.
+  if (path.startsWith('/api/hashtags') && params?.q) {
+    return 'search';
+  }
+
   if (
     path === '/api/videos/recent-restorations'
     || /^\/api\/users\/[^/]+\/(?:feed|recommendations)$/.test(path)
