@@ -36,7 +36,7 @@ export function useBulkVideoStats(eventIds: string[]) {
         return { stats: {}, missing: [] };
       }
 
-      if (!isFunnelcakeAvailable(apiUrl)) {
+      if (!isFunnelcakeAvailable(apiUrl, 'videos')) {
         throw new Error('Funnelcake unavailable');
       }
 
@@ -63,7 +63,7 @@ export function useBulkVideoStats(eventIds: string[]) {
         missing: response.missing,
       };
     },
-    enabled: uniqueIds.length > 0 && canAttemptFunnelcake(apiUrl),
+    enabled: uniqueIds.length > 0 && canAttemptFunnelcake(apiUrl, 'videos'),
     staleTime: 30000, // 30 seconds
     gcTime: 300000, // 5 minutes
   });

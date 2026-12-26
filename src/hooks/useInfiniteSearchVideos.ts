@@ -239,7 +239,7 @@ export function useInfiniteSearchVideos({
         || (searchParams.type === 'author' && pageParam.type === 'relay-timestamp')
       );
       // Ask the breaker last: after an outage, asking claims its one probe.
-      const canUseFunnelcake = pageUsesFunnelcake && isFunnelcakeAvailable(apiUrl);
+      const canUseFunnelcake = pageUsesFunnelcake && isFunnelcakeAvailable(apiUrl, 'search');
       const requestContext = {
         query: debouncedQuery,
         parsedType: searchParams.type,

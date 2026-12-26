@@ -57,7 +57,7 @@ export async function fetchSeriesCoverEpisode(
 
   // A read-only lookup must not claim the half-open probe, which it would
   // never answer or give back.
-  if (canAttemptFunnelcake(apiUrl)) {
+  if (canAttemptFunnelcake(apiUrl, 'videos')) {
     try {
       const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, COVER_LOOKUP_OPTIONS);
       const video = raw ? transformFunnelcakeVideo(raw) : null;

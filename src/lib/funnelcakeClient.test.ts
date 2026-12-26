@@ -270,7 +270,7 @@ describe('funnelcakeClient', () => {
       controller.abort();
 
       await expect(request).rejects.toMatchObject({ name: 'AbortError' });
-      await vi.waitFor(() => expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL));
+      await vi.waitFor(() => expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL, 'users'));
       expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
@@ -1870,7 +1870,7 @@ describe('funnelcakeClient', () => {
 
         expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
         // The server answered, so a half-open probe that gets a 4xx closes the circuit
-        expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+        expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL, 'search');
       },
     );
 
@@ -1893,9 +1893,13 @@ describe('funnelcakeClient', () => {
       },
     );
 
-    it.each(['fetchBulkUsers', 'fetchBulkVideoStats', 'fetchBulkVideos'] as const)(
+    it.each([
+      ['fetchBulkUsers', 'users'],
+      ['fetchBulkVideoStats', 'videos'],
+      ['fetchBulkVideos', 'videos'],
+    ] as const)(
       'gives the recovery probe back when %s is cancelled',
-      async (name) => {
+      async (name, expectedScope) => {
         const client = await import('./funnelcakeClient');
         const health = await import('./funnelcakeHealth');
         const controller = new AbortController();
@@ -1907,7 +1911,7 @@ describe('funnelcakeClient', () => {
         controller.abort();
 
         await expect(request).rejects.toMatchObject({ name: 'AbortError' });
-        expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL);
+        expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL, expectedScope);
         expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
       },
     );

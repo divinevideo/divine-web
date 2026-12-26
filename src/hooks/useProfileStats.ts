@@ -55,14 +55,17 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
       };
 
       // Try Funnelcake REST API first (much faster than WebSocket)
-      if (isFunnelcakeAvailable(apiUrl)) {
+      if (isFunnelcakeAvailable(apiUrl, 'users')) {
         try {
           debugLog(`[useProfileStats] Using Funnelcake REST API for ${pubkey}`);
 
-          // Fetch profile and loop stats in parallel
+          // Fetch profile and loop stats in parallel. Loop stats come from the
+          // leaderboard, which answers to the feeds breaker.
           const [profile, loopStats] = await Promise.all([
             fetchUserProfile(apiUrl, pubkey, signal),
-            fetchUserLoopStats(apiUrl, pubkey, signal),
+            isFunnelcakeAvailable(apiUrl, 'feeds')
+              ? fetchUserLoopStats(apiUrl, pubkey, signal)
+              : Promise.resolve(null),
           ]);
 
           if (profile) {
