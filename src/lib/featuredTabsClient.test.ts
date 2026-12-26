@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchFeaturedTabVideos, fetchFeaturedTabs } from './featuredTabsClient';
+import { fetchTrendingHashtags, funnelcakeRequest } from './funnelcakeClient';
 import {
   getFunnelcakeStatus,
   isFunnelcakeAvailable,
@@ -17,6 +18,7 @@ function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {
     status: init.status ?? (ok ? 200 : 500),
     statusText: ok ? 'OK' : 'Internal Server Error',
     json: async () => body,
+    text: async () => JSON.stringify(body),
   } as unknown as Response;
 }
 
@@ -87,27 +89,96 @@ describe('featuredTabsClient', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  // The core feeds (classics/hot/trending/hashtag/profile) share one breaker per
+  it('refuses to call the host while the feeds circuit is open', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(API_URL, 'core feed outage', 'feeds');
+    }
+
+    await expect(fetchFeaturedTabs(API_URL)).rejects.toThrow('Funnelcake circuit open');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps calling the host while only an unrelated circuit is open', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(API_URL, 'search outage', 'search');
+    }
+    fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
+
+    await fetchFeaturedTabs(API_URL);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Hashtag search sends the user's substring to /api/hashtags as `q`, a search
+  // query rather than the discovery list that shares the feeds breaker.
+  it('keeps calling the host after hashtag searches fail', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(fetchTrendingHashtags(API_URL, 20, undefined, 'ca')).rejects.toThrow(/503/);
+    }
+
+    expect(getFunnelcakeStatus(API_URL, 'search').errorCount).toBe(3);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
+    await fetchFeaturedTabs(API_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a tag feed', '/api/videos?tag=music'],
+    ['a hashtag search', '/api/hashtags/trending?q=ca&limit=20'],
+  ])('keeps calling the host after %s with the query in the endpoint fails', async (_name, endpoint) => {
+    fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(funnelcakeRequest(API_URL, endpoint)).rejects.toThrow(/503/);
+    }
+
+    expect(getFunnelcakeStatus(API_URL, 'search').errorCount).toBe(3);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
+    await fetchFeaturedTabs(API_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to call the host after the unfiltered hashtag list fails', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(fetchTrendingHashtags(API_URL, 100)).rejects.toThrow(/503/);
+    }
+
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(3);
+
+    fetchMock.mockReset();
+    await expect(fetchFeaturedTabs(API_URL)).rejects.toThrow('Funnelcake circuit open');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // The core feeds (classics/hot/trending) share the `feeds` breaker for each
   // API host. Featured is an optional surface with its own grace window, so its
   // failures must not be able to push those feeds onto the relay.
-  it('does not record featured failures against the shared circuit breaker', async () => {
+  it('does not record featured failures against the feeds circuit breaker', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 500 }));
 
     for (let i = 0; i < 5; i += 1) {
       await expect(fetchFeaturedTabs(API_URL)).rejects.toThrow();
     }
 
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
     expect(getFunnelcakeStatus(API_URL).errorCount).toBe(0);
-    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    expect(isFunnelcakeAvailable(API_URL, 'feeds')).toBe(true);
   });
 
-  it('does not record featured successes against the shared circuit breaker', async () => {
-    recordFunnelcakeFailure(API_URL, 'core feed outage');
+  it('does not record featured successes against the feeds circuit breaker', async () => {
+    recordFunnelcakeFailure(API_URL, 'core feed outage', 'feeds');
     fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
 
     await fetchFeaturedTabs(API_URL);
 
-    expect(getFunnelcakeStatus(API_URL).errorCount).toBe(1);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(1);
   });
 
   it('propagates an abort from the caller signal', async () => {
@@ -121,14 +192,14 @@ describe('featuredTabsClient', () => {
   it('leaves the recovery probe for a request that reports back to the breaker', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down');
+      for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down', 'feeds');
       vi.setSystemTime(Date.now() + 30_000);
       fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
 
       await fetchFeaturedTabs(API_URL);
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+      expect(isFunnelcakeAvailable(API_URL, 'feeds')).toBe(true);
     } finally {
       vi.useRealTimers();
     }

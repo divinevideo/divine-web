@@ -78,7 +78,7 @@ export function useFollowing(pubkey: string, query = '') {
         return { pubkeys: [], has_more: false };
       }
 
-      if (!isFunnelcakeAvailable(apiUrl)) {
+      if (!isFunnelcakeAvailable(apiUrl, 'users')) {
         throw new Error('Funnelcake unavailable');
       }
 
@@ -89,7 +89,7 @@ export function useFollowing(pubkey: string, query = '') {
       return allPages.reduce((sum, page) => sum + page.pubkeys.length, 0);
     },
     initialPageParam: 0,
-    enabled: !!pubkey && !isSecretKeyQuery && canAttemptFunnelcake(apiUrl),
+    enabled: !!pubkey && !isSecretKeyQuery && canAttemptFunnelcake(apiUrl, 'users'),
     staleTime: 60000, // 1 minute
     gcTime: 300000, // 5 minutes
   });

@@ -29,9 +29,9 @@ describe('extractVideoMetadata', () => {
     expect(metadata?.hash).toBeUndefined();
   });
 
-  it('identifies a primary HLS stream by MIME type when there is no file extension', () => {
+  it.each(['application/x-mpegURL', 'audio/mpegurl', 'audio/x-mpegurl'])('identifies an extensionless HLS stream by %s', mime => {
     const streamUrl = 'https://media.example/stream';
-    const event = makeEvent([['imeta', `url ${streamUrl}`, 'm application/x-mpegURL']]);
+    const event = makeEvent([['imeta', `url ${streamUrl}`, `m ${mime}`]]);
 
     expect(extractVideoMetadata(event)?.hlsUrl).toBe(streamUrl);
   });

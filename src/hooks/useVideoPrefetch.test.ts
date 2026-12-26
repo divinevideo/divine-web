@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVideoPrefetch } from './useVideoPrefetch';
 import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
@@ -73,6 +73,30 @@ describe('useVideoPrefetch', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(prefetchHrefs).not.toContain(`https://${hostname}/restricted-video.jpg`);
+  });
+
+  it('excludes pending legacy gates and updates hints when a discovery changes', () => {
+    const key = 'discovered-age-restricted-video-ids';
+    const next = makeVideo({ id: 'next', kind: 22 });
+    const videos = [makeVideo(), next];
+    const legacy = next.pubkey + ':22:' + next.vineId;
+    function update(ids: string[]) {
+      localStorage.setItem(key, JSON.stringify(ids));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    }
+    try {
+      update([legacy]);
+      renderHook(() => useVideoPrefetch('video-1', videos));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.querySelector('link[rel="prefetch"]')).toBeNull();
+      act(() => update([legacy, 'checked:next']));
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(document.querySelector('link[rel="prefetch"]')).not.toBeNull();
+      act(() => update([legacy, 'next']));
+      expect(document.querySelector('link[rel="prefetch"]')).toBeNull();
+    } finally {
+      localStorage.removeItem(key);
+    }
   });
 
   it('continues prefetching unrestricted upcoming media', () => {

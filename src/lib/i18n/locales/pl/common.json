@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Oglądaj Divine w salonie — Google TV, Fire TV, LG webOS i inne platformy.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1019,6 +1020,7 @@
     "searchPrefix": "Szukaj: {{query}}",
     "searchResults": "Wyniki wyszukiwania",
     "authorVideos": "Wideo od {{name}}",
+    "moreFromCreator": "Więcej od {{name}}",
     "featuredVideos": "Polecane wideo",
     "featuredTabWrappedDescription": "Ta polecana zakładka się skończyła. Oto Popularne.",
     "featuredNavigationEndedDescription": "To wideo wciąż tu jest, ale nie mieści się już we wczytanym fragmencie zakładki.",

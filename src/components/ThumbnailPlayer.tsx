@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Play } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { SmartLink } from '@/components/SmartLink';
+import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { cn } from '@/lib/utils';
 import { useAdultVerification, checkMediaAuth } from '@/hooks/useAdultVerification';
 import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
@@ -77,7 +78,7 @@ export function ThumbnailPlayer({
 
     // Both image and video fallback failed - check if it's auth-related
     const urlToCheck = thumbnailUrl || src;
-    if (urlToCheck && !isAdultVerified) {
+    if (urlToCheck && isDivineMediaOrigin(urlToCheck) && !isAdultVerified) {
       verboseLog(`[ThumbnailPlayer ${videoId}] Thumbnail failed, checking if auth required`);
       const { authorized, status } = await checkMediaAuth(urlToCheck);
       if (!authorized && (status === 401 || status === 403)) {

@@ -52,6 +52,7 @@ describe('fetchRecentRestorations', () => {
         .rejects.toEqual(new RestorationFeedError(status));
     }
 
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
     expect(getFunnelcakeStatus(API_URL).errorCount).toBe(0);
   });
 
@@ -63,17 +64,25 @@ describe('fetchRecentRestorations', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('stays off the host while the feeds breaker is open', async () => {
+    for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down', 'feeds');
+
+    await expect(fetchRecentRestorations(API_URL, null, new AbortController().signal))
+      .rejects.toThrow('Funnelcake circuit open');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('leaves the recovery probe for a request that reports back to the breaker', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down');
+      for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down', 'feeds');
       vi.setSystemTime(Date.now() + 30_000);
       fetchMock.mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [] }));
 
       await fetchRecentRestorations(API_URL, null, new AbortController().signal);
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+      expect(isFunnelcakeAvailable(API_URL, 'feeds')).toBe(true);
     } finally {
       vi.useRealTimers();
     }

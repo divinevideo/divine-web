@@ -142,7 +142,7 @@ export function useHydratedNotifications(
     queryFn: async ({ signal }) => {
       // Bulk-fetch all needed videos in one request, seeding the per-video
       // cache so downstream consumers still hit ['notification-video', id].
-      if (isFunnelcakeAvailable(apiUrl)) {
+      if (isFunnelcakeAvailable(apiUrl, 'videos')) {
         try {
           const { videos } = await fetchBulkVideos(apiUrl, sortedIds, signal);
           for (const video of videos) {

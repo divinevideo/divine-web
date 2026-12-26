@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "거실에서 Divine을 감상하세요 — Google TV, Fire TV, LG webOS 등 지원.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "검색: {{query}}",
     "searchResults": "검색 결과",
     "authorVideos": "{{name}}님의 비디오",
+    "moreFromCreator": "{{name}}님의 다른 비디오",
     "featuredVideos": "추천 비디오",
     "featuredTabWrappedDescription": "그 추천 탭은 끝났어요. 인기를 보여드릴게요.",
     "featuredNavigationEndedDescription": "이 비디오는 아직 있지만, 불러온 탭 범위에는 더 이상 없어요.",

@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Schau Divine im Wohnzimmer — Google TV, Fire TV, LG webOS und mehr.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "Suche: {{query}}",
     "searchResults": "Suchergebnisse",
     "authorVideos": "Videos von {{name}}",
+    "moreFromCreator": "Mehr von {{name}}",
     "featuredVideos": "Featured-Videos",
     "featuredTabWrappedDescription": "Dieser Featured-Tab ist durch. Hier ist Im Trend.",
     "featuredNavigationEndedDescription": "Dieses Video gibt es noch, aber es liegt nicht mehr im geladenen Ausschnitt des Tabs.",

@@ -138,6 +138,7 @@
     "openService": "Buka {{name}}",
     "items": {
       "space": "Profil anda, peraturan anda. Tema, Top 8, muzik profil.",
+      "tv": "Tonton Divine di ruang tamu anda — Google TV, Fire TV, LG webOS dan banyak lagi.",
       "sounds": "Bunyi trending dan perpustakaan Creative Commons untuk gelung anda.",
       "badges": "Anugerah untuk pencipta yang rajin muncul.",
       "crossposter": "Pos gelung anda ke platform lain — hanya apabila anda memilihnya.",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "Carian: {{query}}",
     "searchResults": "Hasil carian",
     "authorVideos": "Video {{name}}",
+    "moreFromCreator": "Lagi daripada {{name}}",
     "featuredVideos": "Video pilihan",
     "featuredTabWrappedDescription": "Tab pilihan itu sudah tamat. Ini Trending.",
     "featuredNavigationEndedDescription": "Video ini masih ada, tetapi sudah tiada dalam bahagian tab yang dimuatkan.",

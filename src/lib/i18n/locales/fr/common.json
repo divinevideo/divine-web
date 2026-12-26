@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Regardez Divine dans votre salon — Google TV, Fire TV, LG webOS et plus encore.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1012,6 +1013,7 @@
     "searchPrefix": "Recherche : {{query}}",
     "searchResults": "Résultats de recherche",
     "authorVideos": "Vidéos de {{name}}",
+    "moreFromCreator": "Autres vidéos : {{name}}",
     "featuredVideos": "Vidéos en vedette",
     "featuredTabWrappedDescription": "Cet onglet en vedette est terminé. Voici Tendances.",
     "featuredNavigationEndedDescription": "Cette vidéo est toujours là, mais elle n'est plus dans la portion chargée de l'onglet.",

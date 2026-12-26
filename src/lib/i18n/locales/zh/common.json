@@ -138,6 +138,7 @@
     "openService": "打开{{name}}",
     "items": {
       "space": "你的主页你做主。主题、Top 8、主页音乐。",
+      "tv": "在客厅大屏观看 Divine — 支持 Google TV、Fire TV、LG webOS 等平台。",
       "sounds": "热门音效和 Creative Commons 素材库，随便给你的循环用。",
       "badges": "给坚持出现的创作者颁发的荣誉。",
       "crossposter": "把你的循环同步到其他平台——只有你主动开启才会发。",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "搜索：{{query}}",
     "searchResults": "搜索结果",
     "authorVideos": "{{name}} 的视频",
+    "moreFromCreator": "{{name}} 的更多视频",
     "featuredVideos": "精选视频",
     "featuredTabWrappedDescription": "那个精选标签已经结束了。这是趋势。",
     "featuredNavigationEndedDescription": "这个视频还在，但已经不在已加载的标签范围里了。",

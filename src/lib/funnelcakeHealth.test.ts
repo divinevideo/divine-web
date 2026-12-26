@@ -18,12 +18,14 @@ vi.mock('./sentry', () => ({
 
 import {
   canAttemptFunnelcake,
+  getFunnelcakeCircuitScope,
   getFunnelcakeStatus,
   isFunnelcakeAvailable,
   recordFunnelcakeFailure,
   recordFunnelcakeSuccess,
   releaseFunnelcakeProbe,
   resetAllFunnelcakeCircuits,
+  resetFunnelcakeCircuit,
 } from './funnelcakeHealth';
 
 describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
@@ -193,5 +195,227 @@ describe('funnelcakeHealth circuit breaker half-open recovery (#815)', () => {
 
     vi.advanceTimersByTime(1);
     expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+  });
+});
+
+describe('funnelcakeHealth endpoint-class scoping', () => {
+  const apiUrl = 'https://api.divine.video';
+
+  beforeEach(() => {
+    resetAllFunnelcakeCircuits();
+    mockAddBreadcrumb.mockReset();
+    mockCaptureMessage.mockReset();
+    mockDebugError.mockReset();
+  });
+
+  it('classifies search, hashtag feeds, users, videos, feeds, and social endpoints into separate scopes', () => {
+    expect(getFunnelcakeCircuitScope('/api/search')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/search/profiles')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/videos', { tag: 'comedy' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/v2/videos', { tag: 'music' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/videos', { sort: 'trending' })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/v2/videos', { sort: 'recent' })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/videos/recent-restorations')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/viners')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/hashtags', { limit: 100 })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/hashtags', { limit: 100, q: undefined })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending', { limit: 20, q: 'cat' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending', { limit: 100 })).toBe('feeds');
+    // A query string in the endpoint is sent too, so it classifies the same as params
+    expect(getFunnelcakeCircuitScope('/api/videos?tag=music')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/v2/videos?sort=recent&tag=music')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending?q=ca&limit=20')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending?limit=100')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/videos?tag=')).toBe('feeds');
+    // Params only add to the URL when set, as buildUrl does
+    expect(getFunnelcakeCircuitScope('/api/videos?tag=music', { tag: '' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/videos?sort=recent', { tag: 'music' })).toBe('search');
+    // A fragment is never sent, so it does not change the class
+    expect(getFunnelcakeCircuitScope('/api/videos#section')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/videos#section', { tag: 'music' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/users/abc123/recommendations')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/users/abc123/feed')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/users/abc123')).toBe('users');
+    expect(getFunnelcakeCircuitScope('/api/users/bulk')).toBe('users');
+    expect(getFunnelcakeCircuitScope('/api/videos/abc123')).toBe('videos');
+    expect(getFunnelcakeCircuitScope('/api/videos/abc123/stats')).toBe('videos');
+    expect(getFunnelcakeCircuitScope('/api/videos/bulk')).toBe('videos');
+    expect(getFunnelcakeCircuitScope('/api/polls/abc123')).toBe('social');
+    expect(getFunnelcakeCircuitScope('/api/health')).toBe('default');
+  });
+
+  it('isolates search/hashtag outages so user profiles and single-video pages stay on REST', () => {
+    recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+    recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+    recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+
+    expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(false);
+    expect(canAttemptFunnelcake(apiUrl, 'search')).toBe(false);
+
+    // Unrelated endpoint classes stay closed and healthy
+    expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+    expect(canAttemptFunnelcake(apiUrl, 'users')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'social')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+
+    expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      extra: { apiUrl, scope: 'search', lastError: 'HTTP 504' },
+    });
+  });
+
+  it('resets all scopes for an apiUrl when resetFunnelcakeCircuit is called without a scope', () => {
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'search');
+      recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'feeds');
+    }
+    expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(false);
+    expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(false);
+
+    resetFunnelcakeCircuit(apiUrl);
+    expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(true);
+  });
+
+  it('blocks every scope while the host-wide circuit is open', () => {
+    for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+
+    for (const scope of ['search', 'feeds', 'users', 'videos', 'social'] as const) {
+      expect(canAttemptFunnelcake(apiUrl, scope)).toBe(false);
+      expect(isFunnelcakeAvailable(apiUrl, scope)).toBe(false);
+    }
+  });
+
+  it.each([
+    ['success', () => recordFunnelcakeSuccess(apiUrl, 'users'), 0, true],
+    ['failure', () => recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users'), 4, false],
+  ] as const)(
+    'lets a scoped request that claimed the host-wide probe answer it with a %s',
+    (_outcome, answer, expectedErrorCount, expectedAvailable) => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+        vi.advanceTimersByTime(30_000);
+
+        expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+        // The probe is out, so another scope waits for its answer
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+        answer();
+
+        expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(expectedErrorCount);
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(expectedAvailable);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('gives the host-wide probe back when the scoped request that claimed it is cancelled', () => {
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      vi.advanceTimersByTime(30_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+      releaseFunnelcakeProbe(apiUrl, 'users');
+
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the host-wide circuit open through its cooldown when a scoped request succeeds late', () => {
+    for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+
+    // A users request admitted before the host-wide circuit opened answers now
+    recordFunnelcakeSuccess(apiUrl, 'users');
+
+    expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(3);
+    expect(canAttemptFunnelcake(apiUrl, 'videos')).toBe(false);
+    expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+  });
+
+  it('lets only the scope that claimed the host-wide probe answer or give it back', () => {
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      vi.advanceTimersByTime(30_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+
+      // Search requests did not claim the probe, so they cannot settle it
+      recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+      releaseFunnelcakeProbe(apiUrl, 'search');
+      recordFunnelcakeSuccess(apiUrl, 'search');
+
+      expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(3);
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+      recordFunnelcakeSuccess(apiUrl, 'users');
+
+      expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(0);
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['success', () => recordFunnelcakeSuccess(apiUrl)],
+    ['failure', () => recordFunnelcakeFailure(apiUrl, 'HTTP 503')],
+    ['cancellation', () => releaseFunnelcakeProbe(apiUrl)],
+  ] as const)(
+    'leaves the host-wide probe a users request claimed alone on a host-wide %s',
+    (_outcome, answer) => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+        vi.advanceTimersByTime(30_000);
+        expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+
+        answer();
+
+        expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(3);
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+        recordFunnelcakeSuccess(apiUrl, 'users');
+
+        expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(0);
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('does not consume the default half-open probe when the requested scope is still cooling down', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+      // Trip host-wide default circuit at t=0
+      for (let i = 0; i < 3; i += 1) {
+        recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      }
+
+      // Trip search scope at t=15s so search is still cooling down at t=30s
+      vi.advanceTimersByTime(15_000);
+      for (let i = 0; i < 3; i += 1) {
+        recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+      }
+
+      // At t=30s, default is half-open, but search still has 15s left in cooldown
+      vi.advanceTimersByTime(15_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(false);
+
+      // The default half-open probe must still be available for an unaffected scope
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

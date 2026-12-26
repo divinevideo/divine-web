@@ -134,6 +134,73 @@ describe('useProfileJoinedDate', () => {
     );
   });
 
+  it('keeps the oldest video timestamp without a video lookup while the videos breaker is open', async () => {
+    isFunnelcakeAvailable.mockImplementation((_apiUrl: string, scope?: string) => scope !== 'videos');
+    fetchUserVideos.mockResolvedValueOnce({
+      videos: [{
+        id: 'video-1',
+        pubkey: TEST_PUBKEY,
+        created_at: 1700000000,
+        kind: 34236,
+        d_tag: 'classic-1',
+        video_url: 'https://example.com/video.mp4',
+        classic: true,
+        platform: 'vine',
+      }],
+      has_more: false,
+    });
+
+    const { result } = renderHook(
+      () => useProfileJoinedDate(TEST_PUBKEY, {
+        totalVideoCount: 1,
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(result.current.data?.toISOString()).toBe(new Date(1700000000 * 1000).toISOString());
+    expect(isFunnelcakeAvailable).toHaveBeenCalledWith('https://api.divine.video', 'users');
+    expect(isFunnelcakeAvailable).toHaveBeenCalledWith('https://api.divine.video', 'videos');
+    expect(fetchVideoById).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
+
+  it('reads the original Vine timestamp from the oldest list row while the videos breaker is open', async () => {
+    isFunnelcakeAvailable.mockImplementation((_apiUrl: string, scope?: string) => scope !== 'videos');
+    fetchUserVideos.mockResolvedValueOnce({
+      videos: [{
+        id: 'video-1',
+        pubkey: TEST_PUBKEY,
+        created_at: 1700000000,
+        kind: 34236,
+        d_tag: 'classic-1',
+        video_url: 'https://example.com/video.mp4',
+        classic: true,
+        platform: 'vine',
+        tags: [['published_at', '1388534400']],
+      }],
+      has_more: false,
+    });
+
+    const { result } = renderHook(
+      () => useProfileJoinedDate(TEST_PUBKEY, {
+        totalVideoCount: 1,
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(result.current.data?.toISOString()).toBe('2014-01-01T00:00:00.000Z');
+    expect(fetchVideoById).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
+
   it('uses the oldest profile video timestamp for non-classic profiles', async () => {
     fetchUserVideos.mockResolvedValueOnce({
       videos: [{

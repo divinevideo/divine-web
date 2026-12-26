@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo } from 'react';
 import type { ParsedVideoData } from '@/types/video';
+import { hasDiscoveredGate, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
 import {
@@ -40,11 +41,11 @@ interface PrefetchVideoCandidate {
 }
 
 /** The video and thumbnail URLs to prefetch for these upcoming videos. */
-function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
+function collectPrefetchUrls(nextVideos: ParsedVideoData[], discoveries: ReadonlySet<string>) {
   const imageUrls: string[] = [];
   const videoCandidates: PrefetchVideoCandidate[] = [];
   for (const video of nextVideos) {
-    if (video.ageRestricted) continue;
+    if (video.ageRestricted || video.inheritedAgeRestriction || hasDiscoveredGate(discoveries, video)) continue;
     // A video behind a content warning loads nothing until the viewer reveals it,
     // apart from the backdrop image its overlay shows.
     const isCovered = !!video.contentWarnings?.length;
@@ -135,6 +136,7 @@ export function useVideoPrefetch(
   playbackId = activeVideoId,
   options?: UseVideoPrefetchOptions,
 ) {
+  const discoveries = useDiscoveredAgeRestrictedIds();
   const prefetchCount = options?.prefetchCount ?? DEFAULT_PREFETCH_COUNT;
   const resolveBunny = options?.resolveBunny ?? false;
   const { imageKey, videoKey } = useMemo(() => {
@@ -142,9 +144,9 @@ export function useVideoPrefetch(
     const nextVideos = activeIndex === -1
       ? []
       : videos.slice(activeIndex + 1, activeIndex + 1 + prefetchCount);
-    const { imageUrls, videoCandidates } = collectPrefetchUrls(nextVideos);
-    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoCandidates) };
-  }, [activeVideoId, prefetchCount, videos]);
+    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, discoveries);
+    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoUrls) };
+  }, [activeVideoId, discoveries, prefetchCount, videos]);
 
   useEffect(() => {
     preconnectToMediaDomains();

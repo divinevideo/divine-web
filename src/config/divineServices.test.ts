@@ -14,9 +14,10 @@ describe('DIVINE_SERVICES', () => {
     }
   });
 
-  it('includes the six launch services in display order', () => {
+  it('includes the public services in display order', () => {
     expect(DIVINE_SERVICES.map((service) => service.id)).toEqual([
       'space',
+      'tv',
       'sounds',
       'badges',
       'crossposter',

@@ -102,7 +102,7 @@ export function useProfileJoinedDate(
         return new Date(earliestLoadedVideoTimestamp * 1000);
       }
 
-      if (totalVideoCount > 0 && isFunnelcakeAvailable(apiUrl)) {
+      if (totalVideoCount > 0 && isFunnelcakeAvailable(apiUrl, 'users')) {
         try {
           const oldestVideoOffset = Math.max(totalVideoCount - 1, 0);
           const response = await fetchUserVideos(apiUrl, pubkey, {
@@ -117,8 +117,14 @@ export function useProfileJoinedDate(
             let joinedTimestamp = oldestVideo.created_at;
 
             if (oldestVideo.platform === 'vine' || oldestVideo.classic === true) {
-              const fullVideo = await fetchVideoById(apiUrl, oldestVideo.id, pubkey, signal);
-              const originalVineTimestamp = getOriginalVineTimestampFromRawVideo(fullVideo);
+              // Read the original Vine timestamp from the list row first. Only
+              // a row without one needs the single-video lookup, which answers
+              // to the videos breaker; without either, keep created_at.
+              let originalVineTimestamp = getOriginalVineTimestampFromRawVideo(oldestVideo);
+              if (!originalVineTimestamp && isFunnelcakeAvailable(apiUrl, 'videos')) {
+                const fullVideo = await fetchVideoById(apiUrl, oldestVideo.id, pubkey, signal);
+                originalVineTimestamp = getOriginalVineTimestampFromRawVideo(fullVideo);
+              }
               if (originalVineTimestamp) {
                 joinedTimestamp = originalVineTimestamp;
               }

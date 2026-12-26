@@ -14,11 +14,11 @@ import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
  *   not leak uncovered thumbnails beside or over a gated player.
  */
 export function shouldMaskSeriesEpisodeThumbnail(
-  video: Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'contentWarnings'> | undefined,
+  video: Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'inheritedAgeRestriction' | 'contentWarnings'> | undefined,
   discoveredAgeRestrictedIds?: ReadonlySet<string>,
 ): boolean {
   if (!video) return false;
-  if (video.ageRestricted === true) return true;
+  if (video.ageRestricted || video.inheritedAgeRestriction) return true;
   if (video.contentWarnings && video.contentWarnings.length > 0) return true;
   if (discoveredAgeRestrictedIds && discoveredAgeRestrictedIds.size > 0) {
     if (discoveredAgeRestrictedIds.has(video.id) || discoveredAgeRestrictedIds.has(videoAddress(video))) {

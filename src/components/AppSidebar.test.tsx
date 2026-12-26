@@ -376,6 +376,32 @@ describe('AppSidebar', () => {
     expect(link).toHaveAttribute('href', '/services');
   });
 
+  it('links to Divine TV from the main navigation and the footer Divine links', async () => {
+    render(
+      <MemoryRouter>
+        <AppSidebar />
+      </MemoryRouter>,
+    );
+
+    const navLink = screen.getByRole('link', { name: 'Divine TV' });
+    expect(screen.getByRole('navigation')).toContainElement(navLink);
+    expect(navLink).toHaveAttribute('href', 'https://tv.divine.video');
+    expect(navLink).toHaveAttribute('target', '_blank');
+    expect(navLink).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(navLink).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+
+    fireEvent.click(screen.getByRole('button', { name: /acerca de divine/i }));
+
+    const links = await screen.findAllByRole('link', { name: 'Divine TV' });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', 'https://tv.divine.video');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+    }
+  });
+
   it('keeps the language chooser collapsed until opened', () => {
     render(
       <MemoryRouter>

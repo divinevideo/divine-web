@@ -20,7 +20,7 @@ vi.mock('fastly:kv-store', () => {
 });
 
 import * as crawlerHandlers from './crawlerHandlers.js';
-import { handleAtUsernameOg, handleHashtagOgTags, handleSearchOgTags, handleDiscoveryOgTags, handleApexOgTags } from './crawlerHandlers.js';
+import { handleAtUsernameOg, handleHashtagOgTags, handleSearchOgTags, handleDiscoveryOgTags, handleApexOgTags, isVanishedProfile } from './crawlerHandlers.js';
 
 const HEX64 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const STATIC_CARD_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=3600';
@@ -116,6 +116,42 @@ describe('handleAtUsernameOg', () => {
     const html = await result!.text();
     // The apostrophe is HTML-escaped in the og:description attribute
     expect(html).toContain(`Watch Bob&#039;s 7 videos on Divine.`);
+  });
+
+  it('sets noindex and omits stats when account is vanished', async () => {
+    _kvStore.set('user:alice', JSON.stringify({ status: 'active', pubkey: HEX64 }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ has_vanish_request: true, profile: null, stats: { video_count: 7 } }),
+    }));
+    const result = await handleAtUsernameOg('alice', new URL('https://divine.video/@alice'));
+    expect(result!.headers.get('X-Robots-Tag')).toBe('noindex');
+    const html = await result!.text();
+    expect(html).toContain('Profile on Divine');
+    expect(html).not.toContain('7 videos');
+  });
+
+  it('renders normally when a previously vanished account has a live profile', async () => {
+    _kvStore.set('user:alice', JSON.stringify({ status: 'active', pubkey: HEX64 }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ has_vanish_request: true, profile: { display_name: 'Alice' }, stats: { video_count: 7 } }),
+    }));
+    const result = await handleAtUsernameOg('alice', new URL('https://divine.video/@alice'));
+    expect(result!.headers.get('X-Robots-Tag')).toBeNull();
+    const html = await result!.text();
+    expect(html).toContain('Alice on Divine');
+    expect(html).toContain(`Watch Alice&#039;s 7 videos on Divine.`);
+  });
+});
+
+describe('isVanishedProfile', () => {
+  it('is true only when has_vanish_request is true and profile is nullish', () => {
+    expect(isVanishedProfile({ has_vanish_request: true, profile: null })).toBe(true);
+    expect(isVanishedProfile({ has_vanish_request: true })).toBe(true);
+    expect(isVanishedProfile({ has_vanish_request: true, profile: { name: 'Alice' } })).toBe(false);
+    expect(isVanishedProfile({ has_vanish_request: false, profile: null })).toBe(false);
+    expect(isVanishedProfile(null)).toBe(false);
   });
 });
 

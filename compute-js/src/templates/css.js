@@ -342,6 +342,9 @@ img, video { max-width: 100%; display: block; }
 .divine-grid .divine-card-title { font-size: 14px; }
 .divine-grid .divine-card-actions { display: none; }
 
+/* Category pages */
+.divine-category-links ul { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 16px 0; list-style: none; }
+
 /* Single video page (matches VideoPage max-w-xl mx-auto) */
 .divine-video-page { max-width: 576px; margin: 0 auto; }
 

@@ -611,7 +611,7 @@ describe('SearchPage', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/video/hBFP5LFKUOU');
   });
 
-  it('looks up raw event ids beyond the funnelcake api fallback', async () => {
+  it.each([1, 34236])('resolves an exact raw event ID of kind %i', async kind => {
     vi.useFakeTimers();
 
     const eventId = 'e'.repeat(64);
@@ -619,7 +619,7 @@ describe('SearchPage', () => {
       id: eventId,
       pubkey: 'f'.repeat(64),
       created_at: 1_700_000_000,
-      kind: 1,
+      kind,
       tags: [],
       content: 'hello',
       sig: '0'.repeat(128),
@@ -642,7 +642,7 @@ describe('SearchPage', () => {
       await Promise.resolve();
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith(`/event/${eventId}`);
+    expect(mockNavigate).toHaveBeenCalledWith(kind === 34236 ? `/video/${nip19.noteEncode(eventId)}` : `/event/${eventId}`);
   });
 
   it('opens video results with bounded search context', async () => {

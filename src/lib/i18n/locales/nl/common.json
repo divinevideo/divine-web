@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Kijk Divine in je woonkamer — Google TV, Fire TV, LG webOS en meer.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "Zoeken: {{query}}",
     "searchResults": "Zoekresultaten",
     "authorVideos": "Video's van {{name}}",
+    "moreFromCreator": "Meer van {{name}}",
     "featuredVideos": "Uitgelichte video's",
     "featuredTabWrappedDescription": "Dat uitgelichte tabblad is voorbij. Hier is Trending.",
     "featuredNavigationEndedDescription": "Deze video staat er nog, maar zit niet meer in het geladen deel van het tabblad.",

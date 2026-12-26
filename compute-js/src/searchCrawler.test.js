@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isSearchCrawler, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
+import { isSearchCrawler, searchFeedFallbackTab, searchFeedPathname, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 
 describe('shouldServeFeedToSearchCrawler', () => {
-  it.each(['/', '/index.html', '/discovery/hot'])(
+  it.each(['/', '/index.html', '/discovery', '/discovery/hot', '/discovery/classics'])(
     'serves the watchable feed to Googlebot at %s',
     (pathname) => expect(shouldServeFeedToSearchCrawler(pathname, 'Googlebot/2.1')).toBe(true),
   );
@@ -15,7 +15,17 @@ describe('shouldServeFeedToSearchCrawler', () => {
 
   it('keeps search crawler metadata on other route types', () => {
     expect(shouldServeFeedToSearchCrawler('/video/example', 'Googlebot/2.1')).toBe(false);
-    expect(shouldServeFeedToSearchCrawler('/discovery/classics', 'Googlebot/2.1')).toBe(false);
+    expect(shouldServeFeedToSearchCrawler('/discovery/hashtags', 'Googlebot/2.1')).toBe(false);
+  });
+});
+
+describe('searchFeedPathname', () => {
+  it('gives the bare discovery path the Classics page, where the app sends visitors', () => {
+    expect(searchFeedPathname('/discovery')).toBe('/discovery/classics');
+  });
+
+  it.each(['/', '/index.html', '/discovery/hot', '/discovery/classics'])('leaves %s alone', (pathname) => {
+    expect(searchFeedPathname(pathname)).toBe(pathname);
   });
 });
 
@@ -46,6 +56,10 @@ describe('isSearchCrawler', () => {
 describe('searchFeedFallbackTab', () => {
   it('answers the hot route with its own discovery metadata', () => {
     expect(searchFeedFallbackTab('/discovery/hot')).toBe('hot');
+  });
+
+  it.each(['/discovery', '/discovery/classics'])('answers %s with the Classics metadata', (pathname) => {
+    expect(searchFeedFallbackTab(pathname)).toBe('classics');
   });
 
   it.each(['/', '/index.html'])('leaves %s to the SPA shell, which carries the homepage metadata', (pathname) => {
