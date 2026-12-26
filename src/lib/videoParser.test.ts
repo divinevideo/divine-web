@@ -48,7 +48,7 @@ describe('extractVideoMetadata', () => {
       expect(metadata!.hlsUrl).toBe('https://media.divine.video/abc123/hls/master.m3u8');
     });
 
-    it('should generate hlsUrl from hash for media.divine.video MP4 without explicit HLS', () => {
+    it('should not speculatively generate hlsUrl from hash when imeta omits HLS', () => {
       const event = makeEvent([
         ['imeta', 'url https://media.divine.video/abc123/file.mp4', 'm video/mp4', 'x deadbeef1234567890abcdef'],
       ]);
@@ -56,7 +56,7 @@ describe('extractVideoMetadata', () => {
       const metadata = extractVideoMetadata(event);
       expect(metadata).not.toBeNull();
       expect(metadata!.url).toBe('https://media.divine.video/abc123/file.mp4');
-      expect(metadata!.hlsUrl).toBe('https://media.divine.video/deadbeef1234567890abcdef/hls/master.m3u8');
+      expect(metadata!.hlsUrl).toBeUndefined();
     });
 
     it('should not generate hlsUrl for non-divine-video hosts', () => {
