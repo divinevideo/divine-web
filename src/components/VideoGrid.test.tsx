@@ -83,6 +83,18 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getAllByText(/^Ep \d+$/).map((badge) => badge.textContent)).toEqual(['Ep 3']);
   });
 
+  it('loads a first frame for every tile whose thumbnail is a video, not only the prioritized one', () => {
+    renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
+      makeVideo({ id: 'first', thumbnailUrl: undefined }),
+      makeVideo({ id: 'no-image', thumbnailUrl: undefined }),
+      makeVideo({ id: 'video-thumb', thumbnailUrl: 'https://media.divine.video/video-thumb.mp4' }),
+    ]} />);
+
+    expect(screen.getByTestId('video-player-first')).toHaveAttribute('preload', 'metadata');
+    expect(screen.getByTestId('video-player-no-image')).toHaveAttribute('preload', 'metadata');
+    expect(screen.getByTestId('video-thumbnail-video-thumb')).toHaveAttribute('preload', 'metadata');
+  });
+
   it('prioritizes the first accessible profile thumbnail and leaves later images lazy', () => {
     renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
       makeVideo({ id: 'restricted', ageRestricted: true }),
@@ -90,8 +102,10 @@ describe('VideoGrid age-restricted gating', () => {
       makeVideo({ id: 'later' }),
     ]} />);
     expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('loading', 'eager');
+    expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('fetchpriority', 'high');
     expect(screen.getByTestId('video-thumbnail-later')).toHaveAttribute('loading', 'lazy');
+    expect(screen.getByTestId('video-thumbnail-later')).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('video-thumbnail-later')).not.toHaveAttribute('fetchpriority', 'high');
     expect(screen.queryByTestId('video-thumbnail-restricted')).not.toBeInTheDocument();
   });
@@ -312,6 +326,37 @@ describe('VideoGrid age-restricted gating', () => {
 
     expect(screen.getByTestId('video-thumbnail-public-video')).toBeInTheDocument();
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
+  });
+
+  // A card skipped by content-visibility must keep its real square size, so a
+  // remounted grid (Back from a video) restores scroll to the same tile at any column width.
+  it('sizes every skipped grid card as a square from its column width, not a fixed height', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'tile-a' }), makeVideo({ id: 'tile-b' })]} />);
+
+    for (const card of screen.getAllByTestId('video-grid-item')) {
+      expect(card).toHaveClass('[content-visibility:auto]', 'aspect-square');
+      expect(card.className).not.toMatch(/contain-intrinsic-size/);
+    }
+  });
+
+  it('shows a tile’s metadata only while it is hovered, even if its media was covered during the hover', () => {
+    const tileA = makeVideo({ id: 'tile-a', content: 'Tile A caption' });
+    const tileB = makeVideo({ id: 'tile-b', content: 'Tile B caption' });
+    const { rerender } = renderGrid(<VideoGrid videos={[tileA, tileB]} />);
+    const [cardA, cardB] = screen.getAllByTestId('video-grid-item');
+
+    fireEvent.mouseEnter(cardA);
+    expect(screen.getByTestId('metadata-overlay-tile-a')).toBeInTheDocument();
+
+    rerender(<MemoryRouter><VideoGrid videos={[{ ...tileA, contentWarnings: ['flashing-lights'] }, tileB]} /></MemoryRouter>);
+    fireEvent.mouseLeave(cardA);
+    fireEvent.mouseEnter(cardB);
+    rerender(<MemoryRouter><VideoGrid videos={[tileA, tileB]} /></MemoryRouter>);
+
+    expect(screen.queryByTestId('metadata-overlay-tile-a')).not.toBeInTheDocument();
+    expect(screen.getByTestId('metadata-overlay-tile-b')).toBeInTheDocument();
+    fireEvent.mouseLeave(cardB);
+    expect(screen.queryByTestId('metadata-overlay-tile-b')).not.toBeInTheDocument();
   });
 
   it('names a tile’s content warning instead of loading its media, and still links to the video', () => {

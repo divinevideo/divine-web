@@ -10,6 +10,21 @@ const privateUser = 'synthetic-user';
 const pagePath = `/profile/${privatePath}?q=${privateQuery}#${privateFragment}`;
 const resourceUrl = `https://${privateHost}${pagePath}`;
 const removalUrl = 'https://names.example/api/lightning/wallet';
+const privateRecipient = 'synthetic-recipient';
+const privateTabId = 'synthetic-tab-id';
+const privateDTag = 'synthetic-d-tag';
+const privateWalletPath = 'synthetic-wallet-route';
+const privateLiteral = 'syntheticliteral';
+const privateSuffix = 'syntheticsuffix';
+
+function httpSpan(method: string, url: string, spanId: string) {
+  return {
+    op: 'http.client', description: `${method} ${url}`,
+    span_id: spanId.padEnd(16, spanId), trace_id: 'a'.repeat(32),
+    parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+    data: { 'url.full': url, 'http.request.method': method, 'http.response.status_code': 200 },
+  };
+}
 
 afterAll(async () => {
   await Sentry.close(1_000);
@@ -61,7 +76,42 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
         span_id: 'd'.repeat(16), trace_id: 'a'.repeat(32),
         parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
         data: { 'url.full': removalUrl, 'http.request.method': 'DELETE', 'http.response.status_code': 503 },
-      }],
+      }, {
+        op: 'http.client', description: `GET https://api.divine.video/api/users/${'a'.repeat(64)}?q=${privateQuery}#${privateFragment}`,
+        span_id: 'e'.repeat(16), trace_id: 'a'.repeat(32),
+        parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+        data: {
+          'url.full': `https://api.divine.video/api/users/${'a'.repeat(64)}?q=${privateQuery}#${privateFragment}`,
+          'http.request.method': 'GET',
+          'http.response.status_code': 200,
+        },
+      }, {
+        op: 'http.client', description: `GET https://media.divine.video/${'f'.repeat(64)}/480p.mp4`,
+        span_id: 'f'.repeat(16), trace_id: 'a'.repeat(32),
+        parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+        data: {
+          'url.full': `https://media.divine.video/${'f'.repeat(64)}/480p.mp4`,
+          'http.request.method': 'GET',
+          'http.response.status_code': 206,
+        },
+      },
+      httpSpan('GET', `https://divine.video/.well-known/lnurlp/${privateRecipient}`, '1'),
+      httpSpan('GET', `https://api.divine.video/api/featured-tabs/${privateTabId}/videos`, '2'),
+      httpSpan('GET', `https://api.divine.video/api/videos/${privateDTag}`, '3'),
+      httpSpan('GET', 'https://api.divine.video/api/videos/recent-restorations', '4'),
+      httpSpan('GET', `https://api.divine.video/api/${privateWalletPath}/${privateRecipient}`, '5'),
+      httpSpan('DELETE', `https://api.divine.video/api/videos/${privateDTag}`, '6'),
+      httpSpan('GET', `https://names.divine.video/api/users/${privateRecipient}`, '7'),
+      httpSpan('GET', `https://media.divine.video/:sha256${privateLiteral}`, '8'),
+      httpSpan('GET', `https://api.divine.video/api/videos/${'9'.repeat(64)}.${privateSuffix}`, '9'),
+      // A login origin configured onto an allowlisted host still keeps its signing RPC unnamed.
+      httpSpan('POST', 'https://api.divine.video/api/nostr', '0'),
+      httpSpan('GET', `https://media.divine.video/${'8'.repeat(64)}.jpg`, 'a'),
+      // Only the canonical HTTPS origin may carry production attribution.
+      httpSpan('HEAD', `https://media.divine.video/${'7'.repeat(64)}/hls/master.m3u8`, '12'),
+      httpSpan('HEAD', `http://media.divine.video/${'7'.repeat(64)}/hls/master.m3u8`, '34'),
+      httpSpan('HEAD', `https://media.divine.video:8443/${'7'.repeat(64)}/hls/master.m3u8`, '56'),
+      httpSpan('HEAD', `https://media.divine.video:443/${'7'.repeat(64)}/hls/master.m3u8`, '78')],
     });
   });
 
@@ -92,7 +142,9 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(sent).toHaveLength(3);
   expect(sent.map(request => request.referrerPolicy)).toEqual(Array(3).fill('no-referrer'));
   const performance = sent.map(request => request.body).join('\n');
-  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser, removalUrl, 'DELETE']) {
+  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser, removalUrl, 'DELETE', 'a'.repeat(64), 'f'.repeat(64),
+    privateRecipient, privateTabId, privateDTag, privateWalletPath, 'lnurlp', 'names.divine.video',
+    privateLiteral, privateSuffix, '9'.repeat(64), '8'.repeat(64), '/api/nostr']) {
     expect(performance).not.toContain(value);
   }
   expect(performance).toContain('"transaction":"/profile/:npub"');
@@ -100,6 +152,29 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(performance).toContain('"inp":{"value":45,"unit":"millisecond"}');
   expect(performance).toContain('"http.response.status_code":200');
   expect(performance).toContain('"content.outcome":"ready"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/api/users/:sha256"');
+  expect(performance).toContain('"server.address":"api.divine.video"');
+  expect(performance).toContain('"description":"GET https://media.divine.video/:sha256/480p.mp4"');
+  expect(performance).toContain('"server.address":"media.divine.video"');
+  expect(performance).toContain('"description":"GET https://divine.video/:unmatched"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/api/featured-tabs/:id/videos"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/api/videos/:id"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/api/videos/recent-restorations"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/:unmatched"');
+  expect(performance).toContain('"url.path":"/:unmatched"');
+  expect(performance).toContain('"description":"GET https://media.divine.video/:unmatched"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/api/videos/:id"');
+  expect(performance).toContain('"description":"POST https://api.divine.video/:unmatched"');
+  expect(performance).toContain('"description":"GET https://media.divine.video/:sha256.jpg"');
+  const sentSpans = sent.flatMap(request => request.body.split('\n').map(line => JSON.parse(line)))
+    .flatMap(item => item.spans ?? []);
+  const spanDescription = (id: string) => sentSpans.find(span => span.span_id === id.padEnd(16, id))?.description;
+  expect(spanDescription('9')).toBe('GET https://api.divine.video/api/videos/:id');
+  expect(spanDescription('12')).toBe('HEAD https://media.divine.video/:sha256/hls/master.m3u8');
+  expect(spanDescription('78')).toBe('HEAD https://media.divine.video/:sha256/hls/master.m3u8');
+  expect(spanDescription('34')).toBe('http.client');
+  expect(spanDescription('56')).toBe('http.client');
+  expect(sentSpans.find(span => span.span_id === '56'.padEnd(16, '56'))?.data).not.toHaveProperty('url.path');
 
   const earlierId = Sentry.captureMessage('Earlier browser diagnostic');
   const removalId = Sentry.captureEvent({

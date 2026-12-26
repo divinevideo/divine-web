@@ -2,12 +2,196 @@ import { makeFetchTransport } from '@sentry/react';
 import type { DynamicSamplingContext, Envelope, EnvelopeItem, Event, SpanJSON } from '@sentry/core';
 
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
+import { normalizeHttpClientPathSegment, normalizePathname } from '@/lib/sentryHttpClientFilter';
 
 const measurementNames = ['cls', 'fcp', 'fid', 'fp', 'inp', 'lcp', 'ttfb', 'ttfb.requestTime'];
 const measurementUnits = new Set(['', 'none', 'millisecond']);
 const outcomes = new Set(['ready', 'empty', 'error', 'timeout', 'cancelled']);
 const timingAttributes = ['http.response.status_code', 'http.status_code', 'sentry.exclusive_time', 'ui.item_count',
   'http.response_content_length', 'http.decoded_response_content_length', 'http.encoded_response_content_length'];
+
+// Allowlist of first-party public API/media hostnames whose parameterized paths
+// are safe to retain on http.client spans. Auth/names/wallet hosts and all
+// third-party hosts stay completely scrubbed.
+const ALLOWLISTED_HTTP_SPAN_HOSTS = new Set([
+  'api.divine.video',
+  'api.staging.divine.video',
+  'media.divine.video',
+  'media-bunny.divine.video',
+  'cdn.divine.video',
+  'relay.divine.video',
+  'relay.staging.divine.video',
+  'divine.video',
+  'www.divine.video',
+]);
+const ALLOWLISTED_HTTP_SPAN_METHODS = new Set(['GET', 'HEAD', 'POST']);
+
+// Public first-party route templates whose shape may be reported on http.client
+// spans. `:id` matches any one segment and is reported as a placeholder, never
+// verbatim; `:sha256` matches only a 64-hex segment, followed by exactly the
+// extension written in the template (`:sha256.jpg`). A path matching no template
+// is reported as `/:unmatched`, so unknown, auth and wallet routes (including
+// Lightning address lookups that carry a recipient name, and the signing and
+// verification RPCs, whose origins are configurable and may share an
+// allowlisted host) never leak a segment.
+// Static templates are listed before dynamic ones that would also match them.
+const HTTP_SPAN_ROUTE_TEMPLATES = [
+  '/api/analytics/events',
+  '/api/analytics/events/anonymous',
+  '/api/categories',
+  '/api/event/:id',
+  '/api/featured-tabs',
+  '/api/featured-tabs/:id/videos',
+  '/api/hashtags',
+  '/api/hashtags/trending',
+  '/api/health',
+  '/api/leaderboard/creators',
+  '/api/leaderboard/videos',
+  '/api/notifications',
+  '/api/polls/:id/results',
+  '/api/report',
+  '/api/search',
+  '/api/search/profiles',
+  '/api/stats',
+  '/api/viners',
+  '/api/bunny-playback/:id',
+  '/api/users/bulk',
+  '/api/users/:id',
+  '/api/users/:id/analytics',
+  '/api/users/:id/collabs',
+  '/api/users/:id/events/:id',
+  '/api/users/:id/feed',
+  '/api/users/:id/followers',
+  '/api/users/:id/following',
+  '/api/users/:id/notifications',
+  '/api/users/:id/notifications/read',
+  '/api/users/:id/recommendations',
+  '/api/users/:id/social',
+  '/api/users/:id/status',
+  '/api/users/:id/videos',
+  '/api/v2/videos',
+  '/api/v2/videos/:id',
+  '/api/videos',
+  '/api/videos/bulk',
+  '/api/videos/recent-restorations',
+  '/api/videos/stats/bulk',
+  '/api/videos/:id',
+  '/api/videos/:id/stats',
+  '/api/videos/:id/zaps',
+  '/.well-known/nostr.json',
+  '/u/:id',
+  '/profile/:id',
+  '/t/:id',
+  '/:sha256',
+  '/:sha256.jpg',
+  '/:sha256.mp4',
+  '/:sha256/480p.mp4',
+  '/:sha256/720p.mp4',
+  '/:sha256/downloads/default.mp4',
+  '/:sha256/hls/master.m3u8',
+  '/:sha256/hls/stream_480p.m3u8',
+  '/:sha256/hls/stream_720p.m3u8',
+  '/:sha256/hls/:id',
+  '/:sha256/manifest/video.m3u8',
+  '/:sha256/manifest/:id',
+  '/:sha256/vtt',
+].map(template => template.split('/').filter(Boolean));
+
+const HEX_64_SEGMENT_RE = /^[a-f0-9]{64}$/i;
+
+// Every result is either the template's own constant text or a fixed
+// placeholder, so no part of the requested segment is ever reported.
+function matchHttpSpanTemplateSegment(templateSegment: string, segment: string): string | null {
+  if (templateSegment.startsWith(':sha256')) {
+    const extension = templateSegment.slice(':sha256'.length);
+    return HEX_64_SEGMENT_RE.test(segment.slice(0, 64)) && segment.slice(64).toLowerCase() === extension
+      ? templateSegment
+      : null;
+  }
+  if (templateSegment === ':id') {
+    if (HEX_64_SEGMENT_RE.test(segment)) return ':sha256';
+    return normalizeHttpClientPathSegment(segment) === ':nostr_id' ? ':nostr_id' : ':id';
+  }
+  return templateSegment === segment ? templateSegment : null;
+}
+
+function normalizeHttpSpanPath(pathname: string): string {
+  const segments = normalizePathname(pathname).split('/').filter(Boolean);
+  if (segments.length === 0) return '/';
+
+  for (const template of HTTP_SPAN_ROUTE_TEMPLATES) {
+    if (template.length !== segments.length) continue;
+    const normalized: string[] = [];
+    for (const [index, segment] of segments.entries()) {
+      const match = matchHttpSpanTemplateSegment(template[index], segment);
+      if (match === null) break;
+      normalized.push(match);
+    }
+    if (normalized.length === segments.length) return `/${normalized.join('/')}`;
+  }
+  return '/:unmatched';
+}
+
+function sanitizeHttpClientSpan(span: SpanJSON): {
+  description: string;
+  host: string;
+  method: string;
+  path: string;
+} | null {
+  if (span.op !== 'http.client') return null;
+
+  const data = span.data;
+  const descriptionParts = typeof span.description === 'string'
+    ? span.description.trim().split(/\s+/, 2)
+    : [];
+  const rawMethod = (
+    typeof data?.['http.request.method'] === 'string'
+      ? data['http.request.method']
+      : typeof data?.['http.method'] === 'string'
+        ? data['http.method']
+        : descriptionParts.length === 2
+          ? descriptionParts[0]
+          : undefined
+  )?.trim().toUpperCase();
+
+  if (!rawMethod || !ALLOWLISTED_HTTP_SPAN_METHODS.has(rawMethod)) {
+    return null;
+  }
+
+  const rawUrl = (
+    typeof data?.['url.full'] === 'string'
+      ? data['url.full']
+      : typeof data?.['http.url'] === 'string'
+        ? data['http.url']
+        : descriptionParts.length === 2
+          ? descriptionParts[1]
+          : undefined
+  )?.trim();
+
+  if (!rawUrl) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  // The reported description names the canonical https origin, so only that
+  // exact origin (https on the default port) may keep attribution.
+  if (!ALLOWLISTED_HTTP_SPAN_HOSTS.has(host) || parsed.protocol !== 'https:' || parsed.port !== '') {
+    return null;
+  }
+
+  const path = normalizeHttpSpanPath(parsed.pathname);
+  return {
+    description: `${rawMethod} https://${host}${path}`,
+    host,
+    method: rawMethod,
+    path,
+  };
+}
 
 function routeName(value: unknown): string {
   if (value === 'user_list_dialog') return value;
@@ -51,11 +235,19 @@ function timingData(data: SpanJSON['data'] | undefined, op: string | undefined):
 function timingSpan(span: SpanJSON): SpanJSON {
   const { op, origin, span_id, parent_span_id, trace_id, segment_id, is_segment,
     start_timestamp, timestamp, status, exclusive_time } = span;
+  const data = timingData(span.data, op);
+  const httpInfo = sanitizeHttpClientSpan(span);
+  if (httpInfo) {
+    data['server.address'] = httpInfo.host;
+    data['url.domain'] = httpInfo.host;
+    data['http.request.method'] = httpInfo.method;
+    data['url.path'] = httpInfo.path;
+  }
   return {
     op, origin, span_id, parent_span_id, trace_id, segment_id, is_segment,
     start_timestamp, timestamp, status, exclusive_time,
-    description: op,
-    data: timingData(span.data, op),
+    description: httpInfo ? httpInfo.description : op,
+    data,
     measurements: timingMeasurements(span.measurements),
   };
 }
