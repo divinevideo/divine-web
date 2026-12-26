@@ -1732,13 +1732,30 @@ describe('search crawler pages', () => {
   });
 
   it('does not show someone who asked to vanish on their subdomain', async () => {
-    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true });
+    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true, profile: null });
     const response = await dispatch('/', 'alice.divine.video', SEARCH);
     const html = await response.text();
 
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
     expect(html).not.toContain('Alice Loops');
     expect(html).not.toContain(videoId);
+  });
+
+  it('keeps showing a creator who vanished in the past and later published a new profile', async () => {
+    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true });
+
+    const browserSubdomain = await dispatch('/', 'alice.divine.video', { 'User-Agent': 'Mozilla/5.0 Chrome/143.0' });
+    const browserHtml = await browserSubdomain.text();
+    expect(browserSubdomain.headers.get('X-Robots-Tag')).toBeNull();
+    expect(browserHtml).toContain('Alice Loops');
+    expect(browserHtml).toContain(videoId);
+
+    const searchProfile = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
+    const searchHtml = await searchProfile.text();
+    expect(searchProfile.headers.get('X-Robots-Tag')).toBeNull();
+    expect(searchHtml).toContain('Alice Loops');
+    expect(searchHtml).toContain(videoId);
+    expect(searchHtml).toContain('rel="canonical" href="https://alice.divine.video/"');
   });
 
   it.each(['/category/comedy', `/profile/${aliceNpub}`])('serves %s to clients the router classed as search', async (path) => {
@@ -1811,18 +1828,21 @@ describe('search crawler pages', () => {
   });
 
   it.each([
-    ['search engines', SEARCH, 200],
-    ['search engines when the video list fails', SEARCH, 500],
-    ['social bots', SOCIAL, 200],
-  ])('does not show %s someone who asked to vanish', async (_client, headers, status) => {
-    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true });
+    ['search engines', `/profile/${aliceNpub}`, SEARCH, 200],
+    ['search engines when the video list fails', `/profile/${aliceNpub}`, SEARCH, 500],
+    ['social bots on /profile/', `/profile/${aliceNpub}`, SOCIAL, 200],
+    ['social bots on /@username', '/@alice', SOCIAL, 200],
+  ])('does not show %s someone who asked to vanish', async (_client, path, headers, status) => {
+    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true, profile: null });
     api[`/api/users/${ALICE_PUBKEY}/videos`] = () => Response.json([clip], { status });
-    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', headers);
+    const response = await dispatch(path, 'divine.video', headers);
     const html = await response.text();
 
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
     expect(html).not.toContain('Alice Loops');
     expect(html).not.toContain(videoId);
+    expect(html).not.toContain('>12</span>');
+    expect(html).not.toContain('>3</span>');
   });
 
   it('falls back to the profile card, still indexable, when videos cannot load', async () => {

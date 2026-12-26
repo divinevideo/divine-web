@@ -23,6 +23,7 @@ import {
   handleSearchOgTags,
   handleDiscoveryOgTags,
   handleApexOgTags,
+  isVanishedProfile,
 } from './crawlerHandlers.js';
 import {
   addressableVideoLookup,
@@ -1056,7 +1057,7 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   } catch (e) {
     console.error('Failed to fetch profile from Funnelcake:', e.message);
   }
-  const isVanished = profileData?.has_vanish_request === true;
+  const isVanished = isVanishedProfile(profileData);
   if (isVanished) profileData = null;
 
   // Find the apex domain from the current hostname (use hostnameToUse for subdomain requests)
@@ -1714,7 +1715,7 @@ async function handleApexProfilePage(request, id, funnelcakeTarget) {
     fetchVideoList(funnelcakeTarget, `/api/users/${pubkey}/videos?limit=24`),
   ]);
   if (!data) return null;
-  const isVanished = data.has_vanish_request === true;
+  const isVanished = isVanishedProfile(data);
   if (!isVanished && !listed) return null;
 
   const profile = (!isVanished && data.profile) || {};
@@ -1726,8 +1727,8 @@ async function handleApexProfilePage(request, id, funnelcakeTarget) {
       banner: profile.banner || null,
       about: profile.about || null,
       nip05: profile.nip05 || null,
-      followersCount: data.social?.follower_count || 0,
-      followingCount: data.social?.following_count || 0,
+      followersCount: isVanished ? 0 : data.social?.follower_count || 0,
+      followingCount: isVanished ? 0 : data.social?.following_count || 0,
       videoCount: isVanished ? 0 : data.stats?.video_count || 0,
     },
     videos,
@@ -1754,7 +1755,7 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
     }
 
     const profileMeta = await fetchProfileMetadata(pubkey, funnelcakeTarget);
-    const isVanished = profileMeta?.has_vanish_request === true;
+    const isVanished = isVanishedProfile(profileMeta);
     const profile = (!isVanished && profileMeta?.profile) || {};
     const stats = (!isVanished && profileMeta?.stats) || {};
     const displayName = cleanText(profile.display_name) || cleanText(profile.name) || 'Profile on Divine';
