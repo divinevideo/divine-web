@@ -72,12 +72,15 @@ describe('buildSitemap', () => {
     expect(new Set(locs).size).toBe(locs.length);
   });
 
-  it('retains the indexed discovery and category pages from the existing sitemap', () => {
+  it('lists the discovery and category pages', () => {
     const xml = buildSitemap(heads);
     for (const path of [
       '/discovery/classics', '/discovery/hot', '/category',
       '/category/comedy', '/category/music', '/category/dance', '/category/animals',
       '/category/sports', '/category/food', '/category/art', '/category/gaming',
+      '/category/entertainment', '/category/family', '/category/fashion', '/category/travel',
+      '/category/education', '/category/animation', '/category/beauty', '/category/pets',
+      '/category/nature', '/category/automotive', '/category/pranks',
     ]) {
       expect(xml, path).toContain(`<loc>https://divine.video${path}</loc>`);
     }

@@ -554,10 +554,23 @@ client checks the current record. Strict `/v/` archive lookups with
 when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
 non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
-preview bots continue to receive compact OG responses, with the hot route's own
-canonical URL. When the hot route's feed page can't render, search crawlers get
-its OG response too, rather than the SPA shell's homepage metadata.
+`/discovery/classics`, `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD),
+`/category`, `/category/:name`, `/profile/:npub` and `/@username`; social link
+preview bots continue to receive compact OG responses, with the discovery routes'
+own canonical URLs. `/discovery` gives search crawlers the Classics page and its
+canonical URL, because the app sends visitors there. When a discovery feed,
+category or creator page can't render, search crawlers get its OG response too,
+rather than the SPA shell's homepage metadata.
+Category pages live in KV for 30 minutes, and an empty or failed result for five,
+so crawlers do not keep repeating a failing query. Only names that
+`/api/categories` lists reach the video query. That query asks for
+`include=sticker_tags`, because category rows carry content warnings only then.
+Creator pages are not kept in KV, so removed profiles and videos drop out when
+the edge copy expires. Their canonical URL is
+the creator's own subdomain when `divine-names` ties that name to the same
+pubkey, and `/profile/:npub` otherwise. Creators with no public videos, and
+accounts with a vanish request, are `noindex`. Browsers still get the SPA shell
+on category and `/profile/` routes.
 When edge video page rendering returns no page at an original Vine URL (for
 example, if the asset index or upstream lookup fails), search crawlers fall back
 to its compact preview card with the `/v/` canonical URL.
