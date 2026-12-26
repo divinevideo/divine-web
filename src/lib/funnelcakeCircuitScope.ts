@@ -18,13 +18,27 @@ export type FunnelcakeCircuitScope =
 
 /**
  * Classify a Funnelcake API endpoint path (and optional query params) into an
- * isolated circuit breaker scope.
+ * isolated circuit breaker scope. A query string in the endpoint counts the
+ * same as params, since the request sends both.
  */
 export function getFunnelcakeCircuitScope(
   endpoint: string,
   params?: Record<string, string | number | boolean | undefined>,
 ): FunnelcakeCircuitScope {
-  const path = endpoint.split('?')[0].replace(/\/+$/, '') || '/';
+  const queryStart = endpoint.indexOf('?');
+  const rawPath = queryStart === -1 ? endpoint : endpoint.slice(0, queryStart);
+  const path = rawPath.replace(/\/+$/, '') || '/';
+
+  // The query the request sends: the endpoint's own query string, with each
+  // set param on top, as `buildUrl` in funnelcakeClient.ts builds it
+  const query: Record<string, string> = queryStart === -1
+    ? {}
+    : Object.fromEntries(new URLSearchParams(endpoint.slice(queryStart + 1)));
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value !== undefined && value !== null && value !== '') {
+      query[key] = String(value);
+    }
+  }
 
   if (path === '/api/search' || path.startsWith('/api/search/')) {
     return 'search';
@@ -33,13 +47,13 @@ export function getFunnelcakeCircuitScope(
   // Tag-filtered video feeds hit heavier hashtag/tag query paths than global
   // snapshots; isolate them with search so hashtag timeouts cannot trip
   // profile or single-video reads.
-  if ((path === '/api/videos' || path === '/api/v2/videos') && params?.tag) {
+  if ((path === '/api/videos' || path === '/api/v2/videos') && query.tag) {
     return 'search';
   }
 
   // Hashtag search sends the user's substring as `q`; only the unfiltered
   // trending list is a discovery feed.
-  if (path.startsWith('/api/hashtags') && params?.q) {
+  if (path.startsWith('/api/hashtags') && query.q) {
     return 'search';
   }
 

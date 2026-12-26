@@ -221,6 +221,15 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     expect(getFunnelcakeCircuitScope('/api/hashtags', { limit: 100, q: undefined })).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/hashtags/trending', { limit: 20, q: 'cat' })).toBe('search');
     expect(getFunnelcakeCircuitScope('/api/hashtags/trending', { limit: 100 })).toBe('feeds');
+    // A query string in the endpoint is sent too, so it classifies the same as params
+    expect(getFunnelcakeCircuitScope('/api/videos?tag=music')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/v2/videos?sort=recent&tag=music')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending?q=ca&limit=20')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/hashtags/trending?limit=100')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/videos?tag=')).toBe('feeds');
+    // Params only add to the URL when set, as buildUrl does
+    expect(getFunnelcakeCircuitScope('/api/videos?tag=music', { tag: '' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/videos?sort=recent', { tag: 'music' })).toBe('search');
     expect(getFunnelcakeCircuitScope('/api/users/abc123/recommendations')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123/feed')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123')).toBe('users');

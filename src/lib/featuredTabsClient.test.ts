@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchFeaturedTabVideos, fetchFeaturedTabs } from './featuredTabsClient';
-import { fetchTrendingHashtags } from './funnelcakeClient';
+import { fetchTrendingHashtags, funnelcakeRequest } from './funnelcakeClient';
 import {
   getFunnelcakeStatus,
   isFunnelcakeAvailable,
@@ -115,6 +115,24 @@ describe('featuredTabsClient', () => {
     fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
     for (let i = 0; i < 3; i += 1) {
       await expect(fetchTrendingHashtags(API_URL, 20, undefined, 'ca')).rejects.toThrow(/503/);
+    }
+
+    expect(getFunnelcakeStatus(API_URL, 'search').errorCount).toBe(3);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
+    await fetchFeaturedTabs(API_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a tag feed', '/api/videos?tag=music'],
+    ['a hashtag search', '/api/hashtags/trending?q=ca&limit=20'],
+  ])('keeps calling the host after %s with the query in the endpoint fails', async (_name, endpoint) => {
+    fetchMock.mockResolvedValue(jsonResponse({}, { ok: false, status: 503 }));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(funnelcakeRequest(API_URL, endpoint)).rejects.toThrow(/503/);
     }
 
     expect(getFunnelcakeStatus(API_URL, 'search').errorCount).toBe(3);
