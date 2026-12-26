@@ -87,14 +87,13 @@ export default function SupportersPage() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>
-            {showPurchase
-              ? t('supporters.verificationPrerequisite')
-              : t('supporters.verificationNext')}
-          </CardTitle>
+          <CardTitle>{t('supporters.confirmationTitle')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p>{t('supporters.verificationDetail')}</p>
+          <p>{t('supporters.confirmationDetail')}</p>
+          <Link to="/faq#divine-confirmation" className="block underline">
+            {t('supporters.confirmationGuide')}
+          </Link>
           {supporter.isActive && (
             <Button asChild variant="outline" className="h-auto max-w-full whitespace-normal py-2 text-center">
               <Link to="/settings/linked-accounts">{t('supporters.linkAccounts')}</Link>
