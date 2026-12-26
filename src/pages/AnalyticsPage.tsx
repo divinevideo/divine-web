@@ -47,7 +47,7 @@ function KpiCard({ title, value, icon }: KpiCardProps) {
 
 // --- KPI Grid ---
 
-function KpiGrid({ kpis, followerCount }: { kpis: CreatorKPIs; followerCount: number }) {
+function KpiGrid({ kpis, followerCount, hasFollowerData }: { kpis: CreatorKPIs; followerCount: number; hasFollowerData: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -68,7 +68,7 @@ function KpiGrid({ kpis, followerCount }: { kpis: CreatorKPIs; followerCount: nu
       />
       <KpiCard
         title={t('analyticsPage.followers')}
-        value={formatCompact(followerCount)}
+        value={hasFollowerData ? formatCompact(followerCount) : '--'}
         icon={<Users className="h-5 w-5" />}
       />
     </div>
@@ -118,18 +118,24 @@ function TopVideoRow({ video, rank }: { video: VideoPerformance; rank: number })
               {formatCompact(video.views)}
             </span>
           )}
-          <span className="flex items-center gap-1">
-            <Heart className="h-3 w-3" />
-            {formatCompact(video.reactions)}
-          </span>
-          <span className="flex items-center gap-1">
-            <MessageCircle className="h-3 w-3" />
-            {formatCompact(video.comments)}
-          </span>
-          <span className="flex items-center gap-1">
-            <Repeat2 className="h-3 w-3" />
-            {formatCompact(video.reposts)}
-          </span>
+          {video.hasReactionData && (
+            <span className="flex items-center gap-1" data-testid="top-video-reactions">
+              <Heart className="h-3 w-3" />
+              {formatCompact(video.reactions)}
+            </span>
+          )}
+          {video.hasCommentData && (
+            <span className="flex items-center gap-1" data-testid="top-video-comments">
+              <MessageCircle className="h-3 w-3" />
+              {formatCompact(video.comments)}
+            </span>
+          )}
+          {video.hasRepostData && (
+            <span className="flex items-center gap-1" data-testid="top-video-reposts">
+              <Repeat2 className="h-3 w-3" />
+              {formatCompact(video.reposts)}
+            </span>
+          )}
         </div>
       </div>
     </Link>
@@ -319,7 +325,7 @@ function AnalyticsDashboard({ pubkey }: { pubkey: string }) {
             ) : (
               <>
                 {/* KPI Summary Cards */}
-                <KpiGrid kpis={data.kpis} followerCount={data.followerCount} />
+                <KpiGrid kpis={data.kpis} followerCount={data.followerCount} hasFollowerData={data.hasFollowerData} />
 
                 {/* Top Content */}
                 <Card>

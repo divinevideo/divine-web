@@ -266,6 +266,9 @@ The app uses a circuit breaker for Funnelcake API calls:
 - Automatic fallback to WebSocket queries when circuit is open
 - After the cooldown one request goes through as a probe; its outcome closes the circuit or starts another cooldown
 - 4xx responses other than 429 don't count as failures
+- Each endpoint class (`search`, `feeds`, `users`, `videos`, `social`) has its own breaker per host, so a search outage leaves pubkey profile reads and videos on REST; `getFunnelcakeCircuitScope()` in `src/lib/funnelcakeCircuitScope.ts` maps an endpoint to its class. Profile search (`/api/search/profiles`), tag-filtered video feeds and hashtag substring searches all count as `search`, so a hashtag or full-text outage also stops profile search and NIP-05 lookups by search
+- The host-wide (`default`) breaker blocks every class while open, for callers that consult the breaker; ungated requests such as the feed and single-video playback lookups still send. Only `/api/health` and endpoints the classifier does not know count towards it, and only the class that claimed its recovery probe can settle it
+- Pass the class of the endpoint the request actually hits, e.g. `isFunnelcakeAvailable(apiUrl, 'users')` before `fetchUserProfile()`. A gate on another class never sees its request's failures, and a probe it claims is never answered. A hook that sends requests to several classes gates each request on its own class
 - Call `isFunnelcakeAvailable()` only right before a request that reports its outcome to the breaker (`funnelcakeRequest()` and the `fetchBulk*` requests do): it can claim the probe
 - Use `canAttemptFunnelcake()` everywhere else, such as a query's `enabled`
 
@@ -347,8 +350,8 @@ Comments use UPPERCASE for root, lowercase for parent:
 const query = useQuery({
   queryKey: ['resource', id],
   queryFn: async ({ signal }) => {
-    // Try REST first
-    if (isFunnelcakeAvailable(apiUrl)) {
+    // Try REST first, gated on the breaker for this endpoint's class
+    if (isFunnelcakeAvailable(apiUrl, 'users')) {
       const result = await fetchFromRest(apiUrl, id, signal);
       if (result) return result;
     }
@@ -402,6 +405,7 @@ src/
 ├── lib/
 │   ├── funnelcakeClient.ts    # REST API client
 │   ├── funnelcakeHealth.ts    # Circuit breaker
+│   ├── funnelcakeCircuitScope.ts # Endpoint class per breaker
 │   ├── funnelcakeTransform.ts # Response transforms
 │   └── videoParser.ts         # Nostr event parsing
 ├── components/
