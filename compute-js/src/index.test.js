@@ -2,7 +2,7 @@
 // ABOUTME: Pins the host-dependent cache headers divine-router relies on (issue #811).
 import { gunzipSync } from 'node:zlib';
 import { nip19 } from 'nostr-tools';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
 
 const kv = vi.hoisted(() => new Map());
@@ -1549,5 +1549,212 @@ describe('conditional requests for files that may be missing (#816)', () => {
       const response = await dispatch(path, host, { 'If-None-Match': '"etag"' });
       expect(response.status).toBe(304);
     });
+  });
+});
+
+describe('search crawler pages', () => {
+  const SEARCH = { 'User-Agent': 'Googlebot/2.1' };
+  const SOCIAL = { 'User-Agent': 'Twitterbot/1.0' };
+  const videoId = '7'.repeat(64);
+  const aliceNpub = nip19.npubEncode(ALICE_PUBKEY);
+  const categories = [{ name: 'comedy', video_count: 71667 }, { name: 'art', video_count: 15998 }];
+  const clip = {
+    id: videoId, pubkey: ALICE_PUBKEY, title: 'Funny clip', author_name: 'Alice',
+    thumbnail: 'https://media.example/funny.jpg', video_url: 'https://media.example/funny.mp4',
+  };
+  const aliceProfile = {
+    pubkey: ALICE_PUBKEY,
+    has_vanish_request: false,
+    profile: { name: 'alice', display_name: 'Alice Loops', about: 'Six seconds at a time', nip05: '_@alice.divine.video' },
+    social: { follower_count: 12, following_count: 3 },
+    stats: { video_count: 1 },
+  };
+  let api;
+  let fetchSpy;
+
+  // Answers by API path so a test only states what differs from the healthy API.
+  beforeEach(() => {
+    api = {
+      '/api/categories': () => Response.json(categories),
+      '/api/videos': () => Response.json([clip]),
+      [`/api/users/${ALICE_PUBKEY}`]: () => Response.json(aliceProfile),
+      [`/api/users/${ALICE_PUBKEY}/videos`]: () => Response.json([clip]),
+    };
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const answer = api[new URL(input).pathname];
+      return answer ? answer() : new Response('missing', { status: 404 });
+    });
+  });
+
+  afterEach(() => fetchSpy.mockRestore());
+
+  const requestedPaths = () => fetchSpy.mock.calls.map(([input]) => {
+    const { pathname, search } = new URL(input);
+    return `${pathname}${search}`;
+  });
+
+  it.each(['/discovery', '/discovery/classics'])('serves the Classics feed at %s', async (path) => {
+    const response = await dispatch(path, 'divine.video', SEARCH);
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain(`href="/video/${videoId}"`);
+    expect(html).toContain('rel="canonical" href="https://divine.video/discovery/classics"');
+  });
+
+  it('keeps the link-preview card for social bots at /discovery/classics', async () => {
+    const html = await (await dispatch('/discovery/classics', 'divine.video', SOCIAL)).text();
+
+    expect(html).not.toContain(`/video/${videoId}`);
+    expect(html).toContain('content="https://divine.video/discovery/classics"');
+  });
+
+  it('serves a category page with its videos, creators and the other categories', async () => {
+    const response = await dispatch('/category/comedy', 'divine.video', SEARCH);
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('<title>Comedy Videos - Divine</title>');
+    expect(html).toContain('rel="canonical" href="https://divine.video/category/comedy"');
+    expect(html).toContain(`href="/video/${videoId}"`);
+    expect(html).toContain(`href="/profile/${aliceNpub}"`);
+    expect(html).toContain('href="/category/art"');
+    expect(html).not.toContain('<video');
+    expect(varyTokens(response)).toEqual(expect.arrayContaining(['X-Divine-Client-Class', 'User-Agent']));
+    expect(requestedPaths()).toContain('/api/videos?category=comedy&sort=trending&limit=24');
+  });
+
+  it('answers a repeat category visit from KV', async () => {
+    await dispatch('/category/comedy', 'divine.video', SEARCH);
+    fetchSpy.mockClear();
+
+    const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH)).text();
+
+    expect(html).toContain(`href="/video/${videoId}"`);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('serves the stale category page when the refresh fails', async () => {
+    await dispatch('/category/comedy', 'divine.video', SEARCH);
+    const entry = JSON.parse(kv.get('page:category:comedy'));
+    kv.set('page:category:comedy', JSON.stringify({ ...entry, timestamp: entry.timestamp - 2700 }));
+    api['/api/videos'] = () => new Response('down', { status: 500 });
+
+    const tasks = [];
+    const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH, tasks)).text();
+    await Promise.all(tasks);
+
+    expect(html).toContain(`href="/video/${videoId}"`);
+  });
+
+  it('shares one entry between spellings of a category', async () => {
+    const html = await (await dispatch('/category/Comedy', 'divine.video', SEARCH)).text();
+
+    expect(html).toContain('rel="canonical" href="https://divine.video/category/comedy"');
+    expect(kv.has('page:category:comedy')).toBe(true);
+    expect(kv.has('page:category:Comedy')).toBe(false);
+  });
+
+  it('spends no video query or KV entry on a category that does not exist', async () => {
+    const response = await dispatch('/category/made-up', 'divine.video', SEARCH);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('https://divine.video/category/made-up');
+    expect(requestedPaths().some((path) => path.startsWith('/api/videos'))).toBe(false);
+    expect([...kv.keys()].some((key) => key.startsWith('page:category:'))).toBe(false);
+  });
+
+  it('falls back to the category card when its videos cannot load', async () => {
+    api['/api/videos'] = () => new Response('down', { status: 500 });
+    const response = await dispatch('/category/comedy', 'divine.video', SEARCH);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('<title>Comedy Videos - Divine</title>');
+    expect([...kv.keys()].some((key) => key.startsWith('page:category:'))).toBe(false);
+  });
+
+  it('survives a malformed category escape', async () => {
+    publisher.serveRequest = async () => new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html' } });
+    expect((await dispatch('/category/%E0%A4%A', 'divine.video', SEARCH)).status).toBe(200);
+  });
+
+  it('leaves restricted videos off category pages', async () => {
+    api['/api/videos'] = () => Response.json([clip, { ...clip, id: '8'.repeat(64), title: 'Gated', age_restricted: true }]);
+    const html = await (await dispatch('/category/comedy', 'divine.video', SEARCH)).text();
+
+    expect(html).toContain('Funny clip');
+    expect(html).not.toContain('Gated');
+  });
+
+  it('links every category from the index', async () => {
+    const html = await (await dispatch('/category', 'divine.video', SEARCH)).text();
+
+    expect(html).toContain('href="/category/comedy"');
+    expect(html).toContain('href="/category/art"');
+    expect(html).toContain('rel="canonical" href="https://divine.video/category"');
+  });
+
+  it('keeps the link-preview card for social bots on categories', async () => {
+    const html = await (await dispatch('/category/comedy', 'divine.video', SOCIAL)).text();
+
+    expect(html).toContain('Explore 71667 comedy videos on Divine.');
+    expect(html).not.toContain(`/video/${videoId}`);
+  });
+
+  it.each([['npub', aliceNpub], ['hex', ALICE_PUBKEY]])('serves a creator page for a %s link', async (_form, id) => {
+    const response = await dispatch(`/profile/${id}`, 'divine.video', SEARCH);
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Robots-Tag')).toBeNull();
+    expect(html).toContain('Alice Loops');
+    expect(html).toContain(`href="/video/${videoId}"`);
+    // The name is registered to this pubkey, so its own site is the canonical page.
+    expect(html).toContain('rel="canonical" href="https://alice.divine.video/"');
+    // The apex app must not mistake this page for a creator's own subdomain.
+    expect(html).not.toContain('__DIVINE_USER__');
+  });
+
+  it.each([
+    ['another account holds the name', () => kv.set('user:alice', JSON.stringify({ status: 'active', pubkey: 'f'.repeat(64) }))],
+    ['the name is inactive', () => kv.set('user:alice', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }))],
+    ['the name is unknown', () => kv.delete('user:alice')],
+  ])('is its own canonical page when %s', async (_reason, arrange) => {
+    arrange();
+    const html = await (await dispatch(`/profile/${ALICE_PUBKEY}`, 'divine.video', SEARCH)).text();
+
+    expect(html).toContain(`rel="canonical" href="https://divine.video/profile/${aliceNpub}"`);
+  });
+
+  it('keeps creators without videos out of the index', async () => {
+    api[`/api/users/${ALICE_PUBKEY}/videos`] = () => Response.json([]);
+    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
+
+    expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
+  });
+
+  it('does not publish or index someone who asked to vanish', async () => {
+    api[`/api/users/${ALICE_PUBKEY}`] = () => Response.json({ ...aliceProfile, has_vanish_request: true });
+    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
+    const html = await response.text();
+
+    expect(response.headers.get('X-Robots-Tag')).toBe('noindex');
+    expect(html).not.toContain('Alice Loops');
+    expect(html).not.toContain(videoId);
+  });
+
+  it('falls back to the profile card, still indexable, when videos cannot load', async () => {
+    api[`/api/users/${ALICE_PUBKEY}/videos`] = () => new Response('down', { status: 500 });
+    const response = await dispatch(`/profile/${aliceNpub}`, 'divine.video', SEARCH);
+
+    expect(response.headers.get('X-Robots-Tag')).toBeNull();
+    expect(await response.text()).toContain('Alice Loops on Divine');
+  });
+
+  it('keeps the link-preview card for social bots on profiles', async () => {
+    const html = await (await dispatch(`/profile/${aliceNpub}`, 'divine.video', SOCIAL)).text();
+
+    expect(html).toContain('Alice Loops on Divine');
+    expect(html).not.toContain(`/video/${videoId}`);
   });
 });

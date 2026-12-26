@@ -22,6 +22,9 @@ export const SITEMAP_DYNAMIC_PATHS = [
   '/discovery/classics', '/discovery/hot', '/category',
   '/category/comedy', '/category/music', '/category/dance', '/category/animals',
   '/category/sports', '/category/food', '/category/art', '/category/gaming',
+  '/category/entertainment', '/category/family', '/category/fashion', '/category/travel',
+  '/category/education', '/category/animation', '/category/beauty', '/category/pets',
+  '/category/nature', '/category/automotive', '/category/pranks',
 ] as const;
 
 export function buildSitemap(heads: readonly ResolvedPageHead[]): string {

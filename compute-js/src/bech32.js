@@ -30,6 +30,13 @@ export function hexToNpub(hex) {
   return result;
 }
 
+/**
+ * Profile path for a hex pubkey, or null when the value isn't one.
+ */
+export function profilePath(pubkey) {
+  return /^[0-9a-f]{64}$/i.test(pubkey || '') ? `/profile/${hexToNpub(pubkey)}` : null;
+}
+
 export function decodeNpubToHex(npub) {
   const normalized = (npub || '').toLowerCase();
   if (!normalized.startsWith('npub1')) {
