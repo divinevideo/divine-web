@@ -18,27 +18,23 @@ export type FunnelcakeCircuitScope =
 
 /**
  * Classify a Funnelcake API endpoint path (and optional query params) into an
- * isolated circuit breaker scope. A query string in the endpoint counts the
- * same as params, since the request sends both.
+ * isolated circuit breaker scope. The endpoint resolves to a URL the way
+ * `buildUrl` in funnelcakeClient.ts resolves it, so a query string in the
+ * endpoint counts the same as params and a fragment, never sent, counts not at all.
  */
 export function getFunnelcakeCircuitScope(
   endpoint: string,
   params?: Record<string, string | number | boolean | undefined>,
 ): FunnelcakeCircuitScope {
-  const queryStart = endpoint.indexOf('?');
-  const rawPath = queryStart === -1 ? endpoint : endpoint.slice(0, queryStart);
-  const path = rawPath.replace(/\/+$/, '') || '/';
-
-  // The query the request sends: the endpoint's own query string, with each
-  // set param on top, as `buildUrl` in funnelcakeClient.ts builds it
-  const query: Record<string, string> = queryStart === -1
-    ? {}
-    : Object.fromEntries(new URLSearchParams(endpoint.slice(queryStart + 1)));
+  // Any origin will do: only the resolved path and query are classified
+  const url = new URL(endpoint, 'https://funnelcake.invalid');
   for (const [key, value] of Object.entries(params ?? {})) {
     if (value !== undefined && value !== null && value !== '') {
-      query[key] = String(value);
+      url.searchParams.set(key, String(value));
     }
   }
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const query: Record<string, string> = Object.fromEntries(url.searchParams);
 
   if (path === '/api/search' || path.startsWith('/api/search/')) {
     return 'search';

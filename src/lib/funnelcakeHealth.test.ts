@@ -230,6 +230,9 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     // Params only add to the URL when set, as buildUrl does
     expect(getFunnelcakeCircuitScope('/api/videos?tag=music', { tag: '' })).toBe('search');
     expect(getFunnelcakeCircuitScope('/api/videos?sort=recent', { tag: 'music' })).toBe('search');
+    // A fragment is never sent, so it does not change the class
+    expect(getFunnelcakeCircuitScope('/api/videos#section')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/videos#section', { tag: 'music' })).toBe('search');
     expect(getFunnelcakeCircuitScope('/api/users/abc123/recommendations')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123/feed')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123')).toBe('users');
