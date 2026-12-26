@@ -8,21 +8,21 @@ global.fetch = mockFetch as unknown as typeof fetch;
 
 describe('DivineJWTSigner', () => {
   let mockToken: string;
+  const rpcResponse = (result: unknown) => Response.json({ result });
   const mockPubkey = 'a'.repeat(64);
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    mockFetch.mockReset();
     mockToken = `mock-jwt-token-${Math.random().toString(36).slice(2)}`;
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   it('uses the hosted divine signer RPC endpoint by default', async () => {
-    mockFetch.mockResolvedValueOnce({
-      json: async () => ({ result: mockPubkey }),
-    });
+    mockFetch.mockResolvedValueOnce(rpcResponse(mockPubkey));
 
     const signer = new DivineJWTSigner({ token: mockToken });
     const pubkey = await signer.getPublicKey();
@@ -45,9 +45,7 @@ describe('DivineJWTSigner', () => {
   });
 
   it('caches the fetched public key', async () => {
-    mockFetch.mockResolvedValueOnce({
-      json: async () => ({ result: mockPubkey }),
-    });
+    mockFetch.mockResolvedValueOnce(rpcResponse(mockPubkey));
 
     const signer = new DivineJWTSigner({ token: mockToken });
 
@@ -58,9 +56,7 @@ describe('DivineJWTSigner', () => {
   });
 
   it('coalesces concurrent public key lookups across signers that share a session token', async () => {
-    mockFetch.mockImplementation(async () => ({
-      json: async () => ({ result: mockPubkey }),
-    }));
+    mockFetch.mockImplementation(async () => rpcResponse(mockPubkey));
 
     const firstSigner = new DivineJWTSigner({ token: mockToken });
     const secondSigner = new DivineJWTSigner({ token: mockToken });
@@ -89,12 +85,8 @@ describe('DivineJWTSigner', () => {
     };
 
     mockFetch
-      .mockResolvedValueOnce({
-        json: async () => ({ result: mockPubkey }),
-      })
-      .mockResolvedValueOnce({
-        json: async () => ({ result: signedEvent }),
-      });
+      .mockResolvedValueOnce(rpcResponse(mockPubkey))
+      .mockResolvedValueOnce(rpcResponse(signedEvent));
 
     const signer = new DivineJWTSigner({ token: mockToken });
 
@@ -125,7 +117,7 @@ describe('DivineJWTSigner', () => {
         },
         body: JSON.stringify({
           method: 'sign_event',
-          params: [{ ...unsignedEvent, pubkey: mockPubkey }],
+          params: [JSON.stringify({ ...unsignedEvent, pubkey: mockPubkey })],
         }),
       })
     );
@@ -149,15 +141,9 @@ describe('DivineJWTSigner', () => {
     };
 
     mockFetch
-      .mockResolvedValueOnce({
-        json: async () => ({ result: stalePubkey }),
-      })
-      .mockResolvedValueOnce({
-        json: async () => ({ result: signedEvent }),
-      })
-      .mockResolvedValueOnce({
-        json: async () => ({ result: signedEvent }),
-      });
+      .mockResolvedValueOnce(rpcResponse(stalePubkey))
+      .mockResolvedValueOnce(rpcResponse(signedEvent))
+      .mockResolvedValueOnce(rpcResponse(signedEvent));
 
     const signer = new DivineJWTSigner({ token: 'rotation-token' });
 
@@ -179,7 +165,7 @@ describe('DivineJWTSigner', () => {
       expect.objectContaining({
         body: JSON.stringify({
           method: 'sign_event',
-          params: [{ ...unsignedEvent, pubkey: freshPubkey }],
+          params: [JSON.stringify({ ...unsignedEvent, pubkey: freshPubkey })],
         }),
       })
     );
@@ -187,12 +173,8 @@ describe('DivineJWTSigner', () => {
 
   it('routes nip04 and nip44 encryption through the same RPC endpoint', async () => {
     mockFetch
-      .mockResolvedValueOnce({
-        json: async () => ({ result: 'nip04-ciphertext' }),
-      })
-      .mockResolvedValueOnce({
-        json: async () => ({ result: 'nip44-ciphertext' }),
-      });
+      .mockResolvedValueOnce(rpcResponse('nip04-ciphertext'))
+      .mockResolvedValueOnce(rpcResponse('nip44-ciphertext'));
 
     const signer = new DivineJWTSigner({ token: mockToken });
 
@@ -219,6 +201,32 @@ describe('DivineJWTSigner', () => {
         }),
       })
     );
+  });
+
+  it('rejects an HTTP error even when its body contains a result', async () => {
+    mockFetch.mockResolvedValueOnce(Response.json({ result: mockPubkey }, { status: 403 }));
+    const signer = new DivineJWTSigner({ token: mockToken });
+
+    await expect(signer.getPublicKey()).rejects.toThrow('RPC failed: HTTP 403');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a rate-limited request after its token expires', async () => {
+    vi.useFakeTimers();
+    const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 1 }));
+    const signer = new DivineJWTSigner({ token: `header.${payload}.signature` });
+    mockFetch
+      .mockResolvedValueOnce(new Response(null, {
+        status: 429,
+        headers: { 'Retry-After': '2' },
+      }))
+      .mockResolvedValueOnce(rpcResponse(mockPubkey));
+
+    await Promise.all([
+      expect(signer.getPublicKey()).rejects.toThrow('Divine session expired'),
+      vi.advanceTimersByTimeAsync(2000),
+    ]);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing once its token has expired (#818)', async () => {

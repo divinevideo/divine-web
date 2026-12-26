@@ -95,7 +95,9 @@ when it names the same account as the last one (the audience of keycast's UCAN
 access token). An expired hosted session is kept, so the account's minor status
 still fails closed (a "not protected" answer stops counting once the token
 expires), but its token is no longer sent: the status check and the hosted signer
-both stop until a renewal brings a new one. While that renewal runs, the account
+both stop until a renewal brings a new one. The hosted signer checks the token
+before every RPC request, including retries after a rate limit. While that
+renewal runs, the account
 stays pending; only when it fails, or takes over ten seconds, does the page act
 signed out or use another saved login. A refresh token the login server refuses
 is forgotten, and one that could not be checked is kept and tried again, after a
@@ -792,7 +794,8 @@ ESLint 9 with TypeScript, React Hooks, HTML, and three custom rules in
 
 Unit tests use Vitest with `@testing-library/react` on jsdom. Setup lives in
 [`src/test/setup.ts`](./src/test/setup.ts), and [`vite.config.ts`](./vite.config.ts)
-declares the root Vitest project. Tests colocate with source as
+declares the root Vitest project. Test setup copies Node TextEncoder output
+into a same-realm Uint8Array for real cryptographic round trips. Tests colocate with source as
 `*.test.ts` or `*.test.tsx`. Visual regression uses Playwright with snapshot
 assertions via `npm run test:visual`. The CI gate runs `npm run test`, which
 executes type-check, lint, unit tests, then build.
@@ -875,7 +878,9 @@ which holds no Lightning or network code.
   invoice is not paid twice. The invoice a creator's Lightning service returns
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
-  wallet is given that amount as a ceiling.
+  wallet is given that amount as a ceiling. LNURL bech32 addresses must have a
+  valid checksum, the LNURL prefix, and at most 2048 characters before an
+  HTTPS metadata lookup.
 - [`src/hooks/useVideoZaps.ts`](./src/hooks/useVideoZaps.ts) and
   [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
   keyset-paginated raw kind-9321 and kind-9735 receipts from
