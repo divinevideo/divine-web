@@ -352,6 +352,34 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     }
   });
 
+  it.each([
+    ['success', () => recordFunnelcakeSuccess(apiUrl)],
+    ['failure', () => recordFunnelcakeFailure(apiUrl, 'HTTP 503')],
+    ['cancellation', () => releaseFunnelcakeProbe(apiUrl)],
+  ] as const)(
+    'leaves the host-wide probe a users request claimed alone on a host-wide %s',
+    (_outcome, answer) => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+        vi.advanceTimersByTime(30_000);
+        expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+
+        answer();
+
+        expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(3);
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+        recordFunnelcakeSuccess(apiUrl, 'users');
+
+        expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(0);
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('does not consume the default half-open probe when the requested scope is still cooling down', () => {
     vi.useFakeTimers();
     try {

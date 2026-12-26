@@ -84,6 +84,15 @@ function hostProbeClaimedBy(apiUrl: string, scope: FunnelcakeCircuitScope): bool
   return claimedProbes.get(apiUrl)?.claimant === scope;
 }
 
+/**
+ * Whether another endpoint class holds the host-wide probe. A host-wide
+ * (`default`) outcome then leaves the host bucket alone until that probe answers.
+ */
+function hostProbeClaimedByAnotherClass(apiUrl: string, scope: FunnelcakeCircuitScope): boolean {
+  const probe = claimedProbes.get(apiUrl);
+  return probe !== undefined && probe.claimant !== scope;
+}
+
 function resetBucketToHealthy(key: string, label: string): void {
   claimedProbes.delete(key);
   const status = getBucketStatus(key);
@@ -199,6 +208,7 @@ export function releaseFunnelcakeProbe(
   apiUrl: string,
   scope: FunnelcakeCircuitScope = 'default',
 ): void {
+  if (scope === 'default' && hostProbeClaimedByAnotherClass(apiUrl, scope)) return;
   releaseBucketProbe(circuitKey(apiUrl, scope));
   if (scope !== 'default' && hostProbeClaimedBy(apiUrl, scope)) {
     releaseBucketProbe(apiUrl);
@@ -213,6 +223,7 @@ export function recordFunnelcakeSuccess(
   apiUrl: string,
   scope: FunnelcakeCircuitScope = 'default',
 ): void {
+  if (scope === 'default' && hostProbeClaimedByAnotherClass(apiUrl, scope)) return;
   const key = circuitKey(apiUrl, scope);
   const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
   resetBucketToHealthy(key, label);
@@ -239,6 +250,7 @@ export function recordFunnelcakeFailure(
   error: string,
   scope: FunnelcakeCircuitScope = 'default',
 ): void {
+  if (scope === 'default' && hostProbeClaimedByAnotherClass(apiUrl, scope)) return;
   const key = circuitKey(apiUrl, scope);
   recordBucketFailure(key, apiUrl, scope, error);
 
