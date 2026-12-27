@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { nip19 } from 'nostr-tools';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,10 +15,11 @@ import {
 const servedAasa = JSON.parse(
   readFileSync(resolve('public/.well-known/apple-app-site-association'), 'utf8'),
 );
+const syntheticNpub = nip19.npubEncode('0'.repeat(64));
 
 describe('verify-well-known universal link guard', () => {
   it('matches Apple AASA wildcard paths', () => {
-    expect(componentPatternMatchesPath('/profile/*', '/profile/npub1example')).toBe(true);
+    expect(componentPatternMatchesPath('/profile/*', `/profile/${syntheticNpub}`)).toBe(true);
     expect(componentPatternMatchesPath('/profile/*', '/video/abc')).toBe(false);
   });
 
@@ -59,7 +61,7 @@ describe('verify-well-known universal link guard', () => {
 
     expect(claimsPath('/u/alice')).toBe(true);
     expect(claimsPath('/u/alice/')).toBe(true);
-    expect(claimsPath('/u/npub1example')).toBe(true);
+    expect(claimsPath(`/u/${syntheticNpub}`)).toBe(true);
     expect(claimsPath('/u/')).toBe(false);
     expect(claimsPath('/u//')).toBe(false);
     expect(claimsPath('/u/alice//')).toBe(false);
@@ -85,6 +87,16 @@ describe('verify-well-known universal link guard', () => {
         declaredComponentsClaimUnsupportedUsernamePaths(components),
       ),
     ).toBe(false);
+  });
+
+  it.each([
+    { '/': `/u/npub1${'?'.repeat(58)}` },
+    { '/': '/u/*', '?': { play: '?*' } },
+  ])('rejects exclusions that shadow supported profiles: %j', exclusion => {
+    expect(declaredComponentsClaimSupportedUsernamePaths([
+      { ...exclusion, exclude: true },
+      { '/': '/u/*' },
+    ])).toBe(false);
   });
 
   it('flags /u/* associations that omit, misorder, or shadow username claims and exclusions', () => {

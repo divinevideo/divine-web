@@ -65,7 +65,9 @@ export function declaredComponentsClaimExit(components) {
 const SUPPORTED_USERNAME_AASA_PATHS = Object.freeze([
   '/u/alice',
   '/u/alice/',
-  '/u/npub1example',
+  '/u/alice?play=other',
+  // Full-length npub for a synthetic all-zero key.
+  '/u/npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzqujme',
 ]);
 
 const UNSUPPORTED_USERNAME_AASA_PATHS = Object.freeze([
@@ -74,6 +76,7 @@ const UNSUPPORTED_USERNAME_AASA_PATHS = Object.freeze([
   '/u/alice//',
   '/u/alice/play',
   '/u/alice?play=compilation',
+  '/u/alice/?sort=recent&play=compilation#2',
   '/u/alice/videos',
   '/u/alice.primal.net',
   '/u/jacky.dvine.video',
@@ -126,7 +129,7 @@ async function verifyWellKnown() {
   }
   if (!declaredComponentGroups.some((components) => declaredComponentsClaimSupportedUsernamePaths(components))) {
     throw new Error(
-      'apple-app-site-association must effectively claim /u/<username>, /u/<username>/, and /u/<npub> links',
+      'apple-app-site-association must claim /u/<username> with or without a trailing slash or non-compilation query, and /u/<npub>',
     );
   }
   if (declaredComponentGroups.some((components) => declaredComponentsClaimUnsupportedUsernamePaths(components))) {
