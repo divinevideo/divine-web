@@ -236,10 +236,10 @@ export function FAQPage() {
                     </li>
                   </ul>
                   <p>
-                    Once verified, we will email you a private claim link (valid for 14 days). Use it to
-                    set a password and an email address that isn&apos;t already on a Divine account, then
-                    open the confirmation link we send there within 24 hours. After that, you can sign in
-                    to your account with your archived videos waiting.
+                    Once verified, we will email you a private claim link. You have 14 days to use it and
+                    finish your claim. Set a password and an email address that isn&apos;t already on a
+                    Divine account, then open the link we send to that address and confirm within 24
+                    hours. After that, you can sign in to your account with your archived videos waiting.
                   </p>
 
                   <div className="mt-4 pt-4 border-t">

@@ -267,11 +267,12 @@ describe('FAQPage', () => {
     expect(answer).toHaveTextContent(/support@divine\.video/i);
     expect(answer).toHaveTextContent(/Quick bio code/i);
     expect(answer).toHaveTextContent(/Short video clip/i);
-    expect(answer).toHaveTextContent(/14 days/i);
-    // The login service only finishes a claim once the emailed link is opened,
-    // and it refuses an address that another Divine account already uses.
+    expect(answer).toHaveTextContent(/you have 14 days to use it and finish your claim/i);
+    // The login service refuses an address that another Divine account already
+    // uses. It finishes a claim only when the emailed confirmation is submitted,
+    // within 24 hours and before the 14-day claim link expires.
     expect(answer).toHaveTextContent(/an email address that isn't already on a Divine account/i);
-    expect(answer).toHaveTextContent(/open the confirmation link we send there within 24 hours/i);
+    expect(answer).toHaveTextContent(/open the link we send to that address and confirm within 24 hours/i);
     expect(answer).not.toHaveTextContent(/feature isn't ready yet/i);
     expect(readLinks(answer)).toEqual([
       { text: 'support@divine.video', href: 'mailto:support@divine.video' },
