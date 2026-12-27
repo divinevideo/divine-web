@@ -2,7 +2,7 @@
 // ABOUTME: Pins that the typed handle, not the pasted URL or video id, lands in the NIP-39 identity slot
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { nip19 } from 'nostr-tools';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,7 +12,7 @@ const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
   mockRemove: vi.fn(),
   mockToast: vi.fn(),
-  state: { identities: [] as unknown[], metadata: undefined as { nip05: string } | undefined, nip05State: 'idle' },
+  state: { identities: [] as unknown[], metadata: undefined as { nip05: string } | undefined, nip05State: 'idle', pubkey: '0'.repeat(64) },
 }));
 
 vi.mock('react-i18next', () => ({
@@ -20,13 +20,13 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: '0'.repeat(64) }, metadata: state.metadata }),
+  useCurrentUser: () => ({ user: { pubkey: state.pubkey }, metadata: state.metadata }),
 }));
 
 vi.mock('@/hooks/useNip05Validation', () => ({
   // Answers only for the signed-in key, as the real check does.
   useNip05Validation: (nip05: string | undefined, pubkey: string) => ({
-    state: nip05 && pubkey === '0'.repeat(64) ? state.nip05State : 'idle',
+    state: nip05 && pubkey === state.pubkey ? state.nip05State : 'idle',
   }),
 }));
 
@@ -71,6 +71,7 @@ beforeEach(() => {
   state.identities = [];
   state.metadata = undefined;
   state.nip05State = 'idle';
+  state.pubkey = '0'.repeat(64);
   mockAdd.mockClear();
   mockRemove.mockReset();
   mockToast.mockClear();
@@ -554,6 +555,28 @@ describe('LinkedAccountsSettingsPage proof post', () => {
     expect(await navigator.clipboard.readText()).toBe(statement);
   });
 
+  it('says "Copied" for two seconds after the latest copy', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      renderPage();
+
+      await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+      await pass(1500);
+      await user.click(invitation());
+      await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+
+      // The first copy's two seconds end here, and must not cut the second short.
+      await pass(1000);
+      expect(screen.getByRole('button', { name: 'linkedAccountsSettings.copied' })).toBeInTheDocument();
+      await pass(1500);
+      expect(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the focus on Copy when the text changes under it', () => {
     state.metadata = { nip05: '_@alice.divine.video' };
     state.nip05State = 'loading';
@@ -612,6 +635,17 @@ describe('LinkedAccountsSettingsPage proof post', () => {
     state.nip05State = 'loading';
     rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
     expect(preview().textContent).toContain(`https://divine.video/profile/${npub}`);
+  });
+
+  it('does not carry a confirmation over to another account claiming the same name', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const { rerender } = renderPage();
+
+    state.pubkey = 'f'.repeat(64);
+    state.nip05State = 'idle';
+    rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    expect(preview().textContent).toContain(`https://divine.video/profile/${nip19.npubEncode(state.pubkey)}`);
   });
 
   // The name may have been released, or belong to someone else by now.
