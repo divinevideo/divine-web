@@ -7,6 +7,7 @@ import { BrowserRouter, Navigate, Outlet, Route, useLocation } from "react-route
 import { SentryRoutes } from '@/components/SentryRoutes';
 import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
 import { ScrollToTop } from "./components/ScrollToTop";
+import { ConnectedAccountsSignIn } from "./components/auth/ConnectedAccountsSignIn";
 import { SignInLoading } from "./components/auth/SignInLoading";
 import { PageSeoForRoute } from "@/components/PageSeoForRoute";
 import { isPopularRestorationsEnabled } from "@/config/feed";
@@ -200,6 +201,9 @@ export function AppRouter() {
       <Route path="/:nip19" element={<NIP19Page />} />
 
       <Route path="/home/play" element={isAuthPending && !showsProtectedPage ? <SignInLoading /> : <HomePage />} />
+
+      {/* Keep the deep link when logged out. Private settings stay under the existing guard. */}
+      {!isLoggedIn && <Route path="/settings/linked-accounts" element={<ConnectedAccountsSignIn />} />}
 
       {/* Protected routes - require login */}
       {isLoggedIn && (
