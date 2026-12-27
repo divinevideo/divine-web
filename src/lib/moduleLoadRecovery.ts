@@ -11,11 +11,14 @@ const STYLESHEET_LOAD_FAILURE = /^Unable to preload CSS for /;
 
 // React logs the original error just before the boundary runs. Sentry keeps
 // that first capture, so attach the eventual outcome to the same error object.
-const outcomes = new WeakMap<Error, Promise<string>>();
+export type RecoveryDecision = { outcome: string; expiresAt: number };
+const outcomes = new WeakMap<Error, Promise<RecoveryDecision>>();
 
 export function beginRecoveryReport(error: Error): (outcome: string) => void {
   let finish!: (outcome: string) => void;
-  outcomes.set(error, new Promise<string>(resolve => { finish = resolve; }));
+  outcomes.set(error, new Promise<RecoveryDecision>(resolve => {
+    finish = outcome => resolve({ outcome, expiresAt: Date.now() + 10 * 60_000 });
+  }));
   return finish;
 }
 

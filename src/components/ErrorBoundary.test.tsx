@@ -248,7 +248,34 @@ describe('ErrorBoundary', () => {
     }
   });
 
-  it.each(['popstate', 'online'])('returns to the working route on %s without reloading it', event => {
+  it('attributes an offline failure once before Back, an account change and reconnect', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const original = window.location.href;
+    let account = 'first';
+    const owners: string[] = [];
+    reporting.trackError.mockImplementation(() => { owners.push(account); });
+    function Page() {
+      if (window.location.href === original) throw chunkError;
+      return <p>Previous page</p>;
+    }
+    try {
+      render(<ErrorBoundary><Page /></ErrorBoundary>);
+      history.replaceState(null, '', '/other-page');
+      fireEvent(window, new Event('popstate'));
+      account = 'second';
+      expect(reporting.captureException).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      expect(owners).toEqual(['first']);
+      expect(reporting.captureException).toHaveBeenCalledOnce();
+    } finally {
+      reporting.trackError.mockReset();
+      history.replaceState(null, '', original);
+    }
+  });
+
+  it.each(['popstate', 'online', 'hashchange'])('returns to the working route on %s without reloading it', event => {
     recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
     const original = window.location.href;
     function Page() {
@@ -262,6 +289,7 @@ describe('ErrorBoundary', () => {
       expect(screen.getByText('Previous page')).toBeInTheDocument();
       fireEvent(window, new Event('online'));
       expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+      expect(fetch).not.toHaveBeenCalled();
       expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
         moduleRecovery: 'navigated',
       }));
@@ -315,6 +343,7 @@ describe('ErrorBoundary', () => {
     render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>).unmount();
     render(<ErrorBoundary fallback={null}><BrokenChunk /></ErrorBoundary>);
     fireEvent(window, new Event('online'));
+    expect(fetch).not.toHaveBeenCalled();
     expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
   });
 

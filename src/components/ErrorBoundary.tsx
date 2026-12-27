@@ -20,6 +20,7 @@ interface ErrorBoundaryProps {
 // component renders again, so each reopen of a dialog whose chunk failed reaches a fresh
 // boundary with the same error. Report each error object once.
 const reportedErrors = new WeakSet<object>();
+const trackedErrors = new WeakSet<object>();
 // A cached rejection can reappear on Forward even after its report was sent.
 // Remember whether that error still needs a probe or is manual-only.
 const offlinePages = new WeakMap<Error, { failures: number }>();
@@ -73,6 +74,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const pending = Boolean(fullPage && moduleRecovery === 'offline');
     if (pending && !attempts) offlinePages.set(error, { failures: 0 });
     const waiting = pending || (cached === 'unreachable' && !window.navigator.onLine);
+    // Only Sentry needs the eventual recovery outcome. Analytics must use
+    // the account and consent active at the time of the failure.
+    if (!trackedErrors.has(error)) {
+      if (typeof error === 'object' && error !== null) trackedErrors.add(error);
+      trackError(error, {
+        source: 'ErrorBoundary',
+        componentStack: errorInfo.componentStack,
+      });
+    }
     if (fullPage) this.watchFailedPage(error, errorInfo, pending, cached === 'offline');
     if (!pending) this.reportError(error, errorInfo, moduleRecovery);
     this.setState({ error, errorInfo, waiting });
@@ -153,11 +163,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         componentStack: errorInfo.componentStack,
       });
 
-      // Also track in Firebase Analytics for correlation
-      trackError(error, {
-        source: 'ErrorBoundary',
-        componentStack: errorInfo.componentStack,
-      });
       markReported(error);
     }
   }

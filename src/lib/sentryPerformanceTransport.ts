@@ -2,6 +2,7 @@ import { disabledUntil, updateRateLimits } from '@sentry/core';
 import { makeFetchTransport } from '@sentry/react';
 import type { DynamicSamplingContext, Envelope, EnvelopeItem, Event, SpanJSON } from '@sentry/core';
 
+import type { RecoveryDecision } from '@/lib/moduleLoadRecovery';
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 
 const measurementNames = ['cls', 'fcp', 'fid', 'fp', 'inp', 'lcp', 'ttfb', 'ttfb.requestTime'];
@@ -110,9 +111,9 @@ function timingEnvelope(envelope: Envelope, sendPerformance: boolean): Envelope 
 // A beforeSend promise would keep the SDK polling during every visibility
 // flush while offline. Wait in the transport, outside its processing counter
 // and fetch buffer. The SDK puts the same scrubbed event into the envelope.
-const pendingReports = new WeakMap<Event, Promise<string | undefined>>();
+const pendingReports = new WeakMap<Event, Promise<RecoveryDecision | undefined>>();
 
-export function deferModuleReport(event: Event, decision: Promise<string | undefined>) {
+export function deferModuleReport(event: Event, decision: Promise<RecoveryDecision | undefined>) {
   pendingReports.set(event, decision);
 }
 
@@ -168,10 +169,11 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       // As in the SDK's offline transport, sent_at describes transmission.
       // Preserve the event timestamp and the original envelope on every send.
       const transmit = () => send([{ ...sanitized[0], sent_at: new Date().toISOString() }, sanitized[1]] as Envelope);
-      const moduleRecovery = await decision;
-      if (!moduleRecovery) return transmit();
+      const recovery = await decision;
+      if (!recovery) return transmit();
+      const { outcome: moduleRecovery, expiresAt } = recovery;
+      if (Date.now() >= expiresAt) return {};
       event.extra = { ...event.extra, moduleRecovery };
-      const expiresAt = Date.now() + 10 * 60_000;
       let reconnected = false;
       const onReconnect = () => { reconnected = true; };
       const sendRecovery = async (firstAttempt = false) => {

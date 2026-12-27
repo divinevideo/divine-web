@@ -1,3 +1,4 @@
+import { beginRecoveryReport, getRecoveryOutcome } from './moduleLoadRecovery';
 import { stringMatchesSomePattern } from '@sentry/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BrowserClient, defaultStackParser, eventFiltersIntegration, makeFetchTransport } from '@sentry/react';
@@ -69,7 +70,7 @@ describe('initializeSentry', () => {
       const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
       await transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
       const event = { event_id: 'b'.repeat(32) };
-      const { beginRecoveryReport, getRecoveryOutcome, reloadAfterModuleLoadFailure } = await import('./moduleLoadRecovery');
+      const { reloadAfterModuleLoadFailure } = await import('./moduleLoadRecovery');
       const error = new TypeError('Failed to fetch dynamically imported module');
       const finish = beginRecoveryReport(error);
       deferModuleReport(event, getRecoveryOutcome(error));
@@ -104,6 +105,26 @@ describe('initializeSentry', () => {
     }
   });
 
+  it('drops a recovery report when the envelope arrives after its decision expired', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const send = vi.fn().mockResolvedValue({ statusCode: 200 });
+      vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event = { event_id: 'a'.repeat(32) };
+      const error = new TypeError('Failed to fetch dynamically imported module');
+      beginRecoveryReport(error)('navigated');
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      deferModuleReport(event, getRecoveryOutcome(error));
+      await transport.send([{ ...event, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+      window.dispatchEvent(new Event('online'));
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('filters only the automatic same-origin manifest probe error', () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
@@ -131,7 +152,7 @@ describe('initializeSentry', () => {
     vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
     const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
     const event = { event_id: 'a'.repeat(32) };
-    deferModuleReport(event, Promise.resolve('navigated'));
+    deferModuleReport(event, Promise.resolve({ outcome: 'navigated', expiresAt: Date.now() + 10 * 60_000 }));
     const pending = transport.send([{ event_id: event.event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
     await Promise.resolve();
     expect(send).toHaveBeenCalledOnce();
@@ -155,8 +176,9 @@ describe('initializeSentry', () => {
       vi.mocked(makeFetchTransport).mockImplementationOnce(options => sdk.makeFetchTransport(options, network));
       const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
       const event = { event_id: 'b'.repeat(32) };
-      let finish!: (outcome: string) => void;
-      deferModuleReport(event, new Promise<string>(resolve => { finish = resolve; }));
+      const error = new TypeError('Failed to fetch dynamically imported module');
+      const finish = beginRecoveryReport(error);
+      deferModuleReport(event, getRecoveryOutcome(error));
       const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
       const recovery = transport.send([{ ...headers, ...event }, [[{ type: 'event' }, event]]]);
       const first = transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
@@ -185,8 +207,9 @@ describe('initializeSentry', () => {
       const event_id = 'a'.repeat(32);
       const timestamp = Date.now() / 1000;
       const event = { event_id, timestamp };
-      let finish!: (outcome: string) => void;
-      deferModuleReport(event, new Promise<string>(resolve => { finish = resolve; }));
+      const error = new TypeError('Failed to fetch dynamically imported module');
+      const finish = beginRecoveryReport(error);
+      deferModuleReport(event, getRecoveryOutcome(error));
       const pending = transport.send([{ event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
       await vi.advanceTimersByTimeAsync(30 * 60_000);
       finish('navigated');
@@ -215,7 +238,7 @@ describe('initializeSentry', () => {
       vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
       const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
       const event = { event_id: 'a'.repeat(32) };
-      deferModuleReport(event, Promise.resolve('navigated'));
+      deferModuleReport(event, Promise.resolve({ outcome: 'navigated', expiresAt: Date.now() + 10 * 60_000 }));
       await transport.send([{ event_id: event.event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
       window.dispatchEvent(new Event('online'));
       await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);

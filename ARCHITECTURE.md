@@ -36,13 +36,15 @@ and three failed checks in total leave manual retry available without
 spending the automatic attempt. Forward preserves this limit for the same failed import.
 Going Back to another URL clears the failed page and remounts the router
 without reloading. Going Forward to the same rejection reuses the pending
-report. React can log the error
+Sentry report. Analytics records the failure once under the original account
+and consent, before any wait for reconnect. React can log the error
 before the boundary catches it, so the transport holds the scrubbed event
 until the boundary decides how to recover. This lets the SDK finish a
 background flush while offline. After a network failure or a 5xx response,
 the transport retries the envelope once if another online event arrives
 within ten minutes. A reconnect during the original send also counts.
-Both sends respect Sentry’s backoff and share the ten-minute deadline.
+Both sends respect Sentry’s backoff and share a deadline ten minutes
+after the boundary decides the recovery outcome.
 Each send refreshes the envelope send time and keeps the original event
 timestamp so offline time is not counted as device clock skew.
 Handled manifest probes use a dedicated query parameter so only the
