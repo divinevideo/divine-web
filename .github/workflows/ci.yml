@@ -1,9 +1,10 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  # Pushes to main run these tests through deploy.yml, which calls this workflow
+  # and deploys only if it passes.
+  workflow_call:
 
 jobs:
   test:
