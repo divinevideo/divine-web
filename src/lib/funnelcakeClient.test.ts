@@ -133,6 +133,58 @@ describe('funnelcakeClient', () => {
       expect.objectContaining({ operation, failure: 'network' }));
   });
 
+  it.each([
+    ['fetchBulkUsers', 'bulkUsers', 'users'],
+    ['fetchBulkVideoStats', 'bulkVideoStats', 'videos'],
+    ['fetchBulkVideos', 'bulkVideos', 'videos'],
+  ] as const)('reports an answer and a server error from %s to its own circuit', async (name, operation, scope) => {
+    const client = await import('./funnelcakeClient');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response('down', { status: 502 }));
+    await client[name](API_URL, [TEST_PUBKEY]);
+    expect(recordFunnelcakeSuccess).toHaveBeenCalledExactlyOnceWith(API_URL, scope);
+    await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 502 });
+    expect(recordFunnelcakeFailure).toHaveBeenCalledExactlyOnceWith(API_URL, 'HTTP 502', scope,
+      expect.objectContaining({ operation, failure: 'http' }));
+  });
+
+  it.each(['funnelcakeRequest', 'fetchBulkUsers', 'fetchBulkVideoStats', 'fetchBulkVideos'] as const)(
+    'reports how long a failed %s took',
+    async name => {
+      const client = await import('./funnelcakeClient');
+      vi.useFakeTimers();
+      try {
+        vi.advanceTimersByTime(1000);
+        vi.mocked(fetch).mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(250);
+          throw new TypeError('Failed to fetch');
+        }).mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(400);
+          return new Response('down', { status: 502 });
+        });
+        const send = () => name === 'funnelcakeRequest'
+          ? client.funnelcakeRequest(API_URL, '/api/videos')
+          : client[name](API_URL, [TEST_PUBKEY]);
+        await expect(send()).rejects.toThrow('Failed to fetch');
+        await expect(send()).rejects.toMatchObject({ statusCode: 502 });
+        expect(vi.mocked(recordFunnelcakeFailure).mock.calls.map(call => call[3])).toEqual([
+          expect.objectContaining({ failure: 'network', elapsedMs: 250 }),
+          expect.objectContaining({ failure: 'http', elapsedMs: 400 }),
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('tells a response that is not JSON from a server error', async () => {
+    const { funnelcakeRequest } = await import('./funnelcakeClient');
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('<html>'));
+    await expect(funnelcakeRequest(API_URL, '/api/videos')).rejects.toMatchObject({ isInvalidJson: true });
+    expect(recordFunnelcakeFailure).toHaveBeenCalledExactlyOnceWith(API_URL, expect.any(String), 'feeds',
+      expect.objectContaining({ operation: 'videos', failure: 'invalid-json' }));
+  });
+
   it('counts a bulk videos response without a list as an answer with no videos', async () => {
     const { fetchBulkVideos } = await import('./funnelcakeClient');
     vi.mocked(fetch).mockResolvedValueOnce(Response.json(null));

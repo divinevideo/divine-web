@@ -45,7 +45,7 @@ describe('recovery probe', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('keeps optional counters from opening or resetting the feed circuit', async () => {
+  it('keeps optional counters from opening or resetting a circuit', async () => {
     resetAllFunnelcakeCircuits();
     vi.mocked(fetch).mockRejectedValue(new DOMException('deadline', 'TimeoutError'));
     for (let i = 0; i < 3; i++) {

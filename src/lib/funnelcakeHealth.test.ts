@@ -115,6 +115,24 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
       extra: { apiUrl, scope: 'users', lastError: 'deadline', elapsedMs: 5001 },
     });
   });
+
+  it('keeps the failed operation on the host-wide record when a scoped probe fails', () => {
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      vi.advanceTimersByTime(30_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+
+      const details = { operation: 'userVideos', failure: 'timeout', elapsedMs: 5001 } as const;
+      recordFunnelcakeFailure(apiUrl, 'deadline', 'users', details);
+
+      expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake API error', 'api', {
+        apiUrl, errorCount: 4, error: 'deadline', ...details,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('funnelcakeHealth circuit breaker half-open recovery (#815)', () => {
