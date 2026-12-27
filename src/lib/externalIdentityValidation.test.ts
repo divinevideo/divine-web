@@ -107,6 +107,7 @@ describe('namesSameAccount', () => {
     expect(namesSameAccount('twitter', 'alice', 'Alice')).toBe(true);
     expect(namesSameAccount('x', '@alice', 'alice')).toBe(true);
     expect(namesSameAccount('tiktok', '@alice', 'alice')).toBe(true);
+    expect(namesSameAccount('instagram', '@alice', 'alice')).toBe(true);
     expect(namesSameAccount('bluesky', '@Alice.bsky.social', 'alice.bsky.social')).toBe(true);
     expect(namesSameAccount('youtube', 'alice', '@Alice')).toBe(true);
     expect(namesSameAccount('github', ' alice ', 'ALICE')).toBe(true);

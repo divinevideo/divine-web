@@ -6,7 +6,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import LinkedAccountsSettingsPage from './LinkedAccountsSettingsPage';
-import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 
 const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
@@ -18,6 +17,9 @@ const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+// A login server other than production, so a typed-in address would show
+vi.mock('@/lib/divineLoginOrigin', () => ({ DIVINE_LOGIN_ORIGIN: 'https://login.example' }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: { pubkey: '0'.repeat(64) }, metadata: undefined }),
@@ -552,7 +554,7 @@ describe('Connected accounts', () => {
     for (const [action, url] of [
       ['crosspost', 'https://crossposter.divine.video/'],
       ['confirm', 'https://verifier.divine.video/'],
-      ['login', `${DIVINE_LOGIN_ORIGIN}/settings/security`],
+      ['login', 'https://login.example/settings/security'],
     ]) {
       expect(screen.getByText(`linkedAccountsSettings.${action}Title`).closest('a')?.href).toBe(url);
     }
