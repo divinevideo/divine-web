@@ -283,7 +283,7 @@ describe('FAQPage', () => {
     // The brand green alone is about 2:1 on the light page, so these links use
     // the readable ink. The prerender shell applies it through text-foreground.
     for (const link of answer.querySelectorAll('a')) {
-      expect(link).toHaveClass('text-brand-dark-green', 'underline');
+      expect(link).toHaveClass('text-brand-dark-green', 'dark:text-brand-green', 'underline');
     }
 
     const prerenderedAnswer = expectPrerenderedAnswerToMatch(

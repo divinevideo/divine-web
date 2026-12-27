@@ -208,7 +208,7 @@ export function FAQPage() {
                   <p>
                     <strong>
                       You can claim your archived Vine account now by emailing{' '}
-                      <a href="mailto:support@divine.video" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
+                      <a href="mailto:support@divine.video" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80">
                         support@divine.video
                       </a>
                       .
