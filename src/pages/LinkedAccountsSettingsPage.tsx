@@ -5,7 +5,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { proofStatement, useExternalIdentities, SUPPORTED_PLATFORMS, verifyIdentityClaim, type ExternalIdentity } from '@/hooks/useExternalIdentities';
+import { buildProofStatement, useExternalIdentities, SUPPORTED_PLATFORMS, verifyIdentityClaim, type ExternalIdentity } from '@/hooks/useExternalIdentities';
 import { useNip05Validation } from '@/hooks/useNip05Validation';
 import { useAddIdentity, useRemoveIdentity } from '@/hooks/usePublishIdentity';
 import { API_CONFIG } from '@/config/api';
@@ -404,7 +404,7 @@ export default function LinkedAccountsSettingsPage() {
   const { state: nip05State } = useNip05Validation(metadata?.nip05, user?.pubkey ?? '');
   const divineInfo = metadata?.nip05 && nip05State === 'valid' ? getDivineNip05Info(metadata.nip05) : null;
   const profileLink = divineInfo?.href || `https://divine.video/profile/${npub}`;
-  const statement = proofStatement(npub);
+  const statement = buildProofStatement(npub);
   const verificationText = includeInvite
     ? `I'm on Divine, bringing back six-second loops made by real people.\n\n${profileLink}\n\n${statement}`
     : statement;

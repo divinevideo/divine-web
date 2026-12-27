@@ -53,7 +53,7 @@ function buildYouTubeProofUrl(proof: string): string {
 }
 
 // Keep the complete key outside the URL. Some services rewrite shared links.
-export function proofStatement(npub: string): string {
+export function buildProofStatement(npub: string): string {
   return `My Divine public key is ${npub}`;
 }
 
@@ -64,7 +64,7 @@ const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
     profileUrl: (id) => `https://github.com/${id}`,
     proofUrl: (id, proof) => `https://gist.github.com/${id}/${proof}`,
     verificationText: (npub) => [
-      proofStatement(npub),
+      buildProofStatement(npub),
       `verify connecting this account with my divine account: ${npub}`,
       `Verifying that I control the following Nostr public key: ${npub}`,
     ],
