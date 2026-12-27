@@ -171,8 +171,8 @@ export function PrivacyPage() {
               <strong className="text-foreground">Crash and error reports.</strong> The Divine app uses Firebase
               Crashlytics, and divine.video uses Sentry, to receive reports when something goes wrong, such as
               crashes, errors, and failed requests. Reports can include diagnostic details such as error messages
-              and the steps leading up to a problem. When you are signed in, they are linked to your Nostr public
-              key, so Divine can investigate problems on your account. divine.video also sends Sentry timing
+              and the steps leading up to a problem. When you are signed in, they can be linked to your Nostr
+              public key, so Divine can investigate problems on your account. divine.video also sends Sentry timing
               measurements for a sample of page loads. These are sent without your public key, but they share a
               random identifier with any error report from the same page load, so the two can be matched.
               Separately, divine.video sends Sentry a short record of each page view, with the time and your
@@ -378,11 +378,11 @@ export function PrivacyPage() {
             <p className="mb-3">
               The second step can fail, for example if the connection drops. The account is then off your public
               list, but Divine may still hold the link record, and can still confirm the link to anyone who asks
-              about that account. For a Bluesky link you confirm now, a record left behind stays until it is
-              deleted. Other link records expire as described in Section 6.4. divine.video and
-              verifier.divine.video show a message when the second step fails; the Divine app does not. If you see
-              that message, or want to be sure, you can ask Divine to delete the record as described in Section
-              13.
+              about that account together with your public key. For a Bluesky link you confirm now, a record left
+              behind stays until it is deleted. Other link records expire as described in Section 6.4.
+              divine.video and verifier.divine.video show a message when the second step fails; the Divine app
+              does not. If you see that message, or want to be sure, you can ask Divine to delete the record as
+              described in Section 13.
             </p>
             <p className="mb-3">
               Because Divine doesn&rsquo;t keep access tokens, Divine has no ongoing access to your account on the
@@ -567,8 +567,8 @@ export function PrivacyPage() {
               obligations or lawful requests, to protect the rights, safety, and integrity of the Service and its
               users, or as otherwise permitted by law. These service providers include, for example, Google, which
               provides Firebase Analytics, Performance Monitoring, Crashlytics, and Cloud Messaging for the app;
-              Sentry, which provides error reporting for divine.video; and Cloudflare, which hosts Divine Identity
-              Verification and the service that keeps Supporter purchase records.
+              Sentry, which provides error and performance reporting for divine.video; and Cloudflare, which hosts
+              Divine Identity Verification and the service that keeps Supporter purchase records.
             </p>
             <p className="mb-3">
               When you link an account, the other service learns that you are signing in to Divine, or that Divine

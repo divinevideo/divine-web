@@ -37,7 +37,7 @@ describe('Privacy Policy', () => {
     const text = renderedText();
 
     expect(text).toContain(
-      'The second step can fail, for example if the connection drops. The account is then off your public list, but Divine may still hold the link record, and can still confirm the link to anyone who asks about that account.',
+      'The second step can fail, for example if the connection drops. The account is then off your public list, but Divine may still hold the link record, and can still confirm the link to anyone who asks about that account together with your public key.',
     );
     expect(text).toContain(
       'divine.video and verifier.divine.video show a message when the second step fails; the Divine app does not.',
