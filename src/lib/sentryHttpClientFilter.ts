@@ -95,7 +95,7 @@ function safeOrigin(url: string): string | null {
   }
 }
 
-function normalizePathname(pathname: string): string {
+export function normalizePathname(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
@@ -251,7 +251,11 @@ function isFunnelcakeHost(parsedUrl: URL): boolean {
     && parsedUrl.pathname.startsWith('/api/');
 }
 
-function normalizeHttpClientPathSegment(segment: string): string {
+/**
+ * Replaces a hash, Nostr identifier or numeric path segment with a placeholder;
+ * any other segment is returned unchanged.
+ */
+export function normalizeHttpClientPathSegment(segment: string): string {
   const hexMatch = segment.match(HEX_64_WITH_EXT_RE);
   if (hexMatch) {
     return hexMatch[1] ? `:sha256${hexMatch[1].toLowerCase()}` : ':sha256';
