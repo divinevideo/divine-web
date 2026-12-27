@@ -194,6 +194,9 @@ routing resolves user profiles (e.g., `alice.divine.video/`) by reading the
 subdomain and loading the corresponding Nostr profile. Static hosts use
 `404.html` (copied from [`index.html`](./index.html) during build) as a
 catch-all fallback.
+The `/settings/linked-accounts` route keeps its URL while a visitor signs in.
+Signed-out visitors see a login prompt. The protected settings page mounts
+after authentication, with the same session loading guard as other settings.
 Supported compilation routes append `/play` to the source path and use a
 one-based clip index or clip ID in the fragment. The root `/play` route uses
 the same feed as `/`, including the creator profile on a subdomain. Older

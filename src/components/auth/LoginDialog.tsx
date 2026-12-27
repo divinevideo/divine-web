@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Warning as AlertTriangle, Cloud, Key as KeyRound, Shield, UploadSimple as Upload } from '@phosphor-icons/react';
 
@@ -71,12 +71,16 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
   // check can resolve `protected` mid-interaction. The ref always holds the
   // latest verdict so each signer-swap re-checks when it actually runs.
   const keyHandoverRestrictedRef = useRef(false);
-  // LoginArea renders this dialog unconditionally and only toggles `isOpen`, so
-  // dismissing it never unmounts the component and never settles an in-flight
-  // bunker handshake. These track whether the attempt that is resolving is
-  // still the one the user is waiting on.
+  // LoginArea toggles isOpen, but leaving Connected accounts unmounts the dialog.
   const isOpenRef = useRef(isOpen);
   const bunkerAttemptRef = useRef(0);
+
+  useLayoutEffect(() => {
+    const attempts = bunkerAttemptRef;
+    return () => {
+      attempts.current++;
+    };
+  }, []);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -221,9 +225,8 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
       // check goes stale while the bunker connect is pending.
       const committed = await login.bunker(bunkerUri, {
         // A NIP-46 handshake can sit unresolved indefinitely while the user
-        // approves out of band, and the dialog stays mounted the whole time. If
-        // they gave up and closed it, or started a fresh attempt, this one must
-        // not silently log them in and set the cross-subdomain cookie.
+        // approves out of band. Closing the dialog, leaving the page or starting
+        // a new attempt must invalidate the old approval.
         beforeCommit: () =>
           !keyHandoverRestrictedRef.current && isOpenRef.current && isCurrentAttempt(),
         // The signer wants the user to approve in its own UI. We open a tab

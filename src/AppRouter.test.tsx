@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createHead, UnheadProvider } from '@unhead/react/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,6 +48,15 @@ vi.mock('./components/AnalyticsUserTracker', () => ({
 
 vi.mock('@/components/AppLayout', () => ({
   AppLayout: () => <Outlet />,
+}));
+
+vi.mock('./components/auth/LoginDialog', () => ({
+  default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? <div role="dialog"><button onClick={onClose}>Cancel</button></div> : null,
+}));
+
+vi.mock('./pages/LinkedAccountsSettingsPage', () => ({
+  default: () => <div data-testid="private-linked-accounts" />,
 }));
 
 vi.mock('./pages/AnalyticsPage', () => ({
@@ -148,6 +157,36 @@ describe('AppRouter', () => {
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('keeps a connected accounts deep link through loading, login and sign-out', async () => {
+    const path = '/settings/linked-accounts';
+    window.history.pushState({}, '', path);
+    const view = renderRouter();
+    const setAccount = (user: CurrentUserMock['user']) => {
+      mockUseCurrentUser.mockReturnValue({ user, isAuthPending: false });
+      view.rerender(<UnheadProvider head={createHead()}><AppRouter /></UnheadProvider>);
+    };
+
+    expect(screen.getByRole('status', { name: 'Verifying...' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    setAccount(undefined);
+    expect(await screen.findByRole('heading', { name: 'Connected accounts' })).toBeInTheDocument();
+    expect(screen.queryByTestId('private-linked-accounts')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe(path);
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    setAccount({ pubkey: 'a'.repeat(64) });
+    expect(await screen.findByTestId('private-linked-accounts')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe(path);
+    setAccount(undefined);
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByTestId('private-linked-accounts')).not.toBeInTheDocument();
   });
 
   it('keeps a shared home compilation URL available while signing in', async () => {
