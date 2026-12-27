@@ -862,3 +862,7 @@ it('uses the profile for a signed Instagram claim without making a fake post lin
   });
   expect(parseIdentityTag(['i', 'tiktok:example', 'oauth'])?.proofUrl).toBe('');
 });
+
+it.each(['.', '..'])('links no profile for the Instagram name %j, which a browser reads as a path step', (name) => {
+  expect(parseIdentityTag(['i', `instagram:${name}`, 'oauth'])?.profileUrl).toBe('');
+});
