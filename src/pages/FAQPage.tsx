@@ -208,7 +208,7 @@ export function FAQPage() {
                   <p>
                     <strong>
                       You can claim your archived Vine account now by emailing{' '}
-                      <a href="mailto:support@divine.video" className="text-primary hover:underline">
+                      <a href="mailto:support@divine.video" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                         support@divine.video
                       </a>
                       .
@@ -228,7 +228,7 @@ export function FAQPage() {
                     <li>
                       <strong>Short video clip (if your old socials are deleted or private):</strong>{' '}
                       Reply to{' '}
-                      <a href="mailto:support@divine.video" className="text-primary hover:underline">
+                      <a href="mailto:support@divine.video" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                         support@divine.video
                       </a>{' '}
                       with a 3–5 second video of yourself saying the verification code we send you so we
@@ -247,11 +247,11 @@ export function FAQPage() {
                     <p>
                       If you want your archived content removed from Divine, we will need proof that
                       it&apos;s yours. You can email{' '}
-                      <a href="mailto:support@divine.video" className="text-primary hover:underline">
+                      <a href="mailto:support@divine.video" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                         support@divine.video
                       </a>{' '}
                       or file a{' '}
-                      <Link to="/dmca" className="text-primary hover:underline">
+                      <Link to="/dmca" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                         DMCA takedown request
                       </Link>
                       {' '}with proof of ownership, and we&apos;ll process it accordingly.

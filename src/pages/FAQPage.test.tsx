@@ -40,6 +40,8 @@ function expectPrerenderedAnswerToMatch(id: string, question: string, answer: HT
   expect(readLines(answer).length).toBeGreaterThan(0);
   expect(readLines(prerenderedAnswer)).toEqual(readLines(answer));
   expect(readLinks(prerenderedAnswer)).toEqual(readLinks(answer));
+
+  return prerenderedAnswer;
 }
 
 describe('FAQPage', () => {
@@ -277,11 +279,19 @@ describe('FAQPage', () => {
       { text: 'support@divine.video', href: 'mailto:support@divine.video' },
       { text: 'DMCA takedown request', href: '/dmca' },
     ]);
+    // The brand green alone is about 2:1 on the light page, so these links use
+    // the readable ink. The prerender shell applies it through text-foreground.
+    for (const link of answer.querySelectorAll('a')) {
+      expect(link).toHaveClass('text-brand-dark-green', 'underline');
+    }
 
-    expectPrerenderedAnswerToMatch(
+    const prerenderedAnswer = expectPrerenderedAnswerToMatch(
       'vine-account-recovery',
       'How do I claim my archived creator account?',
       answer,
     );
+    for (const link of prerenderedAnswer.querySelectorAll('a')) {
+      expect([...link.classList]).toEqual(expect.arrayContaining(['text-foreground', 'underline']));
+    }
   });
 });
