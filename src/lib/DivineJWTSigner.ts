@@ -47,6 +47,14 @@ export class DivineJWTSigner implements NostrSigner {
           throw new Error('Divine session expired');
         }
         const response = await fetch(input, { ...init, signal: controller.signal });
+        if (!response.ok && response.status !== 429) {
+          // The SDK reports a refused call by its status alone; the login server says why in the body.
+          // Its 401 text starts with "Invalid", which the wallet would take for a permanent relay refusal.
+          if (response.status === 401) throw new Error('Your Divine session expired. Sign in again.');
+          // A 500 describes the server's internals, so only its status is passed on.
+          const body = response.status === 500 ? null : await response.clone().json().catch(() => null);
+          if (typeof body?.error === 'string' && body.error) throw new Error(body.error);
+        }
         const retryAfter = response.status === 429 && response.headers.get('Retry-After');
         if (!retryAfter) return response;
 
