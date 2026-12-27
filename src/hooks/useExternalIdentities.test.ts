@@ -855,3 +855,10 @@ describe('useExternalIdentities', () => {
     );
   });
 });
+
+it('uses the profile for a signed Instagram claim without making a fake post link', () => {
+  expect(parseIdentityTag(['i', 'instagram:example', 'oauth'])).toMatchObject({
+    profileUrl: 'https://www.instagram.com/example/', proofUrl: '',
+  });
+  expect(parseIdentityTag(['i', 'tiktok:example', 'oauth'])?.proofUrl).toBe('');
+});

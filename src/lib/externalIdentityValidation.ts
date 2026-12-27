@@ -16,6 +16,7 @@ export const VERIFIER_PLATFORMS = [
   'discord',
   'youtube',
   'tiktok',
+  'instagram',
 ] as const;
 
 export type VerifierPlatform = (typeof VERIFIER_PLATFORMS)[number];
@@ -73,7 +74,7 @@ export function tidyIdentity(platform: string, identity: string): string {
 }
 
 // The platforms whose leading @ the verifier drops (AT_PREFIX in its src/utils/tidy-claim.ts).
-const AT_PREFIXED_PLATFORMS: ReadonlySet<string> = new Set(['twitter', 'bluesky', 'github', 'telegram', 'tiktok']);
+const AT_PREFIXED_PLATFORMS: ReadonlySet<string> = new Set(['twitter', 'bluesky', 'github', 'telegram', 'tiktok', 'instagram']);
 
 function accountForm(platform: string, identity: string): string {
   const trimmed = identity.trim();

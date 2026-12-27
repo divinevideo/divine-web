@@ -140,6 +140,14 @@ const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
     ],
     canVerifyInBrowser: false,
   },
+  instagram: {
+    label: 'Instagram',
+    profileUrl: (id) => /^[a-z0-9._]{1,30}$/i.test(id.replace(/^@/, ''))
+      ? `https://www.instagram.com/${id.replace(/^@/, '')}/` : '',
+    proofUrl: () => '',
+    verificationText: () => [],
+    canVerifyInBrowser: false,
+  },
   tiktok: {
     label: 'TikTok',
     profileUrl: (id) => `https://www.tiktok.com/@${id.replace(/^@/, '')}`,
@@ -185,7 +193,7 @@ export function parseIdentityTag(tag: string[]): ExternalIdentity | null {
     identity,
     proof,
     profileUrl: config ? config.profileUrl(identity) : '',
-    proofUrl: config && proof ? config.proofUrl(identity, proof) : '',
+    proofUrl: config && proof && proof !== 'oauth' ? config.proofUrl(identity, proof) : '',
   };
 }
 

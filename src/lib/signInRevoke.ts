@@ -5,7 +5,7 @@ import type { NostrEvent } from '@nostrify/nostrify';
 import { API_CONFIG } from '@/config/api';
 import { canonicalPlatform } from '@/lib/identityPlatform';
 
-export type SignInPlatform = 'twitter' | 'bluesky' | 'youtube' | 'tiktok';
+export type SignInPlatform = 'twitter' | 'bluesky' | 'youtube' | 'tiktok' | 'instagram';
 
 export interface SignInRevokeRequest {
   platform: SignInPlatform;
@@ -25,7 +25,7 @@ export type SignInRevokeResult =
  */
 export function signInPlatform(platform: string): SignInPlatform | null {
   const name = canonicalPlatform(platform);
-  if (name === 'twitter' || name === 'bluesky' || name === 'youtube' || name === 'tiktok') return name;
+  if (name === 'twitter' || name === 'bluesky' || name === 'youtube' || name === 'tiktok' || name === 'instagram') return name;
   return null;
 }
 

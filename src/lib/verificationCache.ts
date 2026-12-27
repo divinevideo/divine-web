@@ -106,7 +106,7 @@ export function clearAccountVerificationCache(
 
 function normalizeAccountIdentity(platform: string, identity: string): string {
   const trimmed = identity.trim().toLowerCase();
-  if (platform === 'twitter' || platform === 'tiktok' || platform === 'bluesky') {
+  if (platform === 'twitter' || platform === 'instagram' || platform === 'tiktok' || platform === 'bluesky') {
     return trimmed.replace(/^@/, '');
   }
   if (

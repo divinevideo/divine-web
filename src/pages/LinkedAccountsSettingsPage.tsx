@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { LinkSimple as Link2, Plus, Trash as Trash2, PencilSimple as Pencil, CheckCircle as CheckCircle2, Warning as AlertTriangle, CircleNotch as Loader2, ArrowSquareOut as ExternalLink, GithubLogo as Github, ChatCircle as MessageCircle, At as AtSign, Shield, Copy, Check, X, ArrowLeft } from '@phosphor-icons/react';
+import { InstagramLogo, ShareNetwork, Key, LinkSimple as Link2, Plus, Trash as Trash2, PencilSimple as Pencil, CheckCircle as CheckCircle2, Warning as AlertTriangle, CircleNotch as Loader2, ArrowSquareOut as ExternalLink, GithubLogo as Github, ChatCircle as MessageCircle, At as AtSign, Shield, Copy, Check, X, ArrowLeft } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
 import { nip19 } from 'nostr-tools';
 import { isDiscordMessageLink } from '@/lib/discordProof';
@@ -79,6 +79,7 @@ const PLATFORM_ICONS: Record<string, React.ReactNode> = {
   bluesky: <BlueskyIcon className="h-5 w-5" />,
   discord: <DiscordIcon className="h-5 w-5" />,
   youtube: <YouTubeIcon className="h-5 w-5" />,
+  instagram: <InstagramLogo className="h-5 w-5" />,
   tiktok: <TikTokIcon className="h-5 w-5" />,
 };
 
@@ -366,7 +367,7 @@ function LinkedAccountItem({
         </div>
       </div>
       <div className="flex items-center gap-1">
-        {isValidVerifierPlatform(canonicalPlatform(identity.platform)) && (
+        {canonicalPlatform(identity.platform) !== 'instagram' && isValidVerifierPlatform(canonicalPlatform(identity.platform)) && (
           <Button variant="ghost" size="sm" onClick={onEdit} title={t('linkedAccountsSettings.editTooltip')}>
             <Pencil className="h-4 w-4" />
           </Button>
@@ -586,17 +587,31 @@ export default function LinkedAccountsSettingsPage() {
           {t('linkedAccountsSettings.heading')}
         </h1>
         <p className="text-muted-foreground">
-          {t('linkedAccountsSettings.subheadingPrefix')}{' '}
-          <a
-            href="https://github.com/nostr-protocol/nips/blob/master/39.md"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline"
-          >
-            {t('linkedAccountsSettings.nip39')}
-          </a>
+          {t('linkedAccountsSettings.choices')}
         </p>
       </div>
+
+      <Card className="mb-6">
+        <CardContent className="divide-y p-0">
+          {([
+            ['crosspost', ShareNetwork, 'https://crossposter.divine.video/'],
+            ['confirm', Shield, 'https://verifier.divine.video/'],
+            ['login', Key, 'https://login.divine.video/settings/security'],
+          ] as const).map(([action, Icon, url]) => (
+            <a
+              key={action} href={url} target="_blank" rel="noopener noreferrer"
+              className="flex items-center gap-4 px-5 py-4 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Icon className="h-6 w-6 shrink-0 text-primary" aria-hidden />
+              <div className="flex-1">
+                <div className="font-semibold">{t(`linkedAccountsSettings.${action}Title`)}</div>
+                <p className="text-sm text-muted-foreground">{t(`linkedAccountsSettings.${action}Detail`)}</p>
+              </div>
+              <ExternalLink className="h-4 w-4 shrink-0" aria-hidden />
+            </a>
+          ))}
+        </CardContent>
+      </Card>
 
       {/* Current Linked Accounts */}
       <Card className="mb-6">
@@ -653,7 +668,7 @@ export default function LinkedAccountsSettingsPage() {
           <div className="space-y-3">
             <Label>{t('linkedAccountsSettings.platformLabel')}</Label>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {Object.entries(SUPPORTED_PLATFORMS).map(([key, config]) => (
+              {Object.entries(SUPPORTED_PLATFORMS).filter(([key]) => key !== 'instagram').map(([key, config]) => (
                 <button
                   key={key}
                   type="button"

@@ -533,3 +533,19 @@ describe('LinkedAccountsSettingsPage unlinking', () => {
     }));
   });
 });
+
+describe('Connected accounts', () => {
+  it('opens each service separately without modifying a profile or offering Instagram proof posts', () => {
+    renderPage();
+    for (const [action, url] of [
+      ['crosspost', 'https://crossposter.divine.video/'],
+      ['confirm', 'https://verifier.divine.video/'],
+      ['login', 'https://login.divine.video/settings/security'],
+    ]) {
+      expect(screen.getByText(`linkedAccountsSettings.${action}Title`).closest('a')?.href).toBe(url);
+    }
+    expect(screen.queryByText('Instagram')).toBeNull();
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockRemove).not.toHaveBeenCalled();
+  });
+});
