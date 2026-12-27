@@ -4,7 +4,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import { useCurrentUser } from './useCurrentUser';
-import { useExternalIdentities } from './useExternalIdentities';
+import { cachePublishedIdentities, createdAtKey, readCurrentIdentities } from './useExternalIdentities';
 import { revokeSignInLink, signInPlatform, type SignInRevokeResult } from '@/lib/signInRevoke';
 import { clearAccountVerificationCache } from '@/lib/verificationCache';
 import { canonicalPlatform } from '@/lib/identityPlatform';
@@ -63,10 +63,7 @@ export function usePublishIdentity() {
     if (!user || !signer) throw new Error('User is not logged in');
 
     const nowSeconds = Math.floor(Date.now() / 1000);
-    const previousCreatedAt = queryClient.getQueryData<number>([
-      'external-identities-created-at',
-      user.pubkey,
-    ]);
+    const previousCreatedAt = queryClient.getQueryData<number>(createdAtKey(user.pubkey));
 
     const event = await signer.signEvent({
       kind: 10011,
@@ -83,10 +80,7 @@ export function usePublishIdentity() {
     }
 
     await nostr.event(event, { signal: AbortSignal.timeout(5000) });
-    queryClient.setQueryData<number>(
-      ['external-identities-created-at', user.pubkey],
-      (prev) => Math.max(prev ?? 0, event.created_at),
-    );
+    cachePublishedIdentities(queryClient, user.pubkey, event);
     return event;
   };
 
@@ -100,12 +94,17 @@ export function usePublishIdentity() {
     }
   };
 
-  return { publishEvent, invalidate, user };
+  /**
+   * Publishing replaces the whole list, and another tab (the verifier page) may
+   * have added to it since this one loaded, so every change starts from a new read.
+   */
+  const readPublished = async () => user ? readCurrentIdentities(nostr, queryClient, user.pubkey) : [];
+
+  return { publishEvent, readPublished, invalidate, user };
 }
 
 export function useAddIdentity() {
-  const { publishEvent, invalidate, user } = usePublishIdentity();
-  const { data: existingIdentities = [] } = useExternalIdentities(user?.pubkey);
+  const { publishEvent, readPublished, invalidate, user } = usePublishIdentity();
 
   return useMutation({
     mutationFn: async ({ platform, identity: enteredIdentity, proof, replaces }: {
@@ -125,7 +124,7 @@ export function useAddIdentity() {
       if (!validation.valid) throw new Error(validation.error);
       const replacedPlatform = replaces && canonicalPlatform(replaces.platform);
       // Build tags: keep existing except malformed claims and the edited row, add new
-      const tags = existingIdentities
+      const tags = (await readPublished())
         .filter((id) => shouldKeepPublishedClaim(id) && !isSameAccount(id))
         .filter((id) => !(replaces && id.platform === replacedPlatform && id.identity === replaces.identity))
         .map((id) => ['i', `${id.platform}:${id.identity}`, id.proof]);
@@ -157,13 +156,12 @@ export function useAddIdentity() {
 }
 
 export function useRemoveIdentity() {
-  const { publishEvent, invalidate, user } = usePublishIdentity();
-  const { data: existingIdentities = [] } = useExternalIdentities(user?.pubkey);
+  const { publishEvent, readPublished, invalidate, user } = usePublishIdentity();
 
   return useMutation({
     mutationFn: async ({ platform, identity }: { platform: string; identity: string }): Promise<RemoveIdentityResult> => {
       const targetPlatform = canonicalPlatform(platform);
-      const tags = existingIdentities
+      const tags = (await readPublished())
         .filter(shouldKeepPublishedClaim)
         .filter((id) => !(id.platform === targetPlatform && id.identity === identity))
         .map((id) => ['i', `${id.platform}:${id.identity}`, id.proof]);

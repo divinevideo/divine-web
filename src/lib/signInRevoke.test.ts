@@ -40,6 +40,7 @@ describe('signInPlatform', () => {
   it.each([
     ['twitter', 'twitter'], ['x', 'twitter'], [' X ', 'twitter'],
     ['bluesky', 'bluesky'], ['youtube', 'youtube'], ['tiktok', 'tiktok'],
+    ['instagram', 'instagram'],
     ['github', null], ['discord', null], ['mastodon', null], ['', null],
   ])('signInPlatform(%j) is %j', (input, expected) => {
     expect(signInPlatform(input)).toBe(expected);

@@ -240,25 +240,44 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
   // Use actual loaded video count once all pages are loaded (API video_count may be inflated by dups)
   const allLoaded = !hasNextPage && videos.length > 0;
   const totalVideoCount = funnelcakeProfile?.video_count ?? videos.length;
+  const hasLoadedClassicVideo = videos.some((video) => video.isVineMigrated);
+  const profileRulesOutClassicArchive =
+    funnelcakeProfile != null
+    && funnelcakeProfile.archived_loops === 0
+    && !hasLoadedClassicVideo;
   const joinedDateQuery = useProfileJoinedDate(pubkey || '', {
     videos,
     totalVideoCount,
     allVideosLoaded: allLoaded,
-    enabled: !!pubkey,
+    firstActivity: funnelcakeProfile?.first_activity,
+    hasNoClassicArchive: profileRulesOutClassicArchive,
+    enabled: !!pubkey && !funnelcakeLoading,
   });
+  const hasServerArchivedLoops =
+    typeof funnelcakeProfile?.archived_loops === 'number'
+    && Number.isFinite(funnelcakeProfile.archived_loops)
+    && funnelcakeProfile.archived_loops > 0;
   const archiveStatsQuery = useClassicVineArchiveStats(
     pubkey || '',
-    !!pubkey && (videos.length > 0 || (funnelcakeProfile?.video_count ?? 0) > 0)
+    !!pubkey
+    && !funnelcakeLoading
+    && !profileRulesOutClassicArchive
+    && (videos.length > 0 || (funnelcakeProfile?.video_count ?? 0) > 0),
+    // When GET /api/users/{pubkey} already supplies the uncapped archived_loops
+    // total, we only need classicVineCount from the scan and can safely drop
+    // raw event tags via view=compact.
+    { compact: hasServerArchivedLoops }
   );
   const stats = useMemo(() => buildProfileStats({
     funnelcakeProfile,
     loadedVideos: videos,
     archiveStats: archiveStatsQuery.data,
     joinedDate: joinedDateQuery.data ?? null,
-    joinedDateLoading: joinedDateQuery.isLoading,
+    joinedDateLoading: funnelcakeLoading || joinedDateQuery.isLoading,
     hasNextPage,
   }), [
     archiveStatsQuery.data,
+    funnelcakeLoading,
     funnelcakeProfile,
     hasNextPage,
     joinedDateQuery.data,

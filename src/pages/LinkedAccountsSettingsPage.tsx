@@ -21,6 +21,7 @@ import { InstagramLogo, ShareNetwork, Key, LinkSimple as Link2, Plus, Trash as T
 import { useToast } from '@/hooks/useToast';
 import { nip19 } from 'nostr-tools';
 import { isDiscordMessageLink } from '@/lib/discordProof';
+import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 import { tidyYouTubeIdentity } from '@/lib/youtubeIdentity';
 import {
   isValidIdentity,
@@ -325,12 +326,14 @@ function LinkedAccountItem({
   onRemove,
   onEdit,
   removing,
+  disabled,
 }: {
   identity: ExternalIdentity;
   pubkey: string;
   onRemove: () => void;
   onEdit: () => void;
   removing: boolean;
+  disabled: boolean;
 }) {
   const { t } = useTranslation();
   const config = SUPPORTED_PLATFORMS[identity.platform];
@@ -378,7 +381,7 @@ function LinkedAccountItem({
             <Pencil className="h-4 w-4" />
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={onRemove} disabled={removing} title={t('linkedAccountsSettings.removeTooltip')}>
+        <Button variant="ghost" size="sm" onClick={onRemove} disabled={disabled} title={t('linkedAccountsSettings.removeTooltip')}>
           {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
         </Button>
       </div>
@@ -392,6 +395,9 @@ export default function LinkedAccountsSettingsPage() {
   const { data: identities = [], isLoading } = useExternalIdentities(user?.pubkey);
   const addIdentity = useAddIdentity();
   const removeIdentity = useRemoveIdentity();
+  // Each change replaces the whole list, so one started before another has
+  // finished would undo it.
+  const changing = addIdentity.isPending || removeIdentity.isPending;
   const { toast } = useToast();
 
   const [includeInvite, setIncludeInvite] = useState(true);
@@ -431,7 +437,8 @@ export default function LinkedAccountsSettingsPage() {
     // For YouTube, show the channel in the spelling it will be saved in.
     const savedIdentity = savedAccountOf(id);
     setIdentity(id.platform === 'youtube' ? tidyYouTubeIdentity(savedIdentity) ?? '' : savedIdentity);
-    setProof(id.proof);
+    // 'oauth' marks an account linked by signing in; it isn't a post to link to.
+    setProof(id.proof === 'oauth' ? '' : id.proof);
     // Scroll to form
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };
@@ -600,16 +607,16 @@ export default function LinkedAccountsSettingsPage() {
         </p>
       </div>
 
-      <Card className="mb-6">
+      <Card className="mb-6 overflow-hidden">
         <CardContent className="divide-y p-0">
           {([
             ['crosspost', ShareNetwork, 'https://crossposter.divine.video/'],
             ['confirm', Shield, 'https://verifier.divine.video/'],
-            ['login', Key, 'https://login.divine.video/settings/security'],
+            ['login', Key, `${DIVINE_LOGIN_ORIGIN}/settings/security`],
           ] as const).map(([action, Icon, url]) => (
             <a
               key={action} href={url} target="_blank" rel="noopener noreferrer"
-              className="flex items-center gap-4 px-5 py-4 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary"
+              className="flex items-center gap-4 px-5 py-4 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
             >
               <Icon className="h-6 w-6 shrink-0 text-primary" aria-hidden />
               <div className="flex-1">
@@ -650,6 +657,7 @@ export default function LinkedAccountsSettingsPage() {
                   onRemove={() => handleRemove(id)}
                   onEdit={() => handleEdit(id)}
                   removing={removingKey === `${id.platform}:${id.identity}`}
+                  disabled={changing}
                 />
               ))}
             </div>
@@ -801,7 +809,7 @@ export default function LinkedAccountsSettingsPage() {
               disabled={
                 !proof.trim()
                 || ((platform === 'discord' || platform === 'youtube') && !identity.trim())
-                || addIdentity.isPending
+                || changing
               }
               className="w-full"
             >

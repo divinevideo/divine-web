@@ -55,6 +55,7 @@ const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/api/viners',
   '/api/bunny-playback/:id',
   '/api/users/bulk',
+  '/api/users/top',
   '/api/users/:id',
   '/api/users/:id/collabs',
   '/api/users/:id/events/:id',

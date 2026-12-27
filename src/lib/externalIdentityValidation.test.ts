@@ -107,6 +107,7 @@ describe('namesSameAccount', () => {
     expect(namesSameAccount('twitter', 'alice', 'Alice')).toBe(true);
     expect(namesSameAccount('x', '@alice', 'alice')).toBe(true);
     expect(namesSameAccount('tiktok', '@alice', 'alice')).toBe(true);
+    expect(namesSameAccount('instagram', '@alice', 'alice')).toBe(true);
     expect(namesSameAccount('bluesky', '@Alice.bsky.social', 'alice.bsky.social')).toBe(true);
     expect(namesSameAccount('youtube', 'alice', '@Alice')).toBe(true);
     expect(namesSameAccount('github', ' alice ', 'ALICE')).toBe(true);
@@ -147,6 +148,12 @@ describe('shouldKeepPublishedClaim', () => {
     expect(shouldKeepPublishedClaim({
       platform: 'twitter', identity: 'alice', proof: 'https://x.com/alice/status/123?ref={share}',
     })).toBe(true);
+  });
+
+  it('keeps an Instagram claim another client wrote without a proof', () => {
+    // This page only ever lists Instagram accounts linked by signing in, so it
+    // must not delete a claim it can't have written.
+    expect(shouldKeepPublishedClaim({ platform: 'instagram', identity: 'example', proof: '' })).toBe(true);
   });
 
   it('drops malformed claims for platforms the verifier handles', () => {

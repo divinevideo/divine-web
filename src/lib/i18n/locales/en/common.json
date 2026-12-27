@@ -780,8 +780,6 @@
     "confirmDetail": "Sign in to prove you control a supported account. Confirmation is included with Supporter. You can also use a free proof post below where available.",
     "loginTitle": "Manage Divine sign-in",
     "loginDetail": "Review sign-in and recovery options for your Divine login.",
-    "subheadingPrefix": "Verify your identity across platforms using",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Your Linked Accounts ({{count}})",
     "yourLinkedAccountsTitle_other": "Your Linked Accounts ({{count}})",
     "yourLinkedAccountsDescription": "Accounts linked to your Nostr identity",
