@@ -240,7 +240,7 @@ describe('useVideoPrefetch', () => {
       expect(fetchMock).toHaveBeenCalledWith(
         original,
         expect.objectContaining({
-          cache: 'force-cache',
+          cache: 'default',
           mode: 'cors',
           credentials: 'same-origin',
           priority: 'low',
