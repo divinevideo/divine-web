@@ -1574,7 +1574,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1746,9 +1748,9 @@
     "saveError": "Não foi possível salvar sua preferência de reconhecimento. Tente novamente.",
     "purchaseInstructions": "Torne-se apoiador no aplicativo móvel do Divine: entre com esta mesma conta e abra a seção de apoiadores nas configurações. Já comprou? Restaure a compra no aplicativo e consulte seu status aqui.",
     "getApp": "Baixe o aplicativo para apoiar",
-    "verificationPrerequisite": "Torne-se apoiador para solicitar a verificação",
-    "verificationNext": "Seu próximo passo: verificação",
-    "verificationDetail": "A assinatura de apoiador é um requisito para solicitar a verificação. Ela não verifica sua identidade nem garante aprovação. Você pode vincular suas contas existentes para compartilhar provas de identidade.",
+    "confirmationTitle": "Divine Confirmation está incluído",
+    "confirmationDetail": "Sua assinatura de apoiador inclui Divine Confirmation sem custo adicional. No app Divine, acesse Configurações → Conta → Contas verificadas para vincular o Bluesky fazendo login. Qualquer pessoa pode vincular uma conta gratuitamente com uma publicação de comprovação. Durante o lançamento do Divine Confirmation, qualquer pessoa também pode vincular o Bluesky fazendo login.",
+    "confirmationGuide": "Como vincular uma conta",
     "linkAccounts": "Continuar para contas vinculadas"
   },
   "secretKeySearchWarning": {

@@ -13,7 +13,7 @@ export function TermsPage() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         <ZendeskWidget />
         <h1 className="text-4xl font-extrabold mb-4">{t('termsPage.title')}</h1>
-        <p className="text-muted-foreground mb-8">{t('termsPage.lastUpdated', { date: 'December 15, 2026' })}</p>
+        <p className="text-muted-foreground mb-8">{t('termsPage.lastUpdated', { date: 'December 27, 2026' })}</p>
 
         <div className="space-y-8 text-muted-foreground leading-relaxed">
           {/* 1. Acceptance of Terms */}
@@ -662,6 +662,8 @@ export function TermsPage() {
               {t('termsPage.subscriptions.recognitionHeading')}
             </h3>
             <p className="mb-3">{t('termsPage.subscriptions.recognition')}</p>
+            <p className="mb-3">{t('termsPage.subscriptions.confirmationLapse')}</p>
+            <p className="mb-3">{t('termsPage.subscriptions.confirmationExisting')}</p>
             <p>{t('termsPage.subscriptions.restore')}</p>
           </section>
 

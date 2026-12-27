@@ -529,7 +529,7 @@ export function FAQPage() {
                   </p>
                   <p><strong>What if my membership ends?</strong></p>
                   <p>
-                    Links you made with a proof post aren't affected. Once Divine Confirmation is required, links you make by signing in stop counting as verified while your membership has ended, and count again when you renew. You don't need to sign in again.
+                    Proof-post links stay free. If you linked Bluesky for free before Divine Confirmation became required, you can keep that link without a subscription for as long as it remains valid. Once Divine Confirmation is required, links you make using it count as verified while you have access through a Supporter membership or a separate Divine Confirmation subscription. If your access ends, an existing link counts again when your access resumes, as long as it is still valid.
                   </p>
                   <p>
                     Supporting Divine doesn't link anything for you, and a Supporter badge isn't identity verification. Divine Confirmation shows that accounts belong together. It doesn't check your legal name.
