@@ -220,6 +220,7 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
   };
 
   const continueHosted = async (provider?: LoginProvider) => {
+    setAdvancedOpen(false);
     setGeneralError(null);
     setIsLoginLoading(true);
     const register = activeTab === 'register';
