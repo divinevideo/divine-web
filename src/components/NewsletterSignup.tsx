@@ -14,6 +14,7 @@ interface NewsletterSignupProps {
 
 export function NewsletterSignup({ onDark = false, source = 'divine_web' }: NewsletterSignupProps) {
   const inputId = useId();
+  const errorId = useId();
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
   const [status, setStatus] = useState<'idle' | 'submitting' | 'submitted' | 'error'>('idle');
@@ -21,6 +22,7 @@ export function NewsletterSignup({ onDark = false, source = 'divine_web' }: News
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (status === 'submitting') return;
     const trimmed = email.trim();
     if (!EMAIL_RE.test(trimmed)) {
       setStatus('error');
@@ -102,6 +104,7 @@ export function NewsletterSignup({ onDark = false, source = 'divine_web' }: News
           placeholder="you@example.com"
           disabled={status === 'submitting'}
           aria-invalid={status === 'error'}
+          aria-describedby={status === 'error' && errorMessage ? errorId : undefined}
           className={`h-9 flex-1 rounded-md border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green ${
             onDark
               ? 'border-brand-green/40 bg-brand-dark-green/80 text-brand-off-white placeholder:text-brand-off-white/60'
@@ -133,6 +136,7 @@ export function NewsletterSignup({ onDark = false, source = 'divine_web' }: News
       </div>
       {status === 'error' && errorMessage && (
         <p
+          id={errorId}
           role="alert"
           className={`mt-1.5 text-xs ${onDark ? 'text-brand-yellow' : 'text-destructive'}`}
         >

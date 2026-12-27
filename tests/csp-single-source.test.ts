@@ -84,7 +84,7 @@ describe('CSP single source of truth', () => {
   });
 
   it('does not permit HubSpot domains in CSP or load HubSpot scripts from src/**', () => {
-    const hubspotPattern = /hubspot|hsforms|hs-scripts|hs-banner|hs-analytics|hscollectedforms|hsappstatic|hubapi|usemessages/i;
+    const hubspotPattern = /hubspot|hsforms|hs-scripts|hs-banner|hs-analytics|hscollectedforms|hsappstatic|hubapi|usemessages|\b_hsp\b/i;
     expect(indexCsp).not.toMatch(hubspotPattern);
     expect(shellCsp).not.toMatch(hubspotPattern);
 
