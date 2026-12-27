@@ -701,7 +701,8 @@ export default function LinkedAccountsSettingsPage() {
                   {verificationText}
                 </code>
                 <div className="absolute top-1 right-1">
-                  <CopyButton text={verificationText} />
+                  {/* Keyed so "Copied!" never outlives the text it was about */}
+                  <CopyButton key={verificationText} text={verificationText} />
                 </div>
               </div>
 

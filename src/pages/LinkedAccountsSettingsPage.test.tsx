@@ -524,6 +524,28 @@ const BLUESKY_ROW = {
   proofUrl: '',
 };
 
+describe('LinkedAccountsSettingsPage proof post', () => {
+  const npub = nip19.npubEncode('0'.repeat(64));
+  const statement = `My Divine public key is ${npub}`;
+  const invitation = () => screen.getByRole('checkbox', { name: 'linkedAccountsSettings.includeInvite' });
+  const preview = () => screen.getByText(/My Divine public key is/);
+
+  it('copies the text on show, and stops saying "Copied" once that text changes', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+    expect(await navigator.clipboard.readText()).toBe(preview().textContent);
+    expect(await navigator.clipboard.readText()).toContain("I'm on Divine");
+    expect(screen.getByRole('button', { name: 'linkedAccountsSettings.copied' })).toBeInTheDocument();
+
+    // The clipboard still holds the invitation the person just left out.
+    await user.click(invitation());
+    await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+    expect(await navigator.clipboard.readText()).toBe(statement);
+  });
+});
+
 describe('LinkedAccountsSettingsPage unlinking', () => {
   it('warns when the sign-in record could not be cleared, and keeps the removal', async () => {
     const user = userEvent.setup();
