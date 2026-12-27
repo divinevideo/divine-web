@@ -185,6 +185,26 @@ describe('LoginDialog', () => {
       });
     });
   });
+  it.each(['signin', 'register'] as const)('offers hosted providers on %s', async (initialTab) => {
+    const user = userEvent.setup();
+    render(<LoginDialog initialTab={initialTab} isOpen onClose={vi.fn()} onLogin={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Google/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Apple/ }));
+    const redirect = initialTab === 'register' ? mockBuildSignupRedirect : mockBuildLoginRedirect;
+    expect(redirect).toHaveBeenCalledWith({ returnPath: '/', provider: 'apple' });
+  });
+
+  it('offers signer pairing and requests a password only for encrypted keys', async () => {
+    const user = userEvent.setup();
+    render(<LoginDialog isOpen onClose={vi.fn()} onLogin={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /Use Nostr instead/i }));
+    expect(screen.getByRole('button', { name: /Connect a signer app/i })).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: /^Key$/ }));
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/secret key/i), { target: { value: 'ncryptsec1' } });
+    expect(screen.getByLabelText(/password/i)).toHaveAttribute('type', 'password');
+  });
+
   it('renders hosted sign-in and keeps Nostr methods behind a text disclosure', async () => {
     const user = userEvent.setup();
 
