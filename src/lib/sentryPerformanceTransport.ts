@@ -36,7 +36,6 @@ const ALLOWLISTED_HTTP_SPAN_METHODS = new Set(['GET', 'HEAD', 'POST']);
 // allowlisted host) never leak a segment.
 // Static templates are listed before dynamic ones that would also match them.
 const HTTP_SPAN_ROUTE_TEMPLATES = [
-  '/api/analytics/events',
   '/api/analytics/events/anonymous',
   '/api/categories',
   '/api/event/:id',
@@ -47,9 +46,7 @@ const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/api/health',
   '/api/leaderboard/creators',
   '/api/leaderboard/videos',
-  '/api/notifications',
   '/api/polls/:id/results',
-  '/api/report',
   '/api/search',
   '/api/search/profiles',
   '/api/stats',
@@ -57,17 +54,13 @@ const HTTP_SPAN_ROUTE_TEMPLATES = [
   '/api/bunny-playback/:id',
   '/api/users/bulk',
   '/api/users/:id',
-  '/api/users/:id/analytics',
   '/api/users/:id/collabs',
   '/api/users/:id/events/:id',
   '/api/users/:id/feed',
   '/api/users/:id/followers',
   '/api/users/:id/following',
-  '/api/users/:id/notifications',
-  '/api/users/:id/notifications/read',
   '/api/users/:id/recommendations',
   '/api/users/:id/social',
-  '/api/users/:id/status',
   '/api/users/:id/videos',
   '/api/v2/videos',
   '/api/v2/videos/:id',
@@ -116,8 +109,11 @@ function matchHttpSpanTemplateSegment(templateSegment: string, segment: string):
 }
 
 function normalizeHttpSpanPath(pathname: string): string {
-  const segments = normalizePathname(pathname).split('/').filter(Boolean);
-  if (segments.length === 0) return '/';
+  const path = normalizePathname(pathname);
+  if (path === '/') return '/';
+  // An empty segment must neither fill an :id slot nor collapse into a different route.
+  if (path.includes('//')) return '/:unmatched';
+  const segments = path.slice(1).split('/');
 
   for (const template of HTTP_SPAN_ROUTE_TEMPLATES) {
     if (template.length !== segments.length) continue;

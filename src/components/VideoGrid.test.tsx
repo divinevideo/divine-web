@@ -83,7 +83,7 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getAllByText(/^Ep \d+$/).map((badge) => badge.textContent)).toEqual(['Ep 3']);
   });
 
-  it('loads a first frame for every tile whose thumbnail is a video, not only the prioritized one', () => {
+  it('requests metadata preload for every video thumbnail', () => {
     renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
       makeVideo({ id: 'first', thumbnailUrl: undefined }),
       makeVideo({ id: 'no-image', thumbnailUrl: undefined }),
@@ -337,6 +337,34 @@ describe('VideoGrid age-restricted gating', () => {
       expect(card).toHaveClass('[content-visibility:auto]', 'aspect-square');
       expect(card.className).not.toMatch(/contain-intrinsic-size/);
     }
+  });
+
+  it('skips rendering an unchanged sibling when another tile is hovered or loses its thumbnail', async () => {
+    const sibling = makeVideo({ id: 'sibling' });
+    const readCount = vi.fn(() => 10);
+    Object.defineProperty(sibling, 'divineViewCount', { get: readCount });
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' }), sibling]} />);
+    expect(readCount).toHaveBeenCalled();
+    readCount.mockClear();
+    fireEvent.mouseEnter(screen.getAllByTestId('video-grid-item')[0]);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    expect(screen.getByTestId('video-player-video-1')).toBeInTheDocument();
+    expect(readCount).not.toHaveBeenCalled();
+  });
+
+  it('plays a failed thumbnail’s fallback on hover and rewinds it on leave', async () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' })]} />);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    const player = screen.getByTestId<HTMLVideoElement>('video-player-video-1');
+    const play = vi.spyOn(player, 'play').mockResolvedValue(undefined);
+    const pause = vi.spyOn(player, 'pause').mockImplementation(() => {});
+    const tile = screen.getByTestId('video-grid-item');
+    fireEvent.mouseEnter(tile);
+    expect(play).toHaveBeenCalledOnce();
+    player.currentTime = 1;
+    fireEvent.mouseLeave(tile);
+    expect(pause).toHaveBeenCalledOnce();
+    expect(player.currentTime).toBe(0);
   });
 
   it('shows a tile’s metadata only while it is hovered, even if its media was covered during the hover', () => {

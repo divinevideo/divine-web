@@ -107,6 +107,16 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
       // A login origin configured onto an allowlisted host still keeps its signing RPC unnamed.
       httpSpan('POST', 'https://api.divine.video/api/nostr', '0'),
       httpSpan('GET', `https://media.divine.video/${'8'.repeat(64)}.jpg`, 'a'),
+      httpSpan('GET', 'https://api.divine.video/api/users/bulk', 'a1'),
+      httpSpan('GET', 'https://api.divine.video/api//users/bulk', 'a2'),
+      httpSpan('GET', 'https://api.divine.video/api/users//videos', 'a3'),
+      httpSpan('GET', 'https://api.divine.video/api/users/person/analytics', 'a4'),
+      httpSpan('GET', 'https://api.divine.video/api/users/person/notifications', 'a5'),
+      httpSpan('POST', 'https://api.divine.video/api/users/person/notifications/read', 'a6'),
+      httpSpan('GET', 'https://api.divine.video/api/users/person/status', 'a7'),
+      httpSpan('GET', 'https://api.divine.video/api/notifications', 'a8'),
+      httpSpan('POST', 'https://api.divine.video/api/analytics/events', 'a9'),
+      httpSpan('POST', 'https://api.divine.video/api/report', 'ab'),
       // Only the canonical HTTPS origin may carry production attribution.
       httpSpan('HEAD', `https://media.divine.video/${'7'.repeat(64)}/hls/master.m3u8`, '12'),
       httpSpan('HEAD', `http://media.divine.video/${'7'.repeat(64)}/hls/master.m3u8`, '34'),
@@ -158,7 +168,7 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(performance).toContain('"server.address":"media.divine.video"');
   expect(performance).toContain('"description":"GET https://divine.video/:unmatched"');
   expect(performance).toContain('"description":"GET https://api.divine.video/api/featured-tabs/:id/videos"');
-  expect(performance).toContain('"description":"GET https://api.divine.video/api/videos/:id"');
+
   expect(performance).toContain('"description":"GET https://api.divine.video/api/videos/recent-restorations"');
   expect(performance).toContain('"description":"GET https://api.divine.video/:unmatched"');
   expect(performance).toContain('"url.path":"/:unmatched"');
@@ -169,6 +179,21 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   const sentSpans = sent.flatMap(request => request.body.split('\n').map(line => JSON.parse(line)))
     .flatMap(item => item.spans ?? []);
   const spanDescription = (id: string) => sentSpans.find(span => span.span_id === id.padEnd(16, id))?.description;
+  for (const [id, method, path] of [
+    ['a1', 'GET', '/api/users/bulk'],
+    ['a2', 'GET', '/:unmatched'],
+    ['a3', 'GET', '/:unmatched'],
+    ['a4', 'GET', '/:unmatched'],
+    ['a5', 'GET', '/:unmatched'],
+    ['a6', 'POST', '/:unmatched'],
+    ['a7', 'GET', '/:unmatched'],
+    ['a8', 'GET', '/:unmatched'],
+    ['a9', 'POST', '/:unmatched'],
+    ['ab', 'POST', '/:unmatched'],
+  ]) {
+    expect(spanDescription(id)).toBe(`${method} https://api.divine.video${path}`);
+    expect(sentSpans.find(span => span.span_id === id.repeat(8))?.data['url.path']).toBe(path);
+  }
   expect(spanDescription('9')).toBe('GET https://api.divine.video/api/videos/:id');
   expect(spanDescription('12')).toBe('HEAD https://media.divine.video/:sha256/hls/master.m3u8');
   expect(spanDescription('78')).toBe('HEAD https://media.divine.video/:sha256/hls/master.m3u8');
