@@ -554,6 +554,19 @@ describe('LinkedAccountsSettingsPage proof post', () => {
     expect(await navigator.clipboard.readText()).toBe(statement);
   });
 
+  it('keeps the focus on Copy when the text changes under it', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'loading';
+    const { rerender } = renderPage();
+    const copy = screen.getByRole('button', { name: 'linkedAccountsSettings.copy' });
+    copy.focus();
+
+    state.nip05State = 'valid';
+    rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    expect(preview().textContent).toContain('https://alice.divine.video');
+    expect(copy).toHaveFocus();
+  });
+
   it('keeps the English post left to right on right-to-left pages', () => {
     renderPage();
     expect(preview()).toHaveAttribute('dir', 'ltr');

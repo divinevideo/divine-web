@@ -214,13 +214,18 @@ const PROOF_INSTRUCTIONS: Record<string, string> = {
 
 function CopyButton({ text }: { text: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  // The text on the clipboard, so "Copied!" never outlives the text it was about.
+  const [copiedText, setCopiedText] = useState<string>();
+  const copied = copiedText === text;
 
   const handleCopy = useCallback(async () => {
+    const showCopied = () => {
+      setCopiedText(text);
+      setTimeout(() => setCopiedText((current) => (current === text ? undefined : current)), 2000);
+    };
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      showCopied();
     } catch {
       // Fallback for older browsers
       const textarea = document.createElement('textarea');
@@ -229,8 +234,7 @@ function CopyButton({ text }: { text: string }) {
       textarea.select();
       document.execCommand('copy');
       document.body.removeChild(textarea);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      showCopied();
     }
   }, [text]);
 
@@ -714,8 +718,7 @@ export default function LinkedAccountsSettingsPage() {
                   {verificationText}
                 </code>
                 <div className="absolute top-1 right-1">
-                  {/* Keyed so "Copied!" never outlives the text it was about */}
-                  <CopyButton key={verificationText} text={verificationText} />
+                  <CopyButton text={verificationText} />
                 </div>
               </div>
 
