@@ -1,5 +1,5 @@
 // ABOUTME: Pins Privacy Policy statements that describe what the code does
-// ABOUTME: Unlinking can leave a sign-in record behind, and page timings carry no public key
+// ABOUTME: Covers records left behind by unlinking and what divine.video sends to Sentry
 
 import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -37,7 +37,10 @@ describe('Privacy Policy', () => {
     const text = renderedText();
 
     expect(text).toContain(
-      'The second step can fail, for example if the connection drops. The account is then off your public list, but Divine still holds the link record.',
+      'The second step can fail, for example if the connection drops. The account is then off your public list, but Divine may still hold the link record, and can still confirm the link to anyone who asks about that account.',
+    );
+    expect(text).toContain(
+      'divine.video and verifier.divine.video show a message when the second step fails; the Divine app does not.',
     );
     expect(text).toContain('you can ask Divine to delete the record as described in Section 13.');
   });
@@ -48,5 +51,12 @@ describe('Privacy Policy', () => {
 
     expect(text).not.toContain('page loads, linked to your public key');
     expect(text).toContain('timing measurements for a sample of page loads. These are sent without your public key');
+  });
+
+  // The Sentry SDK's default session tracking sends the user ID on every route change.
+  it('says page view records can include the public key', () => {
+    expect(renderedText()).toContain(
+      'divine.video sends Sentry a short record of each page view, with the time and your browser. It can include your public key when you are signed in.',
+    );
   });
 });

@@ -174,7 +174,9 @@ export function PrivacyPage() {
               and the steps leading up to a problem. When you are signed in, they are linked to your Nostr public
               key, so Divine can investigate problems on your account. divine.video also sends Sentry timing
               measurements for a sample of page loads. These are sent without your public key, but they share a
-              random identifier with any error report from the same page load. Crash and error reporting is not
+              random identifier with any error report from the same page load, so the two can be matched.
+              Separately, divine.video sends Sentry a short record of each page view, with the time and your
+              browser. It can include your public key when you are signed in. Crash and error reporting is not
               affected by the &ldquo;Share usage data&rdquo; setting.
             </p>
             <p className="mb-3">
@@ -375,10 +377,12 @@ export function PrivacyPage() {
             </p>
             <p className="mb-3">
               The second step can fail, for example if the connection drops. The account is then off your public
-              list, but Divine still holds the link record. For a Bluesky link you confirm now, the record stays
-              until it is deleted. Other link records expire as described in Section 6.4. divine.video and
-              verifier.divine.video tell you when the second step fails. If they do, or if you unlinked in the
-              Divine app and want to be sure, you can ask Divine to delete the record as described in Section 13.
+              list, but Divine may still hold the link record, and can still confirm the link to anyone who asks
+              about that account. For a Bluesky link you confirm now, a record left behind stays until it is
+              deleted. Other link records expire as described in Section 6.4. divine.video and
+              verifier.divine.video show a message when the second step fails; the Divine app does not. If you see
+              that message, or want to be sure, you can ask Divine to delete the record as described in Section
+              13.
             </p>
             <p className="mb-3">
               Because Divine doesn&rsquo;t keep access tokens, Divine has no ongoing access to your account on the
