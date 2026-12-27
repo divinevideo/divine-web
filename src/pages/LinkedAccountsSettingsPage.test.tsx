@@ -544,6 +544,11 @@ describe('LinkedAccountsSettingsPage proof post', () => {
     await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
     expect(await navigator.clipboard.readText()).toBe(statement);
   });
+
+  it('keeps the English post left to right on right-to-left pages', () => {
+    renderPage();
+    expect(preview()).toHaveAttribute('dir', 'ltr');
+  });
 });
 
 describe('LinkedAccountsSettingsPage unlinking', () => {

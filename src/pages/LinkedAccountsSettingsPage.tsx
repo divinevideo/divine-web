@@ -697,7 +697,8 @@ export default function LinkedAccountsSettingsPage() {
                 {t('linkedAccountsSettings.includeInvite')}
               </label>
               <div className="relative">
-                <code className="block p-3 pr-20 bg-muted rounded text-xs break-all whitespace-pre-wrap">
+                {/* The post is English in every locale, so Arabic and Urdu pages must not reorder it */}
+                <code dir="ltr" className="block p-3 pr-20 bg-muted rounded text-xs break-all whitespace-pre-wrap">
                   {verificationText}
                 </code>
                 <div className="absolute top-1 right-1">
