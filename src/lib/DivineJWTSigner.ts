@@ -1,7 +1,7 @@
 // ABOUTME: JWT-based Nostr signer backed by the hosted Divine login RPC API
 // ABOUTME: Implements the NostrSigner interface on top of the Divine login RPC API
 
-import { DivineRpc } from '@divinevideo/login';
+import { DivineRpc, RpcError } from '@divinevideo/login';
 import type { NostrEvent, NostrSigner } from '@nostrify/nostrify';
 
 import { DIVINE_LOGIN_ORIGIN } from './divineLoginOrigin';
@@ -32,44 +32,53 @@ export class DivineJWTSigner implements NostrSigner {
     this.timeout = options.timeout || 10000;
   }
 
-  private get rpc(): DivineRpc {
+  private async run<T>(operation: (rpc: DivineRpc) => Promise<T>, timeoutMessage: string): Promise<T> {
     const token = this.token;
-    return new DivineRpc({
+    const expiresAt = getJWTExpiration(token);
+    const deadline = Date.now() + this.timeout;
+    const controller = new AbortController();
+    const rpc = new DivineRpc({
       nostrApi: `${this.serverUrl}/api/nostr`,
       accessToken: token,
-      fetch: (input, init) => this.fetchWithTimeout(token, input, init),
+      fetch: async (input, init) => {
+        // The SDK can wake up after the caller timed out or the token expired.
+        if (controller.signal.aborted || Date.now() >= deadline) throw new Error(timeoutMessage);
+        if (token !== this.token || (expiresAt !== null && Date.now() >= expiresAt)) {
+          throw new Error('Divine session expired');
+        }
+        const response = await fetch(input, { ...init, signal: controller.signal });
+        const retryAfter = response.status === 429 && response.headers.get('Retry-After');
+        if (!retryAfter) return response;
+
+        // The SDK accepts delay seconds only. Translate HTTP dates before
+        // retrying and surface a rate limit that outlasts this operation.
+        const now = Date.now();
+        const delay = /^\d+$/.test(retryAfter)
+          ? Number(retryAfter) * 1000
+          : Math.max(0, Date.parse(retryAfter) - now);
+        if (!Number.isFinite(delay) || now + delay >= deadline) throw new RpcError(429);
+        return new Response(null, { status: 429, headers: { 'Retry-After': String(delay / 1000) } });
+      },
     });
-  }
 
-  private async fetchWithTimeout(token: string, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    // The SDK can retry rate-limited RPCs after the token has expired (#818).
-    const expiresAt = getJWTExpiration(token);
-    if (expiresAt !== null && Date.now() >= expiresAt) {
-      throw new Error('Divine session expired');
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeout);
-
+    // Bound the full RPC, including SDK backoff and response body reads.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error(timeoutMessage));
+      }, this.timeout);
+    });
     try {
-      return await fetch(input, {
-        ...init,
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  }
-
-  private async run<T>(operation: (rpc: DivineRpc) => Promise<T>, timeoutMessage: string): Promise<T> {
-    try {
-      return await operation(this.rpc);
+      const result = await Promise.race([operation(rpc), timeout]);
+      if (token !== this.token) throw new Error('Divine session expired');
+      if (Date.now() >= deadline) throw new Error(timeoutMessage);
+      return result;
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        throw new Error(timeoutMessage);
-      }
-
+      if (error instanceof Error && error.name === 'AbortError') throw new Error(timeoutMessage);
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -82,15 +91,17 @@ export class DivineJWTSigner implements NostrSigner {
       return this.cachedPubkey;
     }
 
-    const sharedPubkey = DivineJWTSigner.sharedPubkeys.get(this.pubkeyCacheKey);
+    const cacheKey = this.pubkeyCacheKey;
+    const sharedPubkey = DivineJWTSigner.sharedPubkeys.get(cacheKey);
     if (sharedPubkey) {
       this.cachedPubkey = sharedPubkey;
       return sharedPubkey;
     }
 
-    const inflightPubkey = DivineJWTSigner.inflightPubkeys.get(this.pubkeyCacheKey);
+    const inflightPubkey = DivineJWTSigner.inflightPubkeys.get(cacheKey);
     if (inflightPubkey) {
       const pubkey = await inflightPubkey;
+      if (cacheKey !== this.pubkeyCacheKey) throw new Error('Divine session expired');
       this.cachedPubkey = pubkey;
       return pubkey;
     }
@@ -101,12 +112,13 @@ export class DivineJWTSigner implements NostrSigner {
       (rpc) => rpc.getPublicKey(),
       'Request timeout: Failed to get public key',
     );
-    DivineJWTSigner.inflightPubkeys.set(this.pubkeyCacheKey, pubkeyPromise);
+    DivineJWTSigner.inflightPubkeys.set(cacheKey, pubkeyPromise);
 
     const pubkey = await pubkeyPromise.finally(() => {
-      DivineJWTSigner.inflightPubkeys.delete(this.pubkeyCacheKey);
+      DivineJWTSigner.inflightPubkeys.delete(cacheKey);
     });
 
+    if (cacheKey !== this.pubkeyCacheKey) throw new Error('Divine session expired');
     if (!pubkey || typeof pubkey !== 'string') {
       throw new Error('Invalid response: missing pubkey');
     }
