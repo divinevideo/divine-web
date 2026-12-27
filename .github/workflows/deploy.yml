@@ -266,7 +266,7 @@ jobs:
   # triggered it (easy to miss, and reads like routine flaky-CI noise). This
   # surfaces it to the whole team in #divine-alerts AND probes the live apex
   # so the alert states the real-world impact — is the site actually serving a
-  # page, or handing visitors a blank one? Fires only when a deploy job fails.
+  # page, or handing visitors a blank one? Fires when any job in this run fails.
   #
   # Graceful by design: no-ops (logs and exits 0) when the
   # SLACK_DIVINE_ALERTS_WEBHOOK secret isn't set, so it can land before the

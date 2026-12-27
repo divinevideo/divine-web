@@ -9,6 +9,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    # A hung run would otherwise hold the production deploy lock for six hours.
+    timeout-minutes: 20
     strategy:
       matrix:
         node-version: [20.x]
