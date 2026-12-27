@@ -12,7 +12,7 @@ export function PrivacyPage() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         <ZendeskWidget />
         <h1 className="text-4xl font-extrabold mb-4">{t('privacyPage.title')}</h1>
-        <p className="text-muted-foreground mb-8">{t('privacyPage.lastUpdated', { date: 'December 15, 2026' })}</p>
+        <p className="text-muted-foreground mb-8">{t('privacyPage.lastUpdated', { date: 'December 27, 2026' })}</p>
 
         <div className="space-y-8 text-muted-foreground leading-relaxed">
           {/* 1. Overview */}
@@ -173,8 +173,9 @@ export function PrivacyPage() {
               crashes, errors, and failed requests. Reports can include diagnostic details such as error messages
               and the steps leading up to a problem. When you are signed in, they are linked to your Nostr public
               key, so Divine can investigate problems on your account. divine.video also sends Sentry timing
-              measurements for a sample of page loads, linked to your public key when you are signed in. Crash and
-              error reporting is not affected by the &ldquo;Share usage data&rdquo; setting.
+              measurements for a sample of page loads. These are sent without your public key, but they share a
+              random identifier with any error report from the same page load. Crash and error reporting is not
+              affected by the &ldquo;Share usage data&rdquo; setting.
             </p>
             <p className="mb-3">
               <strong className="text-foreground">View history.</strong> When you watch videos while signed in,
@@ -324,8 +325,8 @@ export function PrivacyPage() {
             <p className="mb-3">
               A Bluesky link you confirm now is kept until you unlink the account. Older Bluesky links, and links
               made by signing in to other services, last 30 days from when you linked the account. After that they
-              expire, and the link no longer shows as confirmed until you sign in again. When you unlink an
-              account, Divine deletes its link record.
+              expire, and the link no longer shows as confirmed until you sign in again. Unlinking an account
+              also asks for its link record to be deleted. Section 6.7 explains what happens if that fails.
             </p>
             <p className="mb-3">
               To keep a Bluesky link accurate, Divine asks your Bluesky host, using your account&rsquo;s public
@@ -369,8 +370,15 @@ export function PrivacyPage() {
             <h3 className="text-lg font-bold text-foreground mb-2">6.7 Unlinking and revoking access</h3>
             <p className="mb-3">
               You can unlink an account at any time in the Divine app, on divine.video, or at
-              verifier.divine.video. Unlinking removes the account from your public list of linked accounts and
-              deletes Divine&rsquo;s link record for it.
+              verifier.divine.video. This takes two steps: it removes the account from your public list of linked
+              accounts, then asks Divine Identity Verification to delete the link record, if there is one.
+            </p>
+            <p className="mb-3">
+              The second step can fail, for example if the connection drops. The account is then off your public
+              list, but Divine still holds the link record. For a Bluesky link you confirm now, the record stays
+              until it is deleted. Other link records expire as described in Section 6.4. divine.video and
+              verifier.divine.video tell you when the second step fails. If they do, or if you unlinked in the
+              Divine app and want to be sure, you can ask Divine to delete the record as described in Section 13.
             </p>
             <p className="mb-3">
               Because Divine doesn&rsquo;t keep access tokens, Divine has no ongoing access to your account on the
