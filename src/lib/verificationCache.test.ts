@@ -192,5 +192,9 @@ describe('clearAccountVerificationCache', () => {
 
     clearAccountVerificationCache('x', '@ALICE', PUBKEY);
     expect(getCachedVerification('twitter', 'alice', 'oauth', PUBKEY)).toBeNull();
+
+    setCachedVerification('instagram', 'example', 'oauth', PUBKEY, { verified: true });
+    clearAccountVerificationCache('instagram', '@Example', PUBKEY);
+    expect(getCachedVerification('instagram', 'example', 'oauth', PUBKEY)).toBeNull();
   });
 });

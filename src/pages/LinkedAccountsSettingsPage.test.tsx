@@ -11,12 +11,15 @@ const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
   mockRemove: vi.fn(),
   mockToast: vi.fn(),
-  state: { identities: [] as unknown[] },
+  state: { identities: [] as unknown[], adding: false, removing: false },
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+// A login server other than production, so a typed-in address would show
+vi.mock('@/lib/divineLoginOrigin', () => ({ DIVINE_LOGIN_ORIGIN: 'https://login.example' }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: { pubkey: '0'.repeat(64) }, metadata: undefined }),
@@ -27,8 +30,8 @@ vi.mock('@/hooks/useToast', () => ({
 }));
 
 vi.mock('@/hooks/usePublishIdentity', () => ({
-  useAddIdentity: () => ({ mutateAsync: mockAdd, isPending: false }),
-  useRemoveIdentity: () => ({ mutateAsync: mockRemove, isPending: false }),
+  useAddIdentity: () => ({ mutateAsync: mockAdd, isPending: state.adding }),
+  useRemoveIdentity: () => ({ mutateAsync: mockRemove, isPending: state.removing }),
 }));
 
 vi.mock('@/hooks/useExternalIdentities', async (importOriginal) => {
@@ -41,6 +44,7 @@ vi.mock('@/hooks/useExternalIdentities', async (importOriginal) => {
   };
 });
 
+const GIST_PLACEHOLDER = 'https://gist.github.com/you/abc123';
 const MESSAGE_LINK =
   'https://discord.com/channels/1234567890123456789/9876543210987654321/1111222233334444555';
 
@@ -61,6 +65,8 @@ beforeEach(() => {
   // jsdom has no scrollIntoView; Edit scrolls the form into view 100ms later.
   Element.prototype.scrollIntoView = vi.fn();
   state.identities = [];
+  state.adding = false;
+  state.removing = false;
   mockAdd.mockClear();
   mockRemove.mockReset();
   mockToast.mockClear();
@@ -317,7 +323,6 @@ describe('LinkedAccountsSettingsPage YouTube flow', () => {
 });
 
 describe('LinkedAccountsSettingsPage accounts named by their proof link', () => {
-  const GIST_PLACEHOLDER = 'https://gist.github.com/you/abc123';
 
   it('publishes the account a pasted link names', async () => {
     const user = userEvent.setup();
@@ -499,6 +504,29 @@ const BLUESKY_ROW = {
   proofUrl: '',
 };
 
+it('asks for a proof link instead of offering the sign-in marker as one', async () => {
+  const user = userEvent.setup();
+  state.identities = [BLUESKY_ROW];
+  renderPage();
+
+  await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+
+  expect(screen.getByPlaceholderText('https://bsky.app/profile/you/post/abc123')).toHaveValue('');
+  expect(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i })).toBeDisabled();
+});
+
+it.each(['adding', 'removing'] as const)('holds every other change while %s, since each replaces the whole list', async (change) => {
+  const user = userEvent.setup();
+  state.identities = [BLUESKY_ROW, { ...BLUESKY_ROW, platform: 'github', identity: 'alice', proof: 'abc' }];
+  state[change] = true;
+  renderPage();
+
+  await user.type(screen.getByPlaceholderText(GIST_PLACEHOLDER), 'https://gist.github.com/bob/0a1b2c');
+
+  for (const button of screen.getAllByTitle('linkedAccountsSettings.removeTooltip')) expect(button).toBeDisabled();
+  expect(screen.getByRole('button', { name: /linkedAccountsSettings.(linkAccountButton|publishing)/i })).toBeDisabled();
+});
+
 describe('LinkedAccountsSettingsPage unlinking', () => {
   it('warns when the sign-in record could not be cleared, and keeps the removal', async () => {
     const user = userEvent.setup();
@@ -540,12 +568,25 @@ describe('Connected accounts', () => {
     for (const [action, url] of [
       ['crosspost', 'https://crossposter.divine.video/'],
       ['confirm', 'https://verifier.divine.video/'],
-      ['login', 'https://login.divine.video/settings/security'],
+      ['login', 'https://login.example/settings/security'],
     ]) {
       expect(screen.getByText(`linkedAccountsSettings.${action}Title`).closest('a')?.href).toBe(url);
     }
     expect(screen.queryByText('Instagram')).toBeNull();
     expect(mockAdd).not.toHaveBeenCalled();
     expect(mockRemove).not.toHaveBeenCalled();
+  });
+
+  it('lets an Instagram account be unlinked but not edited, since it has no proof post', async () => {
+    const user = userEvent.setup();
+    state.identities = [{ platform: 'instagram', identity: 'example', proof: 'oauth', profileUrl: '', proofUrl: '' }];
+    mockRemove.mockResolvedValueOnce({ event: {}, signIn: { revoked: true } });
+    renderPage();
+
+    expect(screen.getByText('Instagram')).toBeInTheDocument();
+    expect(screen.queryByTitle('linkedAccountsSettings.editTooltip')).not.toBeInTheDocument();
+    await user.click(screen.getByTitle('linkedAccountsSettings.removeTooltip'));
+
+    expect(mockRemove).toHaveBeenCalledWith({ platform: 'instagram', identity: 'example' });
   });
 });

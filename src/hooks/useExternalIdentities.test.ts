@@ -840,6 +840,42 @@ describe('useExternalIdentities', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
   });
 
+  it('shows an account linked in another tab when the person comes back', async () => {
+    const list = (created_at: number, tags: string[][]) => ({
+      id: `list-${created_at}`, kind: 10011, pubkey: TEST_PUBKEY, created_at, content: '', sig: 'sig', tags,
+    });
+    mockNostrQuery.mockResolvedValue([list(1700000000, [['i', 'github:semisol', 'abc']])]);
+    const { result } = renderHook(() => useExternalIdentities(TEST_PUBKEY), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+
+    mockNostrQuery.mockResolvedValue([
+      list(1700000100, [['i', 'github:semisol', 'abc'], ['i', 'bluesky:alice.bsky.social', 'oauth']]),
+    ]);
+    act(() => { window.dispatchEvent(new Event('visibilitychange')); });
+
+    await waitFor(() => expect(result.current.data).toHaveLength(2));
+  });
+
+  it('keeps the newest list against an older copy even after the page has been open a long time', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const list = (created_at: number, tags: string[][]) => ({
+      id: `list-${created_at}`, kind: 10011, pubkey: TEST_PUBKEY, created_at, content: '', sig: 'sig', tags,
+    });
+    mockNostrQuery.mockResolvedValue([list(1700000100, [['i', 'github:semisol', 'abc']])]);
+    const { result } = renderHook(() => useExternalIdentities(TEST_PUBKEY), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+
+    // Past the client's default gcTime, which collects data nothing is watching
+    await act(async () => { await vi.advanceTimersByTimeAsync(20 * 60 * 1000); });
+    mockNostrQuery.mockClear();
+    mockNostrQuery.mockResolvedValue([list(1700000000, [])]);
+    let reread: unknown;
+    await act(async () => { reread = (await result.current.refetch()).data; });
+
+    expect(mockNostrQuery).toHaveBeenCalledTimes(1);
+    expect(reread).toEqual([expect.objectContaining({ platform: 'github', identity: 'semisol' })]);
+  });
+
   it('queries kind 10011 with correct filters', async () => {
     mockNostrQuery.mockResolvedValueOnce([]);
 
@@ -861,4 +897,8 @@ it('uses the profile for a signed Instagram claim without making a fake post lin
     profileUrl: 'https://www.instagram.com/example/', proofUrl: '',
   });
   expect(parseIdentityTag(['i', 'tiktok:example', 'oauth'])?.proofUrl).toBe('');
+});
+
+it.each(['.', '..'])('links no profile for the Instagram name %j, which a browser reads as a path step', (name) => {
+  expect(parseIdentityTag(['i', `instagram:${name}`, 'oauth'])?.profileUrl).toBe('');
 });

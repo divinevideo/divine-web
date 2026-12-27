@@ -1,7 +1,7 @@
 // ABOUTME: Hook to fetch and parse NIP-39 external identity claims (kind 10011)
 // ABOUTME: Returns linked accounts with platform, identity, and proof info for a given pubkey
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
@@ -142,7 +142,7 @@ const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
   },
   instagram: {
     label: 'Instagram',
-    profileUrl: (id) => /^[a-z0-9._]{1,30}$/i.test(id.replace(/^@/, ''))
+    profileUrl: (id) => /^(?!\.+$)[a-z0-9._]{1,30}$/i.test(id.replace(/^@/, ''))
       ? `https://www.instagram.com/${id.replace(/^@/, '')}/` : '',
     proofUrl: () => '',
     verificationText: () => [],
@@ -212,51 +212,89 @@ function isAbortLikeError(error: unknown): boolean {
   return name === 'AbortError' || name === 'TimeoutError';
 }
 
+const identitiesKey = (pubkey: string | undefined) => ['external-identities', pubkey];
+const CREATED_AT = 'external-identities-created-at';
+export const createdAtKey = (pubkey: string) => [CREATED_AT, pubkey];
+
+/** Reads a list's accounts and records its date, so an older copy read later can be told apart. */
+function acceptIdentityList(queryClient: QueryClient, pubkey: string, list: NostrEvent): ExternalIdentity[] {
+  // Nothing observes the date, so the default gcTime would drop it while the
+  // list it belongs to is still on screen.
+  queryClient.setQueryDefaults([CREATED_AT], { gcTime: Infinity });
+  queryClient.setQueryData<number>(createdAtKey(pubkey), (prev) => Math.max(prev ?? 0, list.created_at));
+  return list.tags.map(parseIdentityTag).filter((identity) => identity !== null);
+}
+
+/** Makes a list this tab just published the one it shows and builds the next change on. */
+export function cachePublishedIdentities(queryClient: QueryClient, pubkey: string, list: NostrEvent): void {
+  // Signed late, after a newer list went out: relays keep the newer one, so keep it here too.
+  if (list.created_at < (queryClient.getQueryData<number>(createdAtKey(pubkey)) ?? 0)) return;
+  queryClient.setQueryData(identitiesKey(pubkey), acceptIdentityList(queryClient, pubkey, list));
+}
+
+async function fetchIdentities(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  queryClient: QueryClient,
+  pubkey: string,
+  signal?: AbortSignal,
+): Promise<ExternalIdentity[]> {
+  const timeout = AbortSignal.timeout(IDENTITIES_QUERY_TIMEOUT_MS);
+  let events: NostrEvent[] = [];
+  try {
+    events = await nostr.query(
+      [{ kinds: [10011], authors: [pubkey], limit: 1 }],
+      { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
+    );
+  } catch (error) {
+    // NPool.query returns partial results when the signal aborts, but
+    // other NRelay implementations may throw. Settle with no identities
+    // rather than an error state that would retry-loop.
+    if (!isAbortLikeError(error)) throw error;
+    events = [];
+  }
+
+  // Replaceable event — take the most recent (NIP-01 breaks same-second ties by lowest id)
+  const list = [...events].sort(
+    (a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  )[0];
+
+  // A later read can time out, or reach only a relay with an old copy.
+  // Neither means the accounts are gone, so keep the list already loaded.
+  const loaded = queryClient.getQueryData<ExternalIdentity[]>(identitiesKey(pubkey));
+  const loadedCreatedAt = queryClient.getQueryData<number>(createdAtKey(pubkey)) ?? 0;
+  if (loaded && (!list || list.created_at < loadedCreatedAt)) return loaded;
+
+  return list ? acceptIdentityList(queryClient, pubkey, list) : [];
+}
+
+/**
+ * The accounts published now, for a change that is about to replace the list.
+ * This doesn't go through the hook's query: closing the page would cancel that
+ * one, and it would answer with the list it already had.
+ */
+export async function readCurrentIdentities(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  queryClient: QueryClient,
+  pubkey: string,
+): Promise<ExternalIdentity[]> {
+  const identities = await fetchIdentities(nostr, queryClient, pubkey);
+  queryClient.setQueryData(identitiesKey(pubkey), identities);
+  return identities;
+}
+
 export function useExternalIdentities(pubkey: string | undefined) {
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
 
   return useQuery({
-    queryKey: ['external-identities', pubkey],
-    queryFn: async ({ signal }) => {
-      if (!pubkey || !nostr) return [];
-
-      let events: NostrEvent[] = [];
-      try {
-        events = await nostr.query(
-          [{ kinds: [10011], authors: [pubkey], limit: 1 }],
-          { signal: AbortSignal.any([signal, AbortSignal.timeout(IDENTITIES_QUERY_TIMEOUT_MS)]) },
-        );
-      } catch (error) {
-        // NPool.query returns partial results when the signal aborts, but
-        // other NRelay implementations may throw. Settle with no identities
-        // rather than an error state that would retry-loop.
-        if (!isAbortLikeError(error)) throw error;
-        events = [];
-      }
-
-      if (events.length === 0) return [];
-
-      // Replaceable event — take the most recent (NIP-01 breaks same-second ties by lowest id)
-      const event = [...events].sort(
-        (a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-      )[0];
-      queryClient.setQueryData<number>(
-        ['external-identities-created-at', pubkey],
-        (prev) => Math.max(prev ?? 0, event.created_at),
-      );
-
-      const identities: ExternalIdentity[] = [];
-      for (const tag of event.tags) {
-        const parsed = parseIdentityTag(tag);
-        if (parsed) identities.push(parsed);
-      }
-
-      return identities;
-    },
+    queryKey: identitiesKey(pubkey),
+    queryFn: async ({ signal }) => (pubkey && nostr ? fetchIdentities(nostr, queryClient, pubkey, signal) : []),
     enabled: !!pubkey && !!nostr,
     staleTime: 5 * 60 * 1000, // 5 min
     gcTime: 30 * 60 * 1000,
+    // The verifier page links accounts from its own tab, so read the list again
+    // on return however recently it was loaded.
+    refetchOnWindowFocus: 'always',
   });
 }
 
