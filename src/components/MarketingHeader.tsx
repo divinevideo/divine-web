@@ -35,12 +35,12 @@ export function MarketingHeader() {
             >
               Blog
             </a>
-            <a
-              href="https://about.divine.video/faqs/"
+            <Link
+              to="/faq"
               className="text-sm font-medium text-brand-off-white hover:text-brand-green transition-colors"
             >
               FAQ
-            </a>
+            </Link>
             <a
               href="https://about.divine.video/news/"
               className="text-sm font-medium text-brand-off-white hover:text-brand-green transition-colors"

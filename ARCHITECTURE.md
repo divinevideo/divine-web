@@ -196,6 +196,9 @@ routing resolves user profiles (e.g., `alice.divine.video/`) by reading the
 subdomain and loading the corresponding Nostr profile. Static hosts use
 `404.html` (copied from [`index.html`](./index.html) during build) as a
 catch-all fallback.
+FAQ links in the app and prerendered pages point to `/faq`. Both hosts serve
+the local FAQ so direct visits and links to `/faq#vine-account-recovery`
+reach the same creator support instructions.
 The `/settings/linked-accounts` route keeps its URL while a visitor signs in.
 Signed-out visitors see a login prompt. The protected settings page mounts
 after authentication, with the same session loading guard as other settings.
