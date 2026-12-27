@@ -24,7 +24,10 @@ vi.mock('@/hooks/useCurrentUser', () => ({
 }));
 
 vi.mock('@/hooks/useNip05Validation', () => ({
-  useNip05Validation: () => ({ state: state.nip05State }),
+  // Answers only for the signed-in key, as the real check does.
+  useNip05Validation: (nip05: string | undefined, pubkey: string) => ({
+    state: nip05 && pubkey === '0'.repeat(64) ? state.nip05State : 'idle',
+  }),
 }));
 
 vi.mock('@/hooks/useToast', () => ({
