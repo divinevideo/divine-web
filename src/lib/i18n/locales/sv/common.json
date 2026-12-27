@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "Bevisa att du äger ett konto på en annan plattform",
     "platformLabel": "Plattform",
     "step1Title": "Steg 1: Skapa ett bevisinlägg",
+    "includeInvite": "Ta med en inbjudan till Divine och en länk till min profil",
     "step2Title": "Steg 2: Klistra in bevislänken",
     "pasteFullUrl": "Klistra in hela URL:en",
     "detectedLabel": "Hittade:",

@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "Prove you own an account on another platform",
     "platformLabel": "Platform",
     "step1Title": "Step 1: Create a proof post",
+    "includeInvite": "Include a Divine invitation and my profile link",
     "step2Title": "Step 2: Paste the proof link",
     "pasteFullUrl": "Paste the full URL",
     "detectedLabel": "Detected:",

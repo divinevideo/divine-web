@@ -806,6 +806,7 @@
     "linkNewAccountDescription": "Udowodnij, że masz konto na innej platformie",
     "platformLabel": "Platforma",
     "step1Title": "Krok 1: Stwórz post-dowód",
+    "includeInvite": "Dodaj zaproszenie do Divine i link do mojego profilu",
     "step2Title": "Krok 2: Wklej link do dowodu",
     "pasteFullUrl": "Wklej pełny URL",
     "detectedLabel": "Wykryto:",

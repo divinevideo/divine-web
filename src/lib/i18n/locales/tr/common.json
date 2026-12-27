@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "Başka bir platformdaki bir hesabın sana ait olduğunu kanıtla",
     "platformLabel": "Platform",
     "step1Title": "Adım 1: Bir kanıt gönderisi oluştur",
+    "includeInvite": "Divine davetini ve profil bağlantımı ekle",
     "step2Title": "Adım 2: Kanıt linkini yapıştır",
     "pasteFullUrl": "Tam URL'yi yapıştır",
     "detectedLabel": "Algılanan:",

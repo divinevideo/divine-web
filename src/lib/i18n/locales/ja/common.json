@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "別のプラットフォームのアカウント所有を証明します",
     "platformLabel": "プラットフォーム",
     "step1Title": "ステップ1：証明投稿を作成",
+    "includeInvite": "Divineへの招待と自分のプロフィールへのリンクを含める",
     "step2Title": "ステップ2：証明リンクを貼り付け",
     "pasteFullUrl": "完全なURLを貼り付け",
     "detectedLabel": "検出済み：",

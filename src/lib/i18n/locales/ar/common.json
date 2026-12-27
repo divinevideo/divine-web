@@ -844,6 +844,7 @@
     "linkNewAccountDescription": "أثبت أنك تملك حساباً على منصة أخرى",
     "platformLabel": "المنصة",
     "step1Title": "الخطوة 1: أنشئ منشور إثبات",
+    "includeInvite": "إضافة دعوة للانضمام إلى Divine ورابط ملفي الشخصي",
     "step2Title": "الخطوة 2: الصق رابط الإثبات",
     "pasteFullUrl": "الصق الرابط كاملاً",
     "detectedLabel": "تم اكتشافه:",

@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "证明你拥有另一个平台上的账号",
     "platformLabel": "平台",
     "step1Title": "第一步：发一条证明帖",
+    "includeInvite": "附上加入 Divine 的邀请和我的个人主页链接",
     "step2Title": "第二步：粘贴证明链接",
     "pasteFullUrl": "粘贴完整 URL",
     "detectedLabel": "检测到：",

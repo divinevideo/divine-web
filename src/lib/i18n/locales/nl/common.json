@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "Bewijs dat je een account op een ander platform bezit",
     "platformLabel": "Platform",
     "step1Title": "Stap 1: maak een bewijspost",
+    "includeInvite": "Een uitnodiging voor Divine en een link naar mijn profiel toevoegen",
     "step2Title": "Stap 2: plak de bewijslink",
     "pasteFullUrl": "Plak de volledige URL",
     "detectedLabel": "Gedetecteerd:",
