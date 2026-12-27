@@ -67,8 +67,6 @@ export function useWindowNostrJWT(
   const [error, setError] = useState<Error | null>(null);
   const [isInjected, setIsInjected] = useState(false);
 
-  // Track the current token to detect changes
-  const lastToken = useRef<string | null>(null);
   const signerRef = useRef<DivineJWTSigner | null>(null);
 
   // Create or update signer when token changes
@@ -77,18 +75,14 @@ export function useWindowNostrJWT(
       setSigner(null);
       setError(null);
       setIsInitializing(false);
-      lastToken.current = null;
       signerRef.current = null;
       return;
     }
 
-    // If token hasn't changed and we have a signer, skip
-    if (token === lastToken.current && signerRef.current) {
-      return;
-    }
-
-    lastToken.current = token;
-
+    // An earlier lookup can settle after a rate-limit wait, including after
+    // logout or after the replacement signer has already been injected.
+    let active = true;
+    setSigner(null);
     console.log('[useWindowNostrJWT] Creating JWT signer...');
     setIsInitializing(true);
     setError(null);
@@ -102,17 +96,19 @@ export function useWindowNostrJWT(
       newSigner
         .getPublicKey()
         .then((pubkey) => {
+          if (!active) return;
           console.log('[useWindowNostrJWT] ✅ JWT signer ready, pubkey:', pubkey);
           setSigner(newSigner);
           setError(null);
         })
         .catch((err) => {
+          if (!active) return;
           console.error('[useWindowNostrJWT] ❌ Failed to verify signer:', err);
           setSigner(null);
           setError(err instanceof Error ? err : new Error(String(err)));
         })
         .finally(() => {
-          setIsInitializing(false);
+          if (active) setIsInitializing(false);
         });
     } catch (err) {
       console.error('[useWindowNostrJWT] ❌ Failed to create signer:', err);
@@ -120,6 +116,10 @@ export function useWindowNostrJWT(
       setError(err instanceof Error ? err : new Error(String(err)));
       setIsInitializing(false);
     }
+    return () => {
+      active = false;
+      signerRef.current = null;
+    };
   }, [token, timeout]);
 
   // Auto-inject window.nostr when signer is ready
@@ -160,7 +160,6 @@ export function useWindowNostrJWT(
     if (signerRef.current) {
       console.log('[useWindowNostrJWT] Updating signer token...');
       signerRef.current.updateToken(newToken);
-      lastToken.current = newToken;
     }
   };
 
