@@ -1991,20 +1991,29 @@ describe('VideoPlayer', () => {
       });
     };
 
-    it('keeps the normal HLS fallback order after a preload miss', async () => {
+    it('falls back from HLS to the advertised rendition after a preload miss', async () => {
       const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
       resetVideoPreloader();
       const original = `https://media.divine.video/${'f5'.repeat(32)}`;
+      const rendition = `${original}/720p.mp4`;
       const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
       try {
-        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        await warmVideoUrls([rendition], new AbortController().signal);
+        expect(fetchMissing).toHaveBeenCalledOnce();
         hlsTestState.isSupported.mockReturnValue(true);
         const srcValues: string[] = [];
         trackVideoSrc(srcValues);
-        render(<VideoPlayer src={original} videoId="hls-missing" hlsUrl={`${original}/hls/master.m3u8`} />);
+        render(
+          <VideoPlayer
+            src={original}
+            videoId="hls-missing"
+            hlsUrl={`${original}/hls/master.m3u8`}
+            fallbackUrls={[rendition]}
+          />
+        );
         await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
         act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { fatal: true, response: { code: 500 } }));
-        await waitFor(() => expect(srcValues[0]).toBe(`${original}/720p.mp4`));
+        await waitFor(() => expect(srcValues[0]).toBe(rendition));
       } finally {
         fetchMissing.mockRestore();
         resetVideoPreloader();
@@ -2032,21 +2041,22 @@ describe('VideoPlayer', () => {
       }
     });
 
-    it('tries a recovering rendition on activation and falls back to the original', async () => {
+    it('tries the advertised rendition on activation after a preload miss and falls back to the original', async () => {
       const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
       resetVideoPreloader();
       const original = `https://media.divine.video/${'f3'.repeat(32)}`;
+      const rendition = `${original}/720p.mp4`;
       const srcValues: string[] = [];
       trackVideoSrc(srcValues);
-      const props = { videoId: 'deferred-missing', src: original, manageVisibility: false };
+      const props = { videoId: 'deferred-missing', src: original, fallbackUrls: [rendition], manageVisibility: false };
       const deferred = render(<VideoPlayer {...props} />);
       expect(srcValues).toEqual([]);
       const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
       try {
-        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        await warmVideoUrls([rendition], new AbortController().signal);
         expect(fetchMissing).toHaveBeenCalledOnce();
         deferred.rerender(<VideoPlayer {...props} prepareMedia />);
-        await waitFor(() => expect(srcValues[0]).toBe(`${original}/720p.mp4`));
+        await waitFor(() => expect(srcValues[0]).toBe(rendition));
         fireEvent.error(deferred.container.querySelector('video')!);
         await waitFor(() => expect(srcValues.at(-1)).toBe(original));
       } finally {
