@@ -18,6 +18,51 @@
             "comment": "Profile deep links"
           },
           {
+            "/": "/u/",
+            "exclude": true,
+            "comment": "Keep bare /u/ path on the web"
+          },
+          {
+            "/": "/u//*",
+            "exclude": true,
+            "comment": "Keep empty-segment /u// paths on the web"
+          },
+          {
+            "/": "/u/*/?*",
+            "exclude": true,
+            "comment": "Keep /u/<id>/play and other profile subpaths on the web"
+          },
+          {
+            "/": "/u/*.*",
+            "exclude": true,
+            "comment": "Keep third-party NIP-05 profile links on the web"
+          },
+          {
+            "/": "/u/*@*",
+            "exclude": true,
+            "comment": "Keep email-style NIP-05 profile links on the web"
+          },
+          {
+            "/": "/u/*%*",
+            "exclude": true,
+            "comment": "Keep percent-encoded /u/* identifiers on the web"
+          },
+          {
+            "/": "/u/*_*",
+            "exclude": true,
+            "comment": "Keep underscore NIP-05 /u/* paths on the web"
+          },
+          {
+            "/": "/u/*",
+            "?": { "play": "compilation" },
+            "exclude": true,
+            "comment": "Keep profile compilations in the browser"
+          },
+          {
+            "/": "/u/*",
+            "comment": "Divine username and npub profile deep links"
+          },
+          {
             "/": "/hashtag/*",
             "comment": "Hashtag deep links"
           },
