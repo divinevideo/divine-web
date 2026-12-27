@@ -402,7 +402,16 @@ export default function LinkedAccountsSettingsPage() {
   const selectedConfig = SUPPORTED_PLATFORMS[platform];
   // The name in a profile is only a claim, so link it once it resolves to this key.
   const { state: nip05State } = useNip05Validation(metadata?.nip05, user?.pubkey ?? '');
-  const divineInfo = metadata?.nip05 && nip05State === 'valid' ? getDivineNip05Info(metadata.nip05) : null;
+  // The check goes stale after five minutes. Keep its answer until the name is
+  // refused, so the post does not change while the person is reading it.
+  const nip05Claim = user && metadata?.nip05 ? `${user.pubkey}:${metadata.nip05}` : undefined;
+  const [confirmedClaim, setConfirmedClaim] = useState<string>();
+  useEffect(() => {
+    if (nip05State === 'valid') setConfirmedClaim(nip05Claim);
+    if (nip05State === 'invalid') setConfirmedClaim(undefined);
+  }, [nip05State, nip05Claim]);
+  const isNip05Confirmed = nip05State === 'valid' || confirmedClaim === nip05Claim;
+  const divineInfo = metadata?.nip05 && isNip05Confirmed ? getDivineNip05Info(metadata.nip05) : null;
   const profileLink = divineInfo?.href || `https://divine.video/profile/${npub}`;
   const statement = buildProofStatement(npub);
   const verificationText = includeInvite

@@ -571,6 +571,36 @@ describe('LinkedAccountsSettingsPage proof post', () => {
     expect(new URL(composer.href).searchParams.get('text')).toBe(preview().textContent);
   });
 
+  it('keeps a confirmed Divine address once the check goes stale, until the name is refused', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const { rerender } = renderPage();
+    const answer = (nip05State: string) => {
+      state.nip05State = nip05State;
+      rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    };
+
+    // A lookup stops counting as valid after five minutes, and nothing repeats it.
+    answer('idle');
+    expect(preview().textContent).toContain('https://alice.divine.video');
+
+    answer('invalid');
+    expect(preview().textContent).not.toContain('alice');
+    answer('idle');
+    expect(preview().textContent).not.toContain('alice');
+  });
+
+  it('does not carry a confirmation over to another name', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const { rerender } = renderPage();
+
+    state.metadata = { nip05: '_@bob.divine.video' };
+    state.nip05State = 'loading';
+    rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    expect(preview().textContent).toContain(`https://divine.video/profile/${npub}`);
+  });
+
   // The name may have been released, or belong to someone else by now.
   it.each(['loading', 'invalid', 'idle'])('links the profile by its key while the Divine address is %s', (nip05State) => {
     state.metadata = { nip05: '_@alice.divine.video' };
