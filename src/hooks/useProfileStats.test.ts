@@ -167,6 +167,37 @@ describe('useProfileStats', () => {
     );
   });
 
+  it('uses total_views and total_loops from fetchUserProfile without scanning the 500-entry leaderboard', async () => {
+    fetchUserProfile.mockResolvedValueOnce({
+      pubkey: TEST_PUBKEY,
+      name: 'testuser',
+      follower_count: 100,
+      following_count: 50,
+      video_count: 10,
+      total_reactions: 500,
+      total_views: 12345,
+      total_loops: 9876.4,
+      archived_loops: 420000,
+      first_activity: '2014-05-06T07:08:09Z',
+    });
+
+    const { result } = renderHook(
+      () => useProfileStats(TEST_PUBKEY, []),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(fetchUserLoopStats).not.toHaveBeenCalled();
+    expect(result.current.data?.totalViews).toBe(12345);
+    expect(result.current.data?.totalLoops).toBe(9876);
+    expect(result.current.data?.originalLoopCount).toBe(420000);
+    expect(result.current.data?.isClassicViner).toBe(true);
+    expect(result.current.data?.joinedDate?.toISOString()).toBe('2014-05-06T07:08:09.000Z');
+  });
+
   it('gates the profile on the users breaker and loop stats on the feeds breaker', async () => {
     fetchUserProfile.mockResolvedValueOnce({ pubkey: TEST_PUBKEY, follower_count: 100, following_count: 50 });
 

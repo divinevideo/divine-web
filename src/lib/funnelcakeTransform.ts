@@ -86,8 +86,13 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   const taggedPlatform = raw.tags?.find((tag) => tag[0] === 'platform')?.[1]?.toLowerCase();
   const originPlatform = raw.tags?.find((tag) => tag[0] === 'origin')?.[1]?.toLowerCase();
 
-  // Single-video lookups can omit top-level platform/classic fields, so fall back to tags.
-  const isVineMigrated = raw.platform === 'vine' || raw.classic === true || taggedPlatform === 'vine' || originPlatform === 'vine';
+  // Single-video and compact list lookups can omit tags, so accept verified_archive too.
+  const isVineMigrated =
+    raw.platform === 'vine'
+    || raw.classic === true
+    || raw.verified_archive === true
+    || taggedPlatform === 'vine'
+    || originPlatform === 'vine';
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
   const track = fullEvent ? getTextTrackRef(fullEvent) : undefined;

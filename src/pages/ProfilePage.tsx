@@ -244,11 +244,20 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     videos,
     totalVideoCount,
     allVideosLoaded: allLoaded,
-    enabled: !!pubkey,
+    firstActivity: funnelcakeProfile?.first_activity,
+    enabled: !!pubkey && !funnelcakeLoading,
   });
+  const hasLoadedClassicVideo = videos.some((video) => video.isVineMigrated);
+  const profileRulesOutClassicArchive =
+    funnelcakeProfile != null
+    && funnelcakeProfile.archived_loops === 0
+    && !hasLoadedClassicVideo;
   const archiveStatsQuery = useClassicVineArchiveStats(
     pubkey || '',
-    !!pubkey && (videos.length > 0 || (funnelcakeProfile?.video_count ?? 0) > 0)
+    !!pubkey
+    && !funnelcakeLoading
+    && !profileRulesOutClassicArchive
+    && (videos.length > 0 || (funnelcakeProfile?.video_count ?? 0) > 0)
   );
   const stats = useMemo(() => buildProfileStats({
     funnelcakeProfile,

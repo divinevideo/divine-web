@@ -22,6 +22,7 @@ export function useClassicVineArchiveStats(pubkey: string, enabled: boolean = tr
         const response = await fetchUserVideos(API_CONFIG.funnelcake.baseUrl, pubkey, {
           limit: 100,
           offset,
+          view: 'compact',
           signal,
         });
 

@@ -295,4 +295,23 @@ describe('useProfileJoinedDate', () => {
     expect(fetchUserVideos).not.toHaveBeenCalled();
     expect(mockNostrQuery).not.toHaveBeenCalled();
   });
+
+  it('uses firstActivity from the profile response without extra REST or relay queries', async () => {
+    const { result } = renderHook(
+      () => useProfileJoinedDate(TEST_PUBKEY, {
+        totalVideoCount: 597,
+        firstActivity: '2013-04-04T12:25:17Z',
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(result.current.data?.toISOString()).toBe('2013-04-04T12:25:17.000Z');
+    expect(fetchUserVideos).not.toHaveBeenCalled();
+    expect(fetchVideoById).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
 });

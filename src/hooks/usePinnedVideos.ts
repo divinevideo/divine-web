@@ -3,13 +3,19 @@
 
 import { useNostr } from '@nostrify/react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { API_CONFIG } from '@/config/api';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
+import { fetchUserPinnedVideos } from '@/lib/funnelcakeClient';
+import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { transformFunnelcakeVideo } from '@/lib/funnelcakeTransform';
+import { debugLog } from '@/lib/debug';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
-import { SHORT_VIDEO_KIND } from '@/types/video';
+import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
 export const PIN_LIST_KIND = 10001;
 export const MAX_PINNED_VIDEOS = 3;
+const HEX_PUBKEY_RE = /^[0-9a-f]{64}$/i;
 
 /**
  * Parse video coordinates from a pin list event.
@@ -24,9 +30,16 @@ function parseVideoCoordinates(event: NostrEvent): string[] {
 
 /**
  * Fetch a user's pinned video coordinates (kind 10001 `a` tags).
+ *
+ * Uses Funnelcake's cached `GET /api/users/{pubkey}/pinned-videos` endpoint
+ * first and seeds the resolved video cache when every coordinate resolved,
+ * avoiding two sequential WebSocket queries on profile visits. Falls back to
+ * Nostr relays when REST is unavailable or fails.
  */
 export function usePinnedVideos(pubkey?: string) {
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
+  const apiUrl = API_CONFIG.funnelcake.baseUrl;
 
   return useQuery({
     queryKey: ['pinned-videos', pubkey],
@@ -37,6 +50,27 @@ export function usePinnedVideos(pubkey?: string) {
         context.signal,
         AbortSignal.timeout(5000),
       ]);
+
+      if (HEX_PUBKEY_RE.test(pubkey) && isFunnelcakeAvailable(apiUrl, 'users')) {
+        try {
+          const restPins = await fetchUserPinnedVideos(apiUrl, pubkey, signal);
+          const coordinates = restPins.coordinates.filter((coord) =>
+            coord.startsWith(`${SHORT_VIDEO_KIND}:`),
+          );
+          if (coordinates.length > 0 && restPins.videos.length > 0) {
+            const resolvedVideos = restPins.videos
+              .map((raw) => transformFunnelcakeVideo(raw))
+              .filter((video): video is ParsedVideoData => video !== null);
+            if (resolvedVideos.length >= coordinates.length) {
+              queryClient.setQueryData(['pinned-video-data', coordinates], resolvedVideos);
+            }
+          }
+          return coordinates;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          debugLog('[usePinnedVideos] Funnelcake REST failed, falling back to Nostr', error);
+        }
+      }
 
       const filter: NostrFilter = {
         kinds: [PIN_LIST_KIND],
@@ -110,6 +144,7 @@ export function usePinVideo() {
     onSuccess: () => {
       if (user) {
         queryClient.invalidateQueries({ queryKey: ['pinned-videos', user.pubkey] });
+        queryClient.invalidateQueries({ queryKey: ['pinned-video-data'] });
       }
     },
   });
@@ -154,6 +189,7 @@ export function useUnpinVideo() {
     onSuccess: () => {
       if (user) {
         queryClient.invalidateQueries({ queryKey: ['pinned-videos', user.pubkey] });
+        queryClient.invalidateQueries({ queryKey: ['pinned-video-data'] });
       }
     },
   });

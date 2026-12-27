@@ -14,7 +14,15 @@ interface UseProfileJoinedDateOptions {
   videos?: ParsedVideoData[];
   totalVideoCount?: number;
   allVideosLoaded?: boolean;
+  firstActivity?: string;
   enabled?: boolean;
+}
+
+function parseFirstActivityDate(firstActivity?: string): Date | null {
+  if (!firstActivity) return null;
+  const parsedMs = Date.parse(firstActivity);
+  if (!Number.isFinite(parsedMs) || parsedMs <= 0) return null;
+  return new Date(parsedMs);
 }
 
 function getLoadedVideoTimestamps(videos: ParsedVideoData[]) {
@@ -67,6 +75,7 @@ export function useProfileJoinedDate(
     videos = [],
     totalVideoCount = 0,
     allVideosLoaded = false,
+    firstActivity,
     enabled = true,
   }: UseProfileJoinedDateOptions = {},
 ) {
@@ -84,6 +93,7 @@ export function useProfileJoinedDate(
       pubkey,
       totalVideoCount,
       allVideosLoaded,
+      firstActivity ?? null,
       earliestExactVineTimestamp,
       earliestLoadedVideoTimestamp,
     ],
@@ -96,6 +106,11 @@ export function useProfileJoinedDate(
 
       if (earliestExactVineTimestamp) {
         return new Date(earliestExactVineTimestamp * 1000);
+      }
+
+      const firstActivityDate = parseFirstActivityDate(firstActivity);
+      if (firstActivityDate) {
+        return firstActivityDate;
       }
 
       if (allVideosLoaded && earliestLoadedVideoTimestamp) {

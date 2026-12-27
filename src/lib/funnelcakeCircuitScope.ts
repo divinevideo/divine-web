@@ -72,6 +72,7 @@ export function getFunnelcakeCircuitScope(
   if (
     path === '/api/videos'
     || path === '/api/v2/videos'
+    || path === '/api/users/top'
     || path.startsWith('/api/hashtags')
     || path.startsWith('/api/categories')
     || path.startsWith('/api/viners')

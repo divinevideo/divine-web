@@ -15,6 +15,17 @@ vi.mock('@nostrify/react', () => ({
   useNostr: () => ({ nostr: mockNostr }),
 }));
 
+const mockFetchUserPinnedVideos = vi.fn();
+vi.mock('@/lib/funnelcakeClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/funnelcakeClient')>()),
+  fetchUserPinnedVideos: (...args: unknown[]) => mockFetchUserPinnedVideos(...args),
+}));
+
+const mockIsFunnelcakeAvailable = vi.fn().mockReturnValue(true);
+vi.mock('@/lib/funnelcakeHealth', () => ({
+  isFunnelcakeAvailable: (...args: unknown[]) => mockIsFunnelcakeAvailable(...args),
+}));
+
 // Mock current user
 const mockUser = { pubkey: 'abc123', signer: { signEvent: vi.fn() } };
 vi.mock('@/hooks/useCurrentUser', () => ({
@@ -59,6 +70,8 @@ function makePinListEvent(tags: string[][], pubkey = 'abc123'): NostrEvent {
 describe('usePinnedVideos', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsFunnelcakeAvailable.mockReturnValue(true);
+    mockFetchUserPinnedVideos.mockResolvedValue({ coordinates: [], videos: [] });
   });
 
   it('returns empty array when no pin list exists', async () => {
@@ -106,11 +119,63 @@ describe('usePinnedVideos', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(['34236:pubkey1:video-1']);
   });
+
+  it('uses Funnelcake REST pinned-videos for 64-hex pubkeys and seeds resolved video cache', async () => {
+    const hexPubkey = 'b'.repeat(64);
+    const coord = `34236:${hexPubkey}:pin-1`;
+    mockFetchUserPinnedVideos.mockResolvedValueOnce({
+      coordinates: [coord],
+      videos: [{
+        id: '1'.repeat(64),
+        pubkey: hexPubkey,
+        created_at: 1700000000,
+        kind: 34236,
+        d_tag: 'pin-1',
+        title: 'Pinned Clip',
+        video_url: 'https://example.com/pin-1.mp4',
+      }],
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60000 } },
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: queryClient }, children);
+
+    const { result } = renderHook(() => usePinnedVideos(hexPubkey), { wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual([coord]);
+    expect(mockFetchUserPinnedVideos).toHaveBeenCalledTimes(1);
+    expect(mockQuery).not.toHaveBeenCalled();
+
+    const seeded = queryClient.getQueryData<Array<{ id: string }>>(['pinned-video-data', [coord]]);
+    expect(seeded).toHaveLength(1);
+    expect(seeded?.[0]?.id).toBe('1'.repeat(64));
+  });
+
+  it('falls back to Nostr relay when Funnelcake REST pinned-videos fails', async () => {
+    const hexPubkey = 'c'.repeat(64);
+    mockFetchUserPinnedVideos.mockRejectedValueOnce(new Error('REST unavailable'));
+    mockQuery.mockResolvedValueOnce([
+      makePinListEvent([['a', `34236:${hexPubkey}:fallback-1`]], hexPubkey),
+    ]);
+
+    const { result } = renderHook(() => usePinnedVideos(hexPubkey), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual([`34236:${hexPubkey}:fallback-1`]);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('usePinVideo', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsFunnelcakeAvailable.mockReturnValue(true);
+    mockFetchUserPinnedVideos.mockResolvedValue({ coordinates: [], videos: [] });
   });
 
   it('adds coordinate and publishes kind 10001', async () => {
@@ -201,6 +266,8 @@ describe('usePinVideo', () => {
 describe('useUnpinVideo', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsFunnelcakeAvailable.mockReturnValue(true);
+    mockFetchUserPinnedVideos.mockResolvedValue({ coordinates: [], videos: [] });
   });
 
   it('removes coordinate and republishes', async () => {
@@ -247,6 +314,8 @@ describe('useUnpinVideo', () => {
 describe('useIsVideoPinned', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockIsFunnelcakeAvailable.mockReturnValue(true);
+    mockFetchUserPinnedVideos.mockResolvedValue({ coordinates: [], videos: [] });
   });
 
   it('returns true when coordinate is pinned', async () => {

@@ -70,6 +70,7 @@ export interface FunnelcakeVideoRaw {
   // Platform origin (for filtering classic vines)
   platform?: string;      // 'vine', 'tiktok', etc.
   classic?: boolean;      // Whether this is a classic/archived vine
+  verified_archive?: boolean; // Server-verified classic Vine archive import
 
   // Subtitle / text track fields
   text_track_ref?: string;     // Reference to Kind 39307 event
@@ -185,7 +186,7 @@ export interface FunnelcakeHashtag {
 }
 
 /**
- * Classic Viner (popular Vine creator) from Funnelcake API
+ * Classic Viner (popular Vine creator) from Funnelcake API (`/api/users/top`)
  */
 export interface FunnelcakeViner {
   pubkey: string;         // Hex pubkey
@@ -193,7 +194,16 @@ export interface FunnelcakeViner {
   picture?: string;       // Avatar URL
   total_loops: number;    // Sum of all vine loops
   video_count: number;    // Number of videos
+  platform?: string;      // Origin platform ('vine', etc.)
   nip05?: string;         // NIP-05 verification
+}
+
+/**
+ * Response from `GET /api/users/{pubkey}/pinned-videos`
+ */
+export interface FunnelcakePinnedVideosResponse {
+  coordinates: string[];
+  videos: FunnelcakeVideoRaw[];
 }
 
 /**
@@ -228,6 +238,7 @@ export interface FunnelcakeFetchOptions {
   platform?: string;      // Filter by origin platform ('vine', 'tiktok', etc.)
   exclude_platform?: string; // Exclude an origin platform ('vine' for native-only feeds)
   category?: string;      // Filter by content category
+  view?: 'compact';       // Optional compact user-videos view (omits raw event tags)
   signal?: AbortSignal;
 }
 
