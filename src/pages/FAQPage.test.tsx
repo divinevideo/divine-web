@@ -13,6 +13,35 @@ vi.mock('@/components/ZendeskWidget', () => ({
   ZendeskWidget: () => null,
 }));
 
+function readLines(element: Element) {
+  return [...element.querySelectorAll('p, li')].map((line) =>
+    line.textContent?.replace(/\s+/g, ' ').trim(),
+  );
+}
+
+function readLinks(element: Element) {
+  return [...element.querySelectorAll('a')].map((link) => ({
+    text: link.textContent?.replace(/\s+/g, ' ').trim(),
+    href: link.getAttribute('href'),
+  }));
+}
+
+// Visitors are served the prerendered file, so it has to say the same thing as
+// the page and link to the same places.
+function expectPrerenderedAnswerToMatch(id: string, question: string, answer: HTMLElement) {
+  const prerendered = new DOMParser().parseFromString(
+    readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
+    'text/html',
+  );
+  const prerenderedAnswer = prerendered.getElementById(id);
+  if (!prerenderedAnswer) throw new Error(`No prerendered FAQ answer with the id "${id}"`);
+
+  expect(prerenderedAnswer.querySelector('summary')?.textContent).toBe(question);
+  expect(readLines(answer).length).toBeGreaterThan(0);
+  expect(readLines(prerenderedAnswer)).toEqual(readLines(answer));
+  expect(readLinks(prerenderedAnswer)).toEqual(readLinks(answer));
+}
+
 describe('FAQPage', () => {
   it('keeps the DMCA policy link pointing to /dmca', () => {
     render(
@@ -214,21 +243,11 @@ describe('FAQPage', () => {
     // Linking stays possible without paying.
     expect(answer).toHaveTextContent(/anyone can link an account for free with a proof post/i);
 
-    // Visitors are served the prerendered file, so it has to say the same thing.
-    const prerendered = new DOMParser().parseFromString(
-      readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
-      'text/html',
-    );
-    const lines = (element: Element | null) =>
-      [...(element?.querySelectorAll('p, li') ?? [])].map((line) =>
-        line.textContent?.replace(/\s+/g, ' ').trim(),
-      );
-    const prerenderedAnswer = prerendered.querySelector('#divine-confirmation');
-    expect(prerenderedAnswer?.querySelector('summary')?.textContent).toBe(
+    expectPrerenderedAnswerToMatch(
+      'divine-confirmation',
       "Is Divine Confirmation included if I'm a Divine Supporter?",
+      answer,
     );
-    expect(lines(answer).length).toBeGreaterThan(0);
-    expect(lines(prerenderedAnswer)).toEqual(lines(answer));
   });
 
   it('gives the live support@divine.video Vine reclaim flow on the page and in the prerendered copy', () => {
@@ -248,21 +267,17 @@ describe('FAQPage', () => {
     expect(answer).toHaveTextContent(/Short video clip/i);
     expect(answer).toHaveTextContent(/14 days/i);
     expect(answer).not.toHaveTextContent(/feature isn't ready yet/i);
-    expect(answer).not.toHaveTextContent(/hsforms\.com/i);
+    expect(readLinks(answer)).toEqual([
+      { text: 'support@divine.video', href: 'mailto:support@divine.video' },
+      { text: 'support@divine.video', href: 'mailto:support@divine.video' },
+      { text: 'support@divine.video', href: 'mailto:support@divine.video' },
+      { text: 'DMCA takedown request', href: '/dmca' },
+    ]);
 
-    const prerendered = new DOMParser().parseFromString(
-      readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
-      'text/html',
-    );
-    const lines = (element: Element | null) =>
-      [...(element?.querySelectorAll('p, li') ?? [])].map((line) =>
-        line.textContent?.replace(/\s+/g, ' ').trim(),
-      );
-    const prerenderedAnswer = prerendered.querySelector('#vine-account-recovery');
-    expect(prerenderedAnswer?.querySelector('summary')?.textContent).toBe(
+    expectPrerenderedAnswerToMatch(
+      'vine-account-recovery',
       'How do I claim my archived creator account?',
+      answer,
     );
-    expect(lines(answer).length).toBeGreaterThan(0);
-    expect(lines(prerenderedAnswer)).toEqual(lines(answer));
   });
 });
