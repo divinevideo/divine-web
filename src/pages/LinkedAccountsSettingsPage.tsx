@@ -593,7 +593,7 @@ export default function LinkedAccountsSettingsPage() {
         </p>
       </div>
 
-      <Card className="mb-6">
+      <Card className="mb-6 overflow-hidden">
         <CardContent className="divide-y p-0">
           {([
             ['crosspost', ShareNetwork, 'https://crossposter.divine.video/'],
@@ -602,7 +602,7 @@ export default function LinkedAccountsSettingsPage() {
           ] as const).map(([action, Icon, url]) => (
             <a
               key={action} href={url} target="_blank" rel="noopener noreferrer"
-              className="flex items-center gap-4 px-5 py-4 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary"
+              className="flex items-center gap-4 px-5 py-4 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
             >
               <Icon className="h-6 w-6 shrink-0 text-primary" aria-hidden />
               <div className="flex-1">
