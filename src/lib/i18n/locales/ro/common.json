@@ -799,6 +799,7 @@
     "linkNewAccountDescription": "Dovedește că deții un cont pe altă platformă",
     "platformLabel": "Platformă",
     "step1Title": "Pasul 1: Creează o postare cu dovadă",
+    "includeInvite": "Include o invitație pe Divine și linkul către profilul meu",
     "step2Title": "Pasul 2: Lipește link-ul cu dovada",
     "pasteFullUrl": "Lipește URL-ul complet",
     "detectedLabel": "Detectat:",

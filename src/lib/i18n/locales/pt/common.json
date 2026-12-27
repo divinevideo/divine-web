@@ -799,6 +799,7 @@
     "linkNewAccountDescription": "Prove que você é dono(a) de uma conta em outra plataforma",
     "platformLabel": "Plataforma",
     "step1Title": "Passo 1: Crie um post de prova",
+    "includeInvite": "Incluir um convite para o Divine e o link do meu perfil",
     "step2Title": "Passo 2: Cole o link da prova",
     "pasteFullUrl": "Cole a URL completa",
     "detectedLabel": "Detectado:",

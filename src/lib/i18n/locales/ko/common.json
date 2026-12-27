@@ -792,6 +792,7 @@
     "linkNewAccountDescription": "다른 플랫폼의 계정을 본인이 소유했음을 증명하세요",
     "platformLabel": "플랫폼",
     "step1Title": "1단계: 증명 게시물 작성",
+    "includeInvite": "Divine 초대 문구와 내 프로필 링크 포함",
     "step2Title": "2단계: 증명 링크 붙여넣기",
     "pasteFullUrl": "전체 URL을 붙여넣으세요",
     "detectedLabel": "감지됨:",
