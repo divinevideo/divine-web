@@ -560,4 +560,17 @@ describe('Connected accounts', () => {
     expect(mockAdd).not.toHaveBeenCalled();
     expect(mockRemove).not.toHaveBeenCalled();
   });
+
+  it('lets an Instagram account be unlinked but not edited, since it has no proof post', async () => {
+    const user = userEvent.setup();
+    state.identities = [{ platform: 'instagram', identity: 'example', proof: 'oauth', profileUrl: '', proofUrl: '' }];
+    mockRemove.mockResolvedValueOnce({ event: {}, signIn: { revoked: true } });
+    renderPage();
+
+    expect(screen.getByText('Instagram')).toBeInTheDocument();
+    expect(screen.queryByTitle('linkedAccountsSettings.editTooltip')).not.toBeInTheDocument();
+    await user.click(screen.getByTitle('linkedAccountsSettings.removeTooltip'));
+
+    expect(mockRemove).toHaveBeenCalledWith({ platform: 'instagram', identity: 'example' });
+  });
 });
