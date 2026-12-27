@@ -9,8 +9,8 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-vi.mock('./HubSpotSignup', () => ({
-  HubSpotSignup: () => <div data-testid="hubspot-signup" />,
+vi.mock('./NewsletterSignup', () => ({
+  NewsletterSignup: () => <div data-testid="newsletter-signup" />,
 }));
 
 describe('AppFooter', () => {
@@ -25,7 +25,7 @@ describe('AppFooter', () => {
       screen.getByText('Divine is live in the App Store and on Google Play. Want our news in your inbox? Sign up here.'),
     ).toBeInTheDocument();
     expect(screen.queryByText(/invite code/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId('hubspot-signup')).toBeInTheDocument();
+    expect(screen.getByTestId('newsletter-signup')).toBeInTheDocument();
   });
 
   it('renders a DMCA & Copyright link to /dmca', () => {

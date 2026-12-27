@@ -2,7 +2,7 @@ import React from 'react';
 import { Envelope as Mail } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { cn } from '@/lib/utils';
-import { HubSpotSignup } from '@/components/HubSpotSignup';
+import { NewsletterSignup } from '@/components/NewsletterSignup';
 
 interface SignupDialogProps {
   isOpen: boolean;
@@ -38,8 +38,8 @@ const SignupDialog: React.FC<SignupDialogProps> = ({ isOpen, onClose, onLogin })
               </p>
             </div>
 
-            <div className='hs-form-dialog'>
-              <HubSpotSignup />
+            <div className='newsletter-form-dialog'>
+              <NewsletterSignup source="divine_web_dialog" />
             </div>
 
             {onLogin && (

@@ -890,7 +890,7 @@ Tests use `*.test.ts(x)` next to the file under test. Utilities use
 Nostr relays are configured in [`src/config/relays.ts`](./src/config/relays.ts).
 Firebase Analytics and product analytics remain inactive without explicit
 consent; the public app does not load a cookie banner or tracking script at
-startup. HubSpot email forms load after a visitor requests one. Sentry handles
+startup. First-party newsletter signup forms post directly to `newsletter.divine.video`. Sentry handles
 error tracking. Media assets come from cdn.divine.video. Content moderation
 uses moderation-api.divine.video.
 

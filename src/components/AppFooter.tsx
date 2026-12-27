@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { SocialLinks } from '@/components/SocialLinks';
 import { DIVINE_TV_URL } from '@/config/divineServices';
 import { MAILING_LIST_BLURB } from '@/lib/constants/mailingListCopy';
-import { HubSpotSignup } from './HubSpotSignup';
+import { NewsletterSignup } from './NewsletterSignup';
 
 export function AppFooter() {
   const { t } = useTranslation();
@@ -18,7 +18,7 @@ export function AppFooter() {
             <div className="flex flex-col gap-2 lg:max-w-md">
               <div className="text-sm font-semibold text-brand-green">Divine Inspiration</div>
               <p className="text-sm text-brand-off-white mb-2">{MAILING_LIST_BLURB}</p>
-              <HubSpotSignup onDark />
+              <NewsletterSignup onDark source="divine_web_footer" />
             </div>
 
             {/* Right side - Navigation Links */}
