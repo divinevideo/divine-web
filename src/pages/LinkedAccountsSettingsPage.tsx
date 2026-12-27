@@ -423,7 +423,8 @@ export default function LinkedAccountsSettingsPage() {
     // For YouTube, show the channel in the spelling it will be saved in.
     const savedIdentity = savedAccountOf(id);
     setIdentity(id.platform === 'youtube' ? tidyYouTubeIdentity(savedIdentity) ?? '' : savedIdentity);
-    setProof(id.proof);
+    // 'oauth' marks an account linked by signing in; it isn't a post to link to.
+    setProof(id.proof === 'oauth' ? '' : id.proof);
     // Scroll to form
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };

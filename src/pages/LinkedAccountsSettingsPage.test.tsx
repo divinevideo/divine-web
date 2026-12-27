@@ -500,6 +500,17 @@ const BLUESKY_ROW = {
   proofUrl: '',
 };
 
+it('asks for a proof link instead of offering the sign-in marker as one', async () => {
+  const user = userEvent.setup();
+  state.identities = [BLUESKY_ROW];
+  renderPage();
+
+  await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+
+  expect(screen.getByPlaceholderText('https://bsky.app/profile/you/post/abc123')).toHaveValue('');
+  expect(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i })).toBeDisabled();
+});
+
 describe('LinkedAccountsSettingsPage unlinking', () => {
   it('warns when the sign-in record could not be cleared, and keeps the removal', async () => {
     const user = userEvent.setup();
