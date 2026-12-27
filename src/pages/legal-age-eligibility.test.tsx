@@ -97,7 +97,7 @@ describe('under-16 account rules', () => {
     it('states that the children section change takes effect on December 15, 2026', () => {
       const text = renderedText(<PrivacyPage />);
 
-      expect(text).toContain('The changes to this Section 14 are effective December 15, 2026.');
+      expect(text).toContain('The changes to this Section 16 are effective December 15, 2026.');
     });
   });
 });
