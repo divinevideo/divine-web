@@ -50,8 +50,6 @@ import { applyBunnyHlsUrl, extractBunnyParentHash, getCachedBunnyPlaybackPaths, 
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
-import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { usePlayerAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
