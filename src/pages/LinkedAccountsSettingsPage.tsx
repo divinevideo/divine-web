@@ -19,6 +19,7 @@ import { InstagramLogo, ShareNetwork, Key, LinkSimple as Link2, Plus, Trash as T
 import { useToast } from '@/hooks/useToast';
 import { nip19 } from 'nostr-tools';
 import { isDiscordMessageLink } from '@/lib/discordProof';
+import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 import { tidyYouTubeIdentity } from '@/lib/youtubeIdentity';
 import {
   isValidIdentity,
@@ -596,7 +597,7 @@ export default function LinkedAccountsSettingsPage() {
           {([
             ['crosspost', ShareNetwork, 'https://crossposter.divine.video/'],
             ['confirm', Shield, 'https://verifier.divine.video/'],
-            ['login', Key, 'https://login.divine.video/settings/security'],
+            ['login', Key, `${DIVINE_LOGIN_ORIGIN}/settings/security`],
           ] as const).map(([action, Icon, url]) => (
             <a
               key={action} href={url} target="_blank" rel="noopener noreferrer"

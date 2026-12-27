@@ -6,6 +6,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import LinkedAccountsSettingsPage from './LinkedAccountsSettingsPage';
+import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 
 const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
@@ -540,7 +541,7 @@ describe('Connected accounts', () => {
     for (const [action, url] of [
       ['crosspost', 'https://crossposter.divine.video/'],
       ['confirm', 'https://verifier.divine.video/'],
-      ['login', 'https://login.divine.video/settings/security'],
+      ['login', `${DIVINE_LOGIN_ORIGIN}/settings/security`],
     ]) {
       expect(screen.getByText(`linkedAccountsSettings.${action}Title`).closest('a')?.href).toBe(url);
     }
