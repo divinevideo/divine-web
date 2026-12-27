@@ -5,7 +5,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useExternalIdentities, SUPPORTED_PLATFORMS, verifyIdentityClaim, type ExternalIdentity } from '@/hooks/useExternalIdentities';
+import { proofStatement, useExternalIdentities, SUPPORTED_PLATFORMS, verifyIdentityClaim, type ExternalIdentity } from '@/hooks/useExternalIdentities';
 import { useAddIdentity, useRemoveIdentity } from '@/hooks/usePublishIdentity';
 import { API_CONFIG } from '@/config/api';
 import { getDivineNip05Info } from '@/lib/nip05Utils';
@@ -388,6 +388,7 @@ export default function LinkedAccountsSettingsPage() {
   const removeIdentity = useRemoveIdentity();
   const { toast } = useToast();
 
+  const [includeInvite, setIncludeInvite] = useState(true);
   const [platform, setPlatform] = useState('github');
   const [identity, setIdentity] = useState('');
   const [proof, setProof] = useState('');
@@ -399,20 +400,11 @@ export default function LinkedAccountsSettingsPage() {
   const selectedConfig = SUPPORTED_PLATFORMS[platform];
   const divineInfo = metadata?.nip05 ? getDivineNip05Info(metadata.nip05) : null;
   const profileLink = divineInfo?.href || `https://divine.video/profile/${npub}`;
-  const verificationText = selectedConfig
-    ? `I'm on divine.video, find me at: ${profileLink}\n\nThis serves to verify connecting this account with my divine account: ${npub}`
-    : npub;
-  // Build compose URL with the correct profile link (divine NIP-05 or npub)
-  const createProofUrl = (() => {
-    if (!selectedConfig?.createProofUrl) return undefined;
-    if (platform === 'twitter') {
-      return `https://twitter.com/intent/tweet?text=${encodeURIComponent(`I'm on @divinevideoapp, find me at: ${profileLink}\n\nThis serves to verify connecting this account with my divine account: ${npub}`)}`;
-    }
-    if (platform === 'bluesky') {
-      return `https://bsky.app/intent/compose?text=${encodeURIComponent(`I'm on divine.video, find me at: ${profileLink}\n\nThis serves to verify connecting this account with my divine account: ${npub}`)}`;
-    }
-    return selectedConfig.createProofUrl(identity.trim(), npub);
-  })();
+  const statement = proofStatement(npub);
+  const verificationText = includeInvite
+    ? `I'm on Divine, bringing back six-second loops made by real people.\n\n${profileLink}\n\n${statement}`
+    : statement;
+  const createProofUrl = selectedConfig?.createProofUrl?.(verificationText);
 
   const savedAccount = editingIdentity?.platform === platform ? savedAccountOf(editingIdentity) : '';
 
@@ -696,6 +688,14 @@ export default function LinkedAccountsSettingsPage() {
               <p className="text-sm text-muted-foreground mb-3">
                 {t(`linkedAccountsSettings.proofInstructions.${platform}`, { defaultValue: PROOF_INSTRUCTIONS[platform] })}
               </p>
+              <label className="mb-3 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={includeInvite}
+                  onChange={(event) => setIncludeInvite(event.target.checked)}
+                />
+                {t('linkedAccountsSettings.includeInvite')}
+              </label>
               <div className="relative">
                 <code className="block p-3 pr-20 bg-muted rounded text-xs break-all whitespace-pre-wrap">
                   {verificationText}

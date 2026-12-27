@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { nip19 } from 'nostr-tools';
 import { MemoryRouter } from 'react-router-dom';
 import LinkedAccountsSettingsPage from './LinkedAccountsSettingsPage';
 
@@ -414,6 +415,30 @@ describe('LinkedAccountsSettingsPage accounts named by their proof link', () => 
         platform: 'telegram', identity: 'alice', proof: 'somegroup', replaces,
       }));
     });
+  });
+
+  it.each([
+    ['Twitter / X', 'postOnTwitter'],
+    ['Bluesky', 'postOnBluesky'],
+  ])('keeps the %s composer and preview in sync with or without an invitation', async (label, action) => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByText(label));
+    const npub = nip19.npubEncode('0'.repeat(64));
+    const proof = 'My Divine public key is ' + npub;
+    const post = "I'm on Divine, bringing back six-second loops made by real people.\n\n"
+      + 'https://divine.video/profile/' + npub + '\n\n' + proof;
+    const composer = () => new URL(
+      screen.getByRole<HTMLAnchorElement>('link', { name: 'linkedAccountsSettings.' + action }).href,
+    ).searchParams.get('text');
+
+    expect(post.length).toBeLessThanOrEqual(280);
+    expect(screen.getByText(/I'm on Divine/).textContent).toBe(post);
+    expect(composer()).toBe(post);
+    await user.click(screen.getByRole('checkbox', { name: 'linkedAccountsSettings.includeInvite' }));
+    expect(screen.getByText(proof)).toBeInTheDocument();
+    expect(composer()).toBe(proof);
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 
   it('does not take the "i" in an x.com/i/status link for an account', async () => {

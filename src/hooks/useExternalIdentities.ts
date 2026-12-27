@@ -26,7 +26,7 @@ export interface PlatformConfig {
   proofUrl: (identity: string, proof: string) => string;
   verificationText: (npub: string) => string[];
   /** URL to help user create the proof post */
-  createProofUrl?: (identity: string, npub: string) => string;
+  createProofUrl?: (post: string) => string;
   /** Whether verification can be done via browser fetch (CORS-friendly) */
   canVerifyInBrowser: boolean;
 }
@@ -52,6 +52,11 @@ function buildYouTubeProofUrl(proof: string): string {
   return `https://www.youtube.com/watch?v=${normalized}`;
 }
 
+// Keep the complete key outside the URL. Some services rewrite shared links.
+export function proofStatement(npub: string): string {
+  return `My Divine public key is ${npub}`;
+}
+
 /** Well-known platforms with their profile URL patterns per NIP-39 */
 const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
   github: {
@@ -59,6 +64,7 @@ const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
     profileUrl: (id) => `https://github.com/${id}`,
     proofUrl: (id, proof) => `https://gist.github.com/${id}/${proof}`,
     verificationText: (npub) => [
+      proofStatement(npub),
       `verify connecting this account with my divine account: ${npub}`,
       `Verifying that I control the following Nostr public key: ${npub}`,
     ],
@@ -75,8 +81,8 @@ const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
       `Verifying my account on nostr My Public Key: "${npub}"`,
       `Verifying that I control the following Nostr public key: "${npub}"`,
     ],
-    createProofUrl: (_id, npub) =>
-      `https://twitter.com/intent/tweet?text=${encodeURIComponent(`I'm on @divinevideoapp, find me at: https://divine.video/profile/${npub}\n\nThis serves to verify connecting this account with my divine account: ${npub}`)}`,
+    createProofUrl: (post) =>
+      `https://twitter.com/intent/tweet?text=${encodeURIComponent(post)}`,
     canVerifyInBrowser: false,
   },
   mastodon: {
@@ -117,8 +123,8 @@ const PLATFORM_CONFIG: Record<string, PlatformConfig> = {
       `verify connecting this account with my divine account: ${npub}`,
       `Verifying that I control the following Nostr public key: "${npub}"`,
     ],
-    createProofUrl: (_id, npub) =>
-      `https://bsky.app/intent/compose?text=${encodeURIComponent(`I'm on divine.video, find me at: https://divine.video/profile/${npub}\n\nThis serves to verify connecting this account with my divine account: ${npub}`)}`,
+    createProofUrl: (post) =>
+      `https://bsky.app/intent/compose?text=${encodeURIComponent(post)}`,
     canVerifyInBrowser: false,
   },
   discord: {
