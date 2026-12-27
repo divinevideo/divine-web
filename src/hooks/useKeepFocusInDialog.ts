@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type ForwardedRef } from 'react';
  * submit button while it sends. Browsers drop it to the page body then, and Radix
  * leaves it there, so the page's own shortcuts would act behind the open dialog.
  * The control gets the focus back once it is enabled again, unless the focus has
- * moved on by then.
+ * moved on by then or the dialog is closing.
  */
 export function useKeepFocusInDialog(forwardedRef: ForwardedRef<HTMLDivElement>) {
   const [dialog, setDialog] = useState<HTMLDivElement | null>(null);
@@ -21,11 +21,18 @@ export function useKeepFocusInDialog(forwardedRef: ForwardedRef<HTMLDivElement>)
     };
     let frame = 0;
     let disabledControl: HTMLElement | null = null;
+    let returnedControl: HTMLElement | null = null;
     const observer = new MutationObserver(() => {
+      const isOpen = dialog.dataset.state === 'open';
+      // A closing dialog stays on screen for its animation. Another Enter must not
+      // press the button it is closing for: Zap would pay twice.
+      if (!isOpen && returnedControl && document.activeElement === returnedControl) {
+        dialog.focus({ preventScroll: true });
+      }
       if (disabledControl && !disabledControl.matches(':disabled')) {
-        // Not while the dialog closes: another Enter would press the button again, such as Zap.
-        if (document.activeElement === dialog && dialog.dataset.state === 'open') {
+        if (isOpen && document.activeElement === dialog) {
           disabledControl.focus({ preventScroll: true });
+          returnedControl = disabledControl;
         }
         disabledControl = null;
       }
@@ -40,7 +47,7 @@ export function useKeepFocusInDialog(forwardedRef: ForwardedRef<HTMLDivElement>)
         }
       });
     });
-    observer.observe(dialog, { attributeFilter: ['disabled'], subtree: true });
+    observer.observe(dialog, { attributeFilter: ['disabled', 'data-state'], subtree: true });
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);

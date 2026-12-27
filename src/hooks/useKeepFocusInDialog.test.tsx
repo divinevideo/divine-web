@@ -116,14 +116,31 @@ describe.each([
       );
     }
 
+    async function nextFrame() {
+      await Promise.resolve();
+      vi.advanceTimersToNextFrame();
+    }
+
     async function startLoading(rerender: (ui: ReactNode) => void) {
       const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' });
       button.focus();
       rerender(<LoadMore loading />);
       await Promise.resolve();
       dropFocusToPage(button);
-      vi.advanceTimersToNextFrame();
+      await nextFrame();
       expect(screen.getByRole('dialog')).toHaveFocus();
+    }
+
+    // jsdom runs no animations, so Radix would remove a closed dialog at once.
+    function animateClosing() {
+      const { getComputedStyle } = window;
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => (
+        new Proxy(getComputedStyle(element, pseudo), {
+          get: (style, key) => (
+            key === 'animationName' ? `dialog-${element.getAttribute('data-state')}` : Reflect.get(style, key, style)
+          ),
+        })
+      ));
     }
 
     it('gives the focus back each time', async () => {
@@ -132,9 +149,22 @@ describe.each([
       for (let page = 0; page < 2; page += 1) {
         await startLoading(rerender);
         rerender(<LoadMore loading={false} />);
-        await Promise.resolve();
+        await nextFrame();
         expect(screen.getByRole('button', { name: 'Load more' })).toHaveFocus();
       }
+    });
+
+    it('still gives the focus back when another control changed in the meantime', async () => {
+      const { rerender } = render(<LoadMore loading={false} />);
+      await startLoading(rerender);
+      rerender(<LoadMore loading><button type="button">Save</button></LoadMore>);
+      rerender(<LoadMore loading><button type="button" disabled>Save</button></LoadMore>);
+      await nextFrame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+
+      rerender(<LoadMore loading={false} />);
+      await nextFrame();
+      expect(screen.getByRole('button', { name: 'Load more' })).toHaveFocus();
     });
 
     it('leaves the focus in a field the person has moved to', async () => {
@@ -144,7 +174,7 @@ describe.each([
 
       field.focus();
       rerender(<LoadMore loading={false} />);
-      await Promise.resolve();
+      await nextFrame();
       expect(field).toHaveFocus();
     });
 
@@ -153,12 +183,12 @@ describe.each([
       await startLoading(rerender);
       screen.getByRole('textbox', { name: 'Comment' }).focus();
       rerender(<LoadMore loading={false}><button type="button">Save</button></LoadMore>);
-      await Promise.resolve();
+      await nextFrame();
 
       const dialog = screen.getByRole('dialog');
       dialog.focus();
       rerender(<LoadMore loading={false}><button type="button" disabled>Save</button></LoadMore>);
-      await Promise.resolve();
+      await nextFrame();
       expect(dialog).toHaveFocus();
     });
 
@@ -170,32 +200,46 @@ describe.each([
       const onTop = screen.getByRole('dialog', { name: 'Delete comment?' });
       onTop.focus();
       rerender(<LoadMore loading={false}><Layer open title="Delete comment?" /></LoadMore>);
-      await Promise.resolve();
+      await nextFrame();
       expect(onTop).toHaveFocus();
     });
 
     // The closing animation keeps the button on screen. Enter would then pay for a second zap.
-    it('keeps the focus off the button while the dialog closes', async () => {
-      // jsdom runs no animations, so Radix would remove the closed dialog at once.
-      const { getComputedStyle } = window;
-      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => (
-        new Proxy(getComputedStyle(element, pseudo), {
-          get: (style, key) => (
-            key === 'animationName' ? `dialog-${element.getAttribute('data-state')}` : Reflect.get(style, key, style)
-          ),
-        })
-      ));
+    it.each([
+      ['closes in the same step', false],
+      ['starts to close right after', true],
+    ])('keeps the focus off the button when the dialog %s', async (_when, enabledFirst) => {
+      animateClosing();
       const { rerender } = render(<LoadMore loading={false} />);
       await startLoading(rerender);
       const dialog = screen.getByRole('dialog');
       const button = screen.getByRole('button', { name: 'Load more' });
 
+      if (enabledFirst) {
+        rerender(<LoadMore loading={false} />);
+        await Promise.resolve();
+      }
       rerender(<LoadMore open={false} loading={false} />);
-      await Promise.resolve();
+      await nextFrame();
 
       expect(dialog).toBeInTheDocument();
       expect(button).toBeEnabled();
       expect(button).not.toHaveFocus();
+    });
+
+    it('leaves the focus where it is when the dialog closes from elsewhere', async () => {
+      animateClosing();
+      const { rerender } = render(<LoadMore loading={false} />);
+      await startLoading(rerender);
+      rerender(<LoadMore loading={false} />);
+      await nextFrame();
+      const field = screen.getByRole('textbox', { name: 'Comment' });
+
+      field.focus();
+      rerender(<LoadMore open={false} loading={false} />);
+      await nextFrame();
+      expect(field).toBeInTheDocument();
+      expect(field).toHaveFocus();
     });
   });
 
