@@ -13,6 +13,37 @@ vi.mock('@/components/ZendeskWidget', () => ({
   ZendeskWidget: () => null,
 }));
 
+function readLines(element: Element) {
+  return [...element.querySelectorAll('p, li')].map((line) =>
+    line.textContent?.replace(/\s+/g, ' ').trim(),
+  );
+}
+
+function readLinks(element: Element) {
+  return [...element.querySelectorAll('a')].map((link) => ({
+    text: link.textContent?.replace(/\s+/g, ' ').trim(),
+    href: link.getAttribute('href'),
+  }));
+}
+
+// Visitors are served the prerendered file, so it has to say the same thing as
+// the page and link to the same places.
+function expectPrerenderedAnswerToMatch(id: string, question: string, answer: HTMLElement) {
+  const prerendered = new DOMParser().parseFromString(
+    readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
+    'text/html',
+  );
+  const prerenderedAnswer = prerendered.getElementById(id);
+  if (!prerenderedAnswer) throw new Error(`No prerendered FAQ answer with the id "${id}"`);
+
+  expect(prerenderedAnswer.querySelector('summary')?.textContent).toBe(question);
+  expect(readLines(answer).length).toBeGreaterThan(0);
+  expect(readLines(prerenderedAnswer)).toEqual(readLines(answer));
+  expect(readLinks(prerenderedAnswer)).toEqual(readLinks(answer));
+
+  return prerenderedAnswer;
+}
+
 describe('FAQPage', () => {
   it('keeps the DMCA policy link pointing to /dmca', () => {
     render(
@@ -214,20 +245,54 @@ describe('FAQPage', () => {
     // Linking stays possible without paying.
     expect(answer).toHaveTextContent(/anyone can link an account for free with a proof post/i);
 
-    // Visitors are served the prerendered file, so it has to say the same thing.
-    const prerendered = new DOMParser().parseFromString(
-      readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
-      'text/html',
-    );
-    const lines = (element: Element | null) =>
-      [...(element?.querySelectorAll('p, li') ?? [])].map((line) =>
-        line.textContent?.replace(/\s+/g, ' ').trim(),
-      );
-    const prerenderedAnswer = prerendered.querySelector('#divine-confirmation');
-    expect(prerenderedAnswer?.querySelector('summary')?.textContent).toBe(
+    expectPrerenderedAnswerToMatch(
+      'divine-confirmation',
       "Is Divine Confirmation included if I'm a Divine Supporter?",
+      answer,
     );
-    expect(lines(answer).length).toBeGreaterThan(0);
-    expect(lines(prerenderedAnswer)).toEqual(lines(answer));
+  });
+
+  it('gives the live support@divine.video Vine reclaim flow on the page and in the prerendered copy', () => {
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /how do i claim my archived creator account\?/i }),
+    );
+
+    const answer = screen.getByRole('region', { name: /how do i claim my archived creator account\?/i });
+    expect(answer).toHaveTextContent(/support@divine\.video/i);
+    expect(answer).toHaveTextContent(/Quick bio code/i);
+    expect(answer).toHaveTextContent(/Short video clip/i);
+    expect(answer).toHaveTextContent(/you have 14 days to use it and finish your claim/i);
+    // The login service refuses an address that another Divine account already
+    // uses. It finishes a claim only when the emailed confirmation is submitted,
+    // within 24 hours and before the 14-day claim link expires.
+    expect(answer).toHaveTextContent(/an email address that isn't already on a Divine account/i);
+    expect(answer).toHaveTextContent(/open the link we send to that address and confirm within 24 hours/i);
+    expect(answer).not.toHaveTextContent(/feature isn't ready yet/i);
+    expect(readLinks(answer)).toEqual([
+      { text: 'support@divine.video', href: 'mailto:support@divine.video' },
+      { text: 'support@divine.video', href: 'mailto:support@divine.video' },
+      { text: 'support@divine.video', href: 'mailto:support@divine.video' },
+      { text: 'DMCA takedown request', href: '/dmca' },
+    ]);
+    // The brand green alone is about 2:1 on the light page, so these links use
+    // the readable ink. The prerender shell applies it through text-foreground.
+    for (const link of answer.querySelectorAll('a')) {
+      expect(link).toHaveClass('text-brand-dark-green', 'dark:text-brand-green', 'underline');
+    }
+
+    const prerenderedAnswer = expectPrerenderedAnswerToMatch(
+      'vine-account-recovery',
+      'How do I claim my archived creator account?',
+      answer,
+    );
+    for (const link of prerenderedAnswer.querySelectorAll('a')) {
+      expect([...link.classList]).toEqual(expect.arrayContaining(['text-foreground', 'underline']));
+    }
   });
 });
