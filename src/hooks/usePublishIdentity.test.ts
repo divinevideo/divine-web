@@ -638,6 +638,37 @@ describe('changes made close together', () => {
     expect(publishedTags()[1]).toEqual([TELEGRAM, BLUESKY, GITHUB]);
   });
 
+  it('builds the next change on the newer list when an older one is signed late', async () => {
+    const client = newClient();
+    relayHolds(TELEGRAM, BLUESKY);
+    const openPage = () => renderHook(
+      () => ({ list: useExternalIdentities(TEST_PUBKEY), add: useAddIdentity(), remove: useRemoveIdentity() }),
+      { wrapper: createWrapper(client) },
+    );
+    const first = openPage();
+    await waitFor(() => expect(first.result.current.list.data).toHaveLength(2));
+    let sign!: () => void;
+    mockSignEvent.mockImplementationOnce((event: { created_at: number }) => new Promise((resolve) => {
+      sign = () => resolve({ ...event, id: 'late', pubkey: TEST_PUBKEY, sig: 'sig', created_at: event.created_at - 10 });
+    }));
+    let late!: Promise<unknown>;
+    await act(async () => {
+      late = first.result.current.remove.mutateAsync({ platform: 'bluesky', identity: 'alice.bsky.social' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    first.unmount();
+
+    const second = openPage();
+    await act(async () => { await second.result.current.remove.mutateAsync({ platform: 'telegram', identity: '12345' }); });
+    await act(async () => { sign(); await late; });
+    mockNostrQuery.mockResolvedValue([]);
+    await act(async () => {
+      await second.result.current.add.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+    });
+
+    expect(publishedTags()).toEqual([[TELEGRAM], [BLUESKY], [BLUESKY, GITHUB]]);
+  });
+
   it('still reads the current list when the page is closed right after the change', async () => {
     const client = newClient();
     relayHolds(TELEGRAM);

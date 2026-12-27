@@ -214,7 +214,7 @@ function isAbortLikeError(error: unknown): boolean {
 
 const identitiesKey = (pubkey: string | undefined) => ['external-identities', pubkey];
 const CREATED_AT = 'external-identities-created-at';
-const createdAtKey = (pubkey: string) => [CREATED_AT, pubkey];
+export const createdAtKey = (pubkey: string) => [CREATED_AT, pubkey];
 
 /** Reads a list's accounts and records its date, so an older copy read later can be told apart. */
 function acceptIdentityList(queryClient: QueryClient, pubkey: string, list: NostrEvent): ExternalIdentity[] {
@@ -227,6 +227,8 @@ function acceptIdentityList(queryClient: QueryClient, pubkey: string, list: Nost
 
 /** Makes a list this tab just published the one it shows and builds the next change on. */
 export function cachePublishedIdentities(queryClient: QueryClient, pubkey: string, list: NostrEvent): void {
+  // Signed late, after a newer list went out: relays keep the newer one, so keep it here too.
+  if (list.created_at < (queryClient.getQueryData<number>(createdAtKey(pubkey)) ?? 0)) return;
   queryClient.setQueryData(identitiesKey(pubkey), acceptIdentityList(queryClient, pubkey, list));
 }
 

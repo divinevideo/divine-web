@@ -4,7 +4,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import { useCurrentUser } from './useCurrentUser';
-import { cachePublishedIdentities, readCurrentIdentities } from './useExternalIdentities';
+import { cachePublishedIdentities, createdAtKey, readCurrentIdentities } from './useExternalIdentities';
 import { revokeSignInLink, signInPlatform, type SignInRevokeResult } from '@/lib/signInRevoke';
 import { clearAccountVerificationCache } from '@/lib/verificationCache';
 import { canonicalPlatform } from '@/lib/identityPlatform';
@@ -63,10 +63,7 @@ export function usePublishIdentity() {
     if (!user || !signer) throw new Error('User is not logged in');
 
     const nowSeconds = Math.floor(Date.now() / 1000);
-    const previousCreatedAt = queryClient.getQueryData<number>([
-      'external-identities-created-at',
-      user.pubkey,
-    ]);
+    const previousCreatedAt = queryClient.getQueryData<number>(createdAtKey(user.pubkey));
 
     const event = await signer.signEvent({
       kind: 10011,
