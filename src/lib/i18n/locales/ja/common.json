@@ -777,7 +777,7 @@
     "crosspostTitle": "動画を無料で共有",
     "crosspostDetail": "動画の共有先を選べます。サブスクリプションもプロフィールの公開リンクも不要です。",
     "confirmTitle": "Divine Confirmation でプロフィールを認証",
-    "confirmDetail": "ログインして自分のアカウントであることを証明します。Supporter には Divine Confirmation が含まれます。対応サービスでは以下から無料の証明投稿もできます。",
+    "confirmDetail": "ログインして自分のアカウントであることを証明します。サポーターメンバーシップには Divine Confirmation が含まれます。対応サービスでは以下から無料の証明投稿もできます。",
     "loginTitle": "Divine のログイン設定",
     "loginDetail": "ログインとアカウント復旧の方法を確認します。",
     "yourLinkedAccountsTitle_one": "あなたの連携アカウント（{{count}}）",

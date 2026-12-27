@@ -777,7 +777,7 @@
     "crosspostTitle": "Dela videor gratis",
     "crosspostDetail": "Välj var du delar dina videor. Ingen prenumeration eller offentlig profillänk krävs.",
     "confirmTitle": "Verifiera en profil med Divine Confirmation",
-    "confirmDetail": "Logga in för att visa att kontot är ditt. Divine Confirmation ingår i Supporter. Där det går kan du också publicera ett bevis gratis nedan.",
+    "confirmDetail": "Logga in för att visa att kontot är ditt. Divine Confirmation ingår i stödmedlemskapet. Där det går kan du också publicera ett bevis gratis nedan.",
     "loginTitle": "Hantera inloggning på Divine",
     "loginDetail": "Se dina alternativ för inloggning och kontoåterställning.",
     "yourLinkedAccountsTitle_one": "Dina länkade konton ({{count}})",

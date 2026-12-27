@@ -777,7 +777,7 @@
     "crosspostTitle": "免费分享视频",
     "crosspostDetail": "选择视频分享平台，无需订阅或公开关联个人资料。",
     "confirmTitle": "通过 Divine Confirmation 验证个人资料",
-    "confirmDetail": "登录以证明你拥有该账号。Supporter 包含 Divine Confirmation。对于支持的平台，你也可以在下方免费发布验证帖。",
+    "confirmDetail": "登录以证明你拥有该账号。支持者会员资格包含 Divine Confirmation。对于支持的平台，你也可以在下方免费发布证明帖。",
     "loginTitle": "管理 Divine 登录",
     "loginDetail": "查看登录和账号恢复选项。",
     "yourLinkedAccountsTitle_one": "你关联的账号（{{count}}）",
