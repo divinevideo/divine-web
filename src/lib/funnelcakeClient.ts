@@ -98,6 +98,7 @@ function failureDetails(endpoint: string, start: number, failure: FunnelcakeFail
   const routes = Object.entries(API_CONFIG.funnelcake.endpoints)
     .filter(([name]) => name.startsWith('bulk') === (method === 'POST'));
   const segments = path.split('/');
+  // Exact paths first, so a fixed route never takes the name of a {placeholder} one.
   const operation = routes.find(([, template]) => template === path)
     ?? routes.find(([, template]) => {
       const parts = template.split('/');

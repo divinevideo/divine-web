@@ -169,8 +169,9 @@ export function getFunnelcakeStatus(
 
 /**
  * Whether a Funnelcake request would currently be allowed, without claiming the
- * half-open probe. Use this during render (e.g. a query's `enabled`); call
- * `isFunnelcakeAvailable` right before making the request.
+ * half-open probe. Use this during render (e.g. a query's `enabled`) and before
+ * a `healthReadOnly` request, which would never answer the probe; call
+ * `isFunnelcakeAvailable` right before a request that reports its outcome here.
  */
 export function canAttemptFunnelcake(
   apiUrl: string,
@@ -187,7 +188,8 @@ export function canAttemptFunnelcake(
  * Returns false if circuit is open (too many failures). Once the cooldown has
  * passed, the first caller claims the single half-open probe, so only call this
  * when a request follows that records its outcome or gives the probe back, as
- * `funnelcakeRequest` and the bulk requests do. Anything else should use `canAttemptFunnelcake`.
+ * `funnelcakeRequest` (without `healthReadOnly`) and the bulk requests do.
+ * Anything else should use `canAttemptFunnelcake`.
  */
 export function isFunnelcakeAvailable(
   apiUrl: string,

@@ -120,6 +120,13 @@ if (!AbortSignal.timeout) {
     return controller.signal;
   };
 }
+
+/**
+ * Polyfill for AbortSignal.throwIfAborted()
+ *
+ * `funnelcakeRequest` calls it before sending, so without it those reads fail
+ * before they leave the browser.
+ */
 if (!AbortSignal.prototype.throwIfAborted) {
   AbortSignal.prototype.throwIfAborted = function () {
     if (!this.aborted) return;
