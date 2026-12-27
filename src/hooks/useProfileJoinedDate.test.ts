@@ -367,4 +367,36 @@ describe('useProfileJoinedDate', () => {
     expect(fetchUserVideos).toHaveBeenCalledTimes(1);
     expect(fetchVideoById).not.toHaveBeenCalled();
   });
+
+  it('picks the earlier of Vine-era firstActivity and loaded classic video timestamps', async () => {
+    const { result } = renderHook(
+      () => useProfileJoinedDate(TEST_PUBKEY, {
+        videos: [{
+          id: 'video-recent-classic',
+          pubkey: TEST_PUBKEY,
+          kind: 34236,
+          createdAt: 1700000000,
+          originalVineTimestamp: 1471219200, // 2016-08-15T00:00:00Z
+          content: '',
+          videoUrl: 'https://example.com/video.mp4',
+          hashtags: [],
+          vineId: 'vine-recent',
+          isVineMigrated: true,
+          reposts: [],
+        }],
+        totalVideoCount: 597,
+        firstActivity: '2013-04-04T12:25:17Z',
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(result.current.data?.toISOString()).toBe('2013-04-04T12:25:17.000Z');
+    expect(fetchUserVideos).not.toHaveBeenCalled();
+    expect(fetchVideoById).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
 });

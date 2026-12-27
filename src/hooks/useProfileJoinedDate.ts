@@ -118,16 +118,18 @@ export function useProfileJoinedDate(
     queryFn: async ({ signal }) => {
       if (!pubkey) return null;
 
-      if (earliestExactVineTimestamp) {
-        return new Date(earliestExactVineTimestamp * 1000);
-      }
-
       const firstActivityDate = parseFirstActivityDate(
         firstActivity,
         hasNoClassicArchive,
       );
+      if (firstActivityDate && earliestExactVineTimestamp) {
+        return new Date(Math.min(firstActivityDate.getTime(), earliestExactVineTimestamp * 1000));
+      }
       if (firstActivityDate) {
         return firstActivityDate;
+      }
+      if (earliestExactVineTimestamp) {
+        return new Date(earliestExactVineTimestamp * 1000);
       }
 
       if (allVideosLoaded && earliestLoadedVideoTimestamp) {

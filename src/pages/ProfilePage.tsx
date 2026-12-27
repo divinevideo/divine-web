@@ -273,10 +273,11 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     loadedVideos: videos,
     archiveStats: archiveStatsQuery.data,
     joinedDate: joinedDateQuery.data ?? null,
-    joinedDateLoading: joinedDateQuery.isLoading,
+    joinedDateLoading: funnelcakeLoading || joinedDateQuery.isLoading,
     hasNextPage,
   }), [
     archiveStatsQuery.data,
+    funnelcakeLoading,
     funnelcakeProfile,
     hasNextPage,
     joinedDateQuery.data,
