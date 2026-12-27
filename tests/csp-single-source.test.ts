@@ -82,4 +82,16 @@ describe('CSP single source of truth', () => {
 
     expect(violations).toEqual([]);
   });
+
+  it('does not permit HubSpot domains in CSP or load HubSpot scripts from src/**', () => {
+    const hubspotPattern = /hubspot|hsforms|hs-scripts|hs-banner|hs-analytics|hscollectedforms|hsappstatic|hubapi|usemessages/i;
+    expect(indexCsp).not.toMatch(hubspotPattern);
+    expect(shellCsp).not.toMatch(hubspotPattern);
+
+    const violations = walk('src')
+      .filter((f) => !/\.test\.tsx?$/.test(f))
+      .filter((f) => hubspotPattern.test(readFileSync(f, 'utf8')));
+
+    expect(violations).toEqual([]);
+  });
 });

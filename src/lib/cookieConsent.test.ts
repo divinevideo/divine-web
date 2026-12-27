@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   initCookieConsent,
+  setAnalyticsConsent,
   onAnalyticsConsentChanged,
   getAnalyticsConsent,
   _resetForTesting,
@@ -9,79 +10,66 @@ import {
 describe('cookieConsent', () => {
   beforeEach(() => {
     _resetForTesting();
-    delete window._hsp;
+    window.localStorage.clear();
   });
 
-  it('registers a listener on _hsp when initialized', () => {
+  it('defaults to null consent when no prior choice is stored', () => {
     initCookieConsent();
-
-    expect(window._hsp).toBeDefined();
-    expect(window._hsp!.length).toBe(1);
-    expect(window._hsp![0][0]).toBe('addPrivacyConsentListener');
+    expect(getAnalyticsConsent()).toBeNull();
   });
 
-  it('is idempotent - second init does not double-register', () => {
-    initCookieConsent();
-    initCookieConsent();
-
-    expect(window._hsp!.length).toBe(1);
-  });
-
-  it('fires callback when consent is granted', () => {
+  it('restores saved granted consent on init', () => {
+    window.localStorage.setItem('divine_analytics_consent', 'granted');
     initCookieConsent();
 
-    const callback = vi.fn();
-    onAnalyticsConsentChanged(callback);
-
-    // Simulate HubSpot calling the listener
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: true } });
-
-    expect(callback).toHaveBeenCalledWith(true);
     expect(getAnalyticsConsent()).toBe(true);
   });
 
-  it('fires callback when consent is denied', () => {
+  it('restores saved denied consent on init', () => {
+    window.localStorage.setItem('divine_analytics_consent', 'denied');
+    initCookieConsent();
+
+    expect(getAnalyticsConsent()).toBe(false);
+  });
+
+  it('is idempotent - second init does not re-read or duplicate callbacks', () => {
+    const callback = vi.fn();
+    onAnalyticsConsentChanged(callback);
+
+    window.localStorage.setItem('divine_analytics_consent', 'granted');
+    initCookieConsent();
+    initCookieConsent();
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback).toHaveBeenCalledWith(true);
+  });
+
+  it('fires callback and persists when consent is granted or denied', () => {
     initCookieConsent();
 
     const callback = vi.fn();
     onAnalyticsConsentChanged(callback);
 
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: false } });
+    setAnalyticsConsent(true);
+    expect(callback).toHaveBeenCalledWith(true);
+    expect(getAnalyticsConsent()).toBe(true);
+    expect(window.localStorage.getItem('divine_analytics_consent')).toBe('granted');
 
-    expect(callback).toHaveBeenCalledWith(false);
+    setAnalyticsConsent(false);
+    expect(callback).toHaveBeenCalledTimes(2);
+    expect(callback).toHaveBeenNthCalledWith(2, false);
     expect(getAnalyticsConsent()).toBe(false);
+    expect(window.localStorage.getItem('divine_analytics_consent')).toBe('denied');
   });
 
   it('fires callback immediately if consent is already known', () => {
     initCookieConsent();
+    setAnalyticsConsent(true);
 
-    // Simulate prior consent
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: true } });
-
-    // Register callback AFTER consent is already resolved
     const callback = vi.fn();
     onAnalyticsConsentChanged(callback);
 
     expect(callback).toHaveBeenCalledWith(true);
-  });
-
-  it('fires callback on consent change from granted to revoked', () => {
-    initCookieConsent();
-
-    const callback = vi.fn();
-    onAnalyticsConsentChanged(callback);
-
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: true } });
-    hubspotCallback({ categories: { analytics: false } });
-
-    expect(callback).toHaveBeenCalledTimes(2);
-    expect(callback).toHaveBeenNthCalledWith(1, true);
-    expect(callback).toHaveBeenNthCalledWith(2, false);
-    expect(getAnalyticsConsent()).toBe(false);
   });
 
   it('does not fire callback when consent value is unchanged', () => {
@@ -90,34 +78,13 @@ describe('cookieConsent', () => {
     const callback = vi.fn();
     onAnalyticsConsentChanged(callback);
 
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: true } });
-    hubspotCallback({ categories: { analytics: true } });
+    setAnalyticsConsent(true);
+    setAnalyticsConsent(true);
 
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
-  it('notifies multiple listeners', () => {
-    initCookieConsent();
-
-    const callback1 = vi.fn();
-    const callback2 = vi.fn();
-    onAnalyticsConsentChanged(callback1);
-    onAnalyticsConsentChanged(callback2);
-
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: true } });
-
-    expect(callback1).toHaveBeenCalledWith(true);
-    expect(callback2).toHaveBeenCalledWith(true);
-  });
-
-  it('defaults to null consent when HubSpot has not responded', () => {
-    initCookieConsent();
-    expect(getAnalyticsConsent()).toBeNull();
-  });
-
-  it('catches errors in listener callbacks without breaking others', () => {
+  it('notifies multiple listeners and isolates listener errors', () => {
     initCookieConsent();
 
     const errorCallback = vi.fn(() => { throw new Error('boom'); });
@@ -125,8 +92,7 @@ describe('cookieConsent', () => {
     onAnalyticsConsentChanged(errorCallback);
     onAnalyticsConsentChanged(goodCallback);
 
-    const hubspotCallback = window._hsp![0][1] as (consent: { categories: { analytics: boolean } }) => void;
-    hubspotCallback({ categories: { analytics: true } });
+    setAnalyticsConsent(true);
 
     expect(errorCallback).toHaveBeenCalled();
     expect(goodCallback).toHaveBeenCalledWith(true);
