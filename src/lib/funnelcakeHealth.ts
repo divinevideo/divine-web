@@ -15,6 +15,13 @@ export { getFunnelcakeCircuitScope, type FunnelcakeCircuitScope };
 const CIRCUIT_BREAKER_THRESHOLD = 3;  // Open circuit after N consecutive failures
 const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 
+export type FunnelcakeFailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
+type FailureDetails = {
+  operation: string;
+  failure: FunnelcakeFailureCategory;
+  elapsedMs: number;
+};
+
 // In-memory health status (keyed by API base URL + endpoint class)
 const healthStatusByKey = new Map<string, FunnelcakeHealthStatus>();
 
@@ -114,6 +121,7 @@ function recordBucketFailure(
   apiUrl: string,
   scope: FunnelcakeCircuitScope,
   error: string,
+  details?: FailureDetails,
 ): void {
   claimedProbes.delete(key);
   const status = getBucketStatus(key);
@@ -136,13 +144,17 @@ function recordBucketFailure(
   if (status.available && !newStatus.available) {
     debugError(`[FunnelcakeHealth] Circuit opened for ${label} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
-    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, ...scopeMeta, lastError: error });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, ...scopeMeta, lastError: error } });
+    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, ...scopeMeta, lastError: error, ...details });
+    Sentry.captureMessage('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      tags: details && { operation: details.operation, failure: details.failure },
+      extra: { apiUrl, ...scopeMeta, lastError: error, elapsedMs: details?.elapsedMs },
+    });
     return;
   }
 
   debugLog(`[FunnelcakeHealth] Funnelcake error ${newErrorCount}/${CIRCUIT_BREAKER_THRESHOLD} for ${label}: ${error}`);
-  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, ...scopeMeta, errorCount: newErrorCount, error });
+  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, ...scopeMeta, errorCount: newErrorCount, error, ...details });
 }
 
 /**
@@ -157,8 +169,9 @@ export function getFunnelcakeStatus(
 
 /**
  * Whether a Funnelcake request would currently be allowed, without claiming the
- * half-open probe. Use this during render (e.g. a query's `enabled`); call
- * `isFunnelcakeAvailable` right before making the request.
+ * half-open probe. Use this during render (e.g. a query's `enabled`) and before
+ * a `healthReadOnly` request, which would never answer the probe; call
+ * `isFunnelcakeAvailable` right before a request that reports its outcome here.
  */
 export function canAttemptFunnelcake(
   apiUrl: string,
@@ -175,7 +188,8 @@ export function canAttemptFunnelcake(
  * Returns false if circuit is open (too many failures). Once the cooldown has
  * passed, the first caller claims the single half-open probe, so only call this
  * when a request follows that records its outcome or gives the probe back, as
- * `funnelcakeRequest` and the bulk requests do. Anything else should use `canAttemptFunnelcake`.
+ * `funnelcakeRequest` (without `healthReadOnly`) and the bulk requests do.
+ * Anything else should use `canAttemptFunnelcake`.
  */
 export function isFunnelcakeAvailable(
   apiUrl: string,
@@ -249,13 +263,14 @@ export function recordFunnelcakeFailure(
   apiUrl: string,
   error: string,
   scope: FunnelcakeCircuitScope = 'default',
+  details?: FailureDetails,
 ): void {
   if (scope === 'default' && hostProbeClaimedByAnotherClass(apiUrl, scope)) return;
   const key = circuitKey(apiUrl, scope);
-  recordBucketFailure(key, apiUrl, scope, error);
+  recordBucketFailure(key, apiUrl, scope, error, details);
 
   if (scope !== 'default' && hostProbeClaimedBy(apiUrl, scope)) {
-    recordBucketFailure(apiUrl, apiUrl, 'default', error);
+    recordBucketFailure(apiUrl, apiUrl, 'default', error, details);
   }
 }
 
