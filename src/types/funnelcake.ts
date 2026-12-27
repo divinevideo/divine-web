@@ -199,14 +199,6 @@ export interface FunnelcakeViner {
 }
 
 /**
- * Response from `GET /api/users/{pubkey}/pinned-videos`
- */
-export interface FunnelcakePinnedVideosResponse {
-  coordinates: string[];
-  videos: FunnelcakeVideoRaw[];
-}
-
-/**
  * Category data from Funnelcake categories endpoint
  */
 export interface FunnelcakeCategory {

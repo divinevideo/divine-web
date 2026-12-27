@@ -25,7 +25,6 @@ import type {
   FunnelcakeVideoStats,
   FunnelcakeHashtag,
   FunnelcakeViner,
-  FunnelcakePinnedVideosResponse,
   FunnelcakeCategory,
   FunnelcakeNutzapInfoResult,
   FunnelcakeVideoZapsResult,
@@ -846,30 +845,6 @@ export async function fetchClassicViners(
     { limit, platform: 'vine' },
     signal
   );
-}
-
-/**
- * Fetch a user's pinned video coordinates and resolved videos via
- * `GET /api/users/{pubkey}/pinned-videos`.
- */
-export async function fetchUserPinnedVideos(
-  apiUrl: string = API_CONFIG.funnelcake.baseUrl,
-  pubkey: string,
-  signal?: AbortSignal
-): Promise<FunnelcakePinnedVideosResponse> {
-  const endpoint = API_CONFIG.funnelcake.endpoints.userPinnedVideos.replace('{pubkey}', () => pubkey);
-  const raw = await funnelcakeRequest<Partial<FunnelcakePinnedVideosResponse>>(
-    apiUrl,
-    endpoint,
-    {},
-    signal
-  );
-  return {
-    coordinates: Array.isArray(raw?.coordinates)
-      ? raw.coordinates.filter((coord): coord is string => typeof coord === 'string')
-      : [],
-    videos: Array.isArray(raw?.videos) ? raw.videos : [],
-  };
 }
 
 /**

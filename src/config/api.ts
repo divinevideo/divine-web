@@ -174,7 +174,6 @@ export const API_CONFIG = {
       userProfile: '/api/users/{pubkey}',
       userNutzapInfo: '/api/users/{pubkey}/events/10019',
       userVideos: '/api/users/{pubkey}/videos',
-      userPinnedVideos: '/api/users/{pubkey}/pinned-videos',
       userCollabs: '/api/users/{pubkey}/collabs',
       userFeed: '/api/users/{pubkey}/feed',
       userSocial: '/api/users/{pubkey}/social',

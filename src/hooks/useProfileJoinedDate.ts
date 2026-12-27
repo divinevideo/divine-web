@@ -15,13 +15,25 @@ interface UseProfileJoinedDateOptions {
   totalVideoCount?: number;
   allVideosLoaded?: boolean;
   firstActivity?: string;
+  /** True when the profile is known to have no classic Vine archive videos. */
+  hasNoClassicArchive?: boolean;
   enabled?: boolean;
 }
 
-function parseFirstActivityDate(firstActivity?: string): Date | null {
+// Vine shut down on January 17, 2017. A `first_activity` timestamp earlier
+// than this already reflects original Vine-era `created_at` timestamps;
+// a post-shutdown `first_activity` on a classic Viner could reflect Nostr
+// import time rather than an older `published_at` tag.
+const VINE_SHUTDOWN_MS = Date.UTC(2017, 1, 1);
+
+function parseFirstActivityDate(
+  firstActivity?: string,
+  hasNoClassicArchive: boolean = false,
+): Date | null {
   if (!firstActivity) return null;
   const parsedMs = Date.parse(firstActivity);
   if (!Number.isFinite(parsedMs) || parsedMs <= 0) return null;
+  if (!hasNoClassicArchive && parsedMs >= VINE_SHUTDOWN_MS) return null;
   return new Date(parsedMs);
 }
 
@@ -76,6 +88,7 @@ export function useProfileJoinedDate(
     totalVideoCount = 0,
     allVideosLoaded = false,
     firstActivity,
+    hasNoClassicArchive = false,
     enabled = true,
   }: UseProfileJoinedDateOptions = {},
 ) {
@@ -94,6 +107,7 @@ export function useProfileJoinedDate(
       totalVideoCount,
       allVideosLoaded,
       firstActivity ?? null,
+      hasNoClassicArchive,
       earliestExactVineTimestamp,
       earliestLoadedVideoTimestamp,
     ],
@@ -108,7 +122,10 @@ export function useProfileJoinedDate(
         return new Date(earliestExactVineTimestamp * 1000);
       }
 
-      const firstActivityDate = parseFirstActivityDate(firstActivity);
+      const firstActivityDate = parseFirstActivityDate(
+        firstActivity,
+        hasNoClassicArchive,
+      );
       if (firstActivityDate) {
         return firstActivityDate;
       }
@@ -131,7 +148,11 @@ export function useProfileJoinedDate(
           if (oldestVideo) {
             let joinedTimestamp = oldestVideo.created_at;
 
-            if (oldestVideo.platform === 'vine' || oldestVideo.classic === true) {
+            if (
+              oldestVideo.platform === 'vine'
+              || oldestVideo.classic === true
+              || oldestVideo.verified_archive === true
+            ) {
               // Read the original Vine timestamp from the list row first. Only
               // a row without one needs the single-video lookup, which answers
               // to the videos breaker; without either, keep created_at.

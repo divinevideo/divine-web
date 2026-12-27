@@ -240,18 +240,19 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
   // Use actual loaded video count once all pages are loaded (API video_count may be inflated by dups)
   const allLoaded = !hasNextPage && videos.length > 0;
   const totalVideoCount = funnelcakeProfile?.video_count ?? videos.length;
-  const joinedDateQuery = useProfileJoinedDate(pubkey || '', {
-    videos,
-    totalVideoCount,
-    allVideosLoaded: allLoaded,
-    firstActivity: funnelcakeProfile?.first_activity,
-    enabled: !!pubkey && !funnelcakeLoading,
-  });
   const hasLoadedClassicVideo = videos.some((video) => video.isVineMigrated);
   const profileRulesOutClassicArchive =
     funnelcakeProfile != null
     && funnelcakeProfile.archived_loops === 0
     && !hasLoadedClassicVideo;
+  const joinedDateQuery = useProfileJoinedDate(pubkey || '', {
+    videos,
+    totalVideoCount,
+    allVideosLoaded: allLoaded,
+    firstActivity: funnelcakeProfile?.first_activity,
+    hasNoClassicArchive: profileRulesOutClassicArchive,
+    enabled: !!pubkey && !funnelcakeLoading,
+  });
   const archiveStatsQuery = useClassicVineArchiveStats(
     pubkey || '',
     !!pubkey

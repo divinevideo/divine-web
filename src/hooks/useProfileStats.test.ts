@@ -198,6 +198,35 @@ describe('useProfileStats', () => {
     expect(result.current.data?.joinedDate?.toISOString()).toBe('2014-05-06T07:08:09.000Z');
   });
 
+  it('skips leaderboard scan when profile reports zero views/loops and prefers full archived_loops over partial videos', async () => {
+    fetchUserProfile.mockResolvedValueOnce({
+      pubkey: TEST_PUBKEY,
+      follower_count: 10,
+      following_count: 5,
+      total_views: 0,
+      total_loops: 0,
+      archived_loops: 5000000,
+    });
+
+    const partialVideos = [
+      { id: 'v1', loopCount: 100, isVineMigrated: true },
+    ] as unknown[];
+
+    const { result } = renderHook(
+      () => useProfileStats(TEST_PUBKEY, partialVideos as import('@/types/video').ParsedVideoData[]),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(fetchUserLoopStats).not.toHaveBeenCalled();
+    expect(result.current.data?.totalViews).toBe(0);
+    expect(result.current.data?.totalLoops).toBe(0);
+    expect(result.current.data?.originalLoopCount).toBe(5000000);
+  });
+
   it('gates the profile on the users breaker and loop stats on the feeds breaker', async () => {
     fetchUserProfile.mockResolvedValueOnce({ pubkey: TEST_PUBKEY, follower_count: 100, following_count: 50 });
 

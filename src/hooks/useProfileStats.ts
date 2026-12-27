@@ -96,6 +96,10 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
                 ? Math.floor(profile.archived_loops)
                 : undefined;
 
+            const resolvedOriginalLoopCount = archivedLoops !== undefined
+              ? Math.max(archivedLoops, originalLoopCount)
+              : (isClassicViner ? originalLoopCount : undefined);
+
             const stats: ProfileStats = {
               videosCount,
               totalViews,
@@ -104,9 +108,7 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
               joinedDate,
               followersCount: profile.follower_count || 0,
               followingCount: profile.following_count || 0,
-              originalLoopCount: isClassicViner
-                ? originalLoopCount
-                : archivedLoops,
+              originalLoopCount: resolvedOriginalLoopCount,
               isClassicViner: isClassicViner || archivedLoops !== undefined,
               classicVineCount: vineVideos.length,
             };

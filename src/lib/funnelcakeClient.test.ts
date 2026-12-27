@@ -2117,7 +2117,7 @@ describe('funnelcakeClient', () => {
     });
   });
 
-  describe('fast-path profile, compact user videos, pinned videos, and top creators', () => {
+  describe('fast-path profile, compact user videos, and top creators', () => {
     it('preserves first_activity and archived_loops in fetchUserProfile', async () => {
       vi.mocked(global.fetch).mockResolvedValueOnce({
         ok: true,
@@ -2183,25 +2183,6 @@ describe('funnelcakeClient', () => {
       );
       expect(viners).toHaveLength(1);
       expect(viners[0]?.platform).toBe('vine');
-    });
-
-    it('fetches pinned coordinates and videos from /api/users/{pubkey}/pinned-videos', async () => {
-      const { fetchUserPinnedVideos } = await import('./funnelcakeClient');
-      vi.mocked(global.fetch).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          coordinates: [`34236:${TEST_PUBKEY}:clip-1`],
-          videos: [{ id: '1'.repeat(64), pubkey: TEST_PUBKEY, created_at: 1700000000, kind: 34236, video_url: 'https://example.com/v.mp4' }],
-        }),
-      } as Response);
-
-      const pinned = await fetchUserPinnedVideos(API_URL, TEST_PUBKEY);
-
-      expect(vi.mocked(global.fetch).mock.calls[0]?.[0]).toBe(
-        `${API_URL}/api/users/${TEST_PUBKEY}/pinned-videos`,
-      );
-      expect(pinned.coordinates).toEqual([`34236:${TEST_PUBKEY}:clip-1`]);
-      expect(pinned.videos).toHaveLength(1);
     });
   });
 });
