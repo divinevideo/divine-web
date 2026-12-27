@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "关联到你的 Nostr 身份的账号",
     "noAccountsLinked": "还没有关联账号。在下面关联一个，认领你的名字。",
     "editLinkedAccountTitle": "编辑关联账号",
-    "linkNewAccountTitle": "关联新账号",
+    "linkNewAccountTitle": "使用免费证明帖验证",
     "editLinkedAccountDescription": "更新这个账号的证明",
     "linkNewAccountDescription": "证明你拥有另一个平台上的账号",
     "platformLabel": "平台",

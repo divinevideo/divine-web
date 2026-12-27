@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Konton länkade till din Nostr-identitet",
     "noAccountsLinked": "Inga konton länkade ännu. Anslut ett nedan och claima ditt namn.",
     "editLinkedAccountTitle": "Redigera länkat konto",
-    "linkNewAccountTitle": "Länka ett nytt konto",
+    "linkNewAccountTitle": "Verifiera gratis med ett bevisinlägg",
     "editLinkedAccountDescription": "Uppdatera beviset för det här kontot",
     "linkNewAccountDescription": "Bevisa att du äger ett konto på en annan plattform",
     "platformLabel": "Plattform",

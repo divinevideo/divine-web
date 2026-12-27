@@ -792,7 +792,7 @@
     "yourLinkedAccountsDescription": "Comptes liés à ton identité Nostr",
     "noAccountsLinked": "Aucun compte lié pour l'instant. Connecte-en un et revendique ton nom.",
     "editLinkedAccountTitle": "Modifier le compte lié",
-    "linkNewAccountTitle": "Lier un nouveau compte",
+    "linkNewAccountTitle": "Vérifie gratuitement avec un post de preuve",
     "editLinkedAccountDescription": "Mets à jour la preuve pour ce compte",
     "linkNewAccountDescription": "Prouve que tu possèdes un compte sur une autre plateforme",
     "platformLabel": "Plateforme",

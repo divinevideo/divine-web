@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Mit deiner Nostr-Identität verknüpfte Accounts",
     "noAccountsLinked": "Noch keine Accounts verknüpft. Verbinde unten einen und sicher dir deinen Namen.",
     "editLinkedAccountTitle": "Verknüpften Account bearbeiten",
-    "linkNewAccountTitle": "Neuen Account verknüpfen",
+    "linkNewAccountTitle": "Mit einem kostenlosen Nachweis-Post verifizieren",
     "editLinkedAccountDescription": "Aktualisiere den Nachweis für diesen Account",
     "linkNewAccountDescription": "Beweise, dass dir ein Account auf einer anderen Plattform gehört",
     "platformLabel": "Plattform",

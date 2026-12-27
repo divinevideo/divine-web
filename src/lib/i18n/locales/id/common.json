@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Akun yang ditautkan ke identitas Nostr kamu",
     "noAccountsLinked": "Belum ada akun tertaut. Hubungkan satu di bawah dan klaim namamu.",
     "editLinkedAccountTitle": "Edit Akun Tertaut",
-    "linkNewAccountTitle": "Tautkan Akun Baru",
+    "linkNewAccountTitle": "Verifikasi gratis dengan post bukti",
     "editLinkedAccountDescription": "Perbarui bukti untuk akun ini",
     "linkNewAccountDescription": "Buktikan kamu memiliki akun di platform lain",
     "platformLabel": "Platform",

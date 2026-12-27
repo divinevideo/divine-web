@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Nostr 신원에 연결된 계정",
     "noAccountsLinked": "아직 연결된 계정이 없어요. 아래에서 연결하고 이름을 가져가세요.",
     "editLinkedAccountTitle": "연결된 계정 편집",
-    "linkNewAccountTitle": "새 계정 연결",
+    "linkNewAccountTitle": "무료 증명 게시물로 인증",
     "editLinkedAccountDescription": "이 계정의 증명을 업데이트하세요",
     "linkNewAccountDescription": "다른 플랫폼의 계정을 본인이 소유했음을 증명하세요",
     "platformLabel": "플랫폼",

@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Nostr IDに連携されたアカウント",
     "noAccountsLinked": "まだアカウントを連携していません。下から連携して名前を主張しましょう。",
     "editLinkedAccountTitle": "連携アカウントを編集",
-    "linkNewAccountTitle": "新しいアカウントを連携",
+    "linkNewAccountTitle": "無料の証明投稿で認証",
     "editLinkedAccountDescription": "このアカウントの証明を更新します",
     "linkNewAccountDescription": "別のプラットフォームのアカウント所有を証明します",
     "platformLabel": "プラットフォーム",

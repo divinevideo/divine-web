@@ -837,7 +837,7 @@
     "yourLinkedAccountsDescription": "حسابات مرتبطة بهويتك على Nostr",
     "noAccountsLinked": "لا توجد حسابات مرتبطة بعد. اربط حساباً أدناه واحجز اسمك.",
     "editLinkedAccountTitle": "تعديل الحساب المرتبط",
-    "linkNewAccountTitle": "ربط حساب جديد",
+    "linkNewAccountTitle": "التحقق بمنشور إثبات مجاني",
     "editLinkedAccountDescription": "حدّث الإثبات لهذا الحساب",
     "linkNewAccountDescription": "أثبت أنك تملك حساباً على منصة أخرى",
     "platformLabel": "المنصة",

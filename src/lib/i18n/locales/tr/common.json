@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Nostr kimliğine bağlı hesaplar",
     "noAccountsLinked": "Henüz bağlı hesap yok. Aşağıdan birini bağla ve adını sahiplen.",
     "editLinkedAccountTitle": "Bağlı Hesabı Düzenle",
-    "linkNewAccountTitle": "Yeni Bir Hesap Bağla",
+    "linkNewAccountTitle": "Kanıt gönderisiyle ücretsiz doğrula",
     "editLinkedAccountDescription": "Bu hesap için kanıtı güncelle",
     "linkNewAccountDescription": "Başka bir platformdaki bir hesabın sana ait olduğunu kanıtla",
     "platformLabel": "Platform",

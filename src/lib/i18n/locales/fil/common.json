@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Mga account na naka-link sa iyong Nostr identity",
     "noAccountsLinked": "Wala pang naka-link na account. Magkonekta sa baba at i-claim ang pangalan mo.",
     "editLinkedAccountTitle": "I-edit ang Linked Account",
-    "linkNewAccountTitle": "Mag-link ng Bagong Account",
+    "linkNewAccountTitle": "Mag-verify gamit ang libreng proof post",
     "editLinkedAccountDescription": "I-update ang patunay para sa account na ito",
     "linkNewAccountDescription": "Patunayan na ikaw ang may-ari ng account sa ibang platform",
     "platformLabel": "Platform",

@@ -785,7 +785,7 @@
     "yourLinkedAccountsDescription": "Accounts gekoppeld aan je Nostr-identiteit",
     "noAccountsLinked": "Nog geen accounts gekoppeld. Verbind er een hieronder en claim je naam.",
     "editLinkedAccountTitle": "Gekoppeld account bewerken",
-    "linkNewAccountTitle": "Nieuw account koppelen",
+    "linkNewAccountTitle": "Verifieer gratis met een bewijspost",
     "editLinkedAccountDescription": "Werk het bewijs voor dit account bij",
     "linkNewAccountDescription": "Bewijs dat je een account op een ander platform bezit",
     "platformLabel": "Platform",
