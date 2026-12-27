@@ -12,6 +12,7 @@ import { API_CONFIG } from '@/config/api';
 import { getDivineNip05Info } from '@/lib/nip05Utils';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -692,10 +693,9 @@ export default function LinkedAccountsSettingsPage() {
                 {t(`linkedAccountsSettings.proofInstructions.${platform}`, { defaultValue: PROOF_INSTRUCTIONS[platform] })}
               </p>
               <label className="mb-3 flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={includeInvite}
-                  onChange={(event) => setIncludeInvite(event.target.checked)}
+                  onCheckedChange={(checked) => setIncludeInvite(checked === true)}
                 />
                 {t('linkedAccountsSettings.includeInvite')}
               </label>
