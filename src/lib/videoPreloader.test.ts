@@ -83,8 +83,8 @@ describe('videoPreloader', () => {
     const signal = new AbortController().signal;
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
     await warmVideoUrls([rendition], signal);
-    // Selection must still see the rendition to consider alternate hosts.
-    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([rendition, original]);
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([original]);
+    expect(buildPlaybackUrls(original, [rendition], { isVineMigrated: true })).toEqual([rendition, original]);
     await warmVideoUrls([rendition, original], signal);
     await warmVideoUrls([original], signal);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -93,7 +93,7 @@ describe('videoPreloader', () => {
     await warmVideoUrls([rendition, original], signal);
     expect(fetch).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(1_001);
-    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([rendition, original]);
+    expect(buildPlaybackUrls(original, [rendition], { isVineMigrated: true })).toEqual([rendition, original]);
     await warmVideoUrls([rendition, original], signal);
     expect(fetch).toHaveBeenCalledTimes(4);
   });
@@ -104,11 +104,12 @@ describe('videoPreloader', () => {
     ['https://example.com/', '/720p.mp4', false],
   ] as const)('does not remember ambiguous misses for %s%s (redirected %s)', async (host, path, redirected) => {
     const original = 'https://media.divine.video/' + 'c'.repeat(64);
+    const rendition = original + '/720p.mp4';
     const url = host + 'c'.repeat(64) + path;
     vi.stubGlobal('fetch', vi.fn(async () => ({ status: 404, redirected, ok: false })));
     await warmVideoUrls([url, url], new AbortController().signal);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(buildPlaybackUrls(original)[0]).toBe(original + '/720p.mp4');
+    expect(buildPlaybackUrls(original, [rendition])).toEqual([rendition, original]);
   });
 
   it('revalidates stale cache entries after a miss expires', async () => {
@@ -126,12 +127,13 @@ describe('videoPreloader', () => {
     expect(isVideoUrlWarmed(url)).toBe(true);
   });
 
-  it('does not treat a differently cased path as the generated rendition', async () => {
+  it('does not treat a differently cased path as the advertised rendition', async () => {
     const original = 'https://media.divine.video/' + 'ea'.repeat(32);
+    const rendition = original + '/720p.mp4';
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
-    await warmVideoUrls([original + '/720P.MP4', original + '/720p.mp4'], new AbortController().signal);
+    await warmVideoUrls([original + '/720P.MP4', rendition], new AbortController().signal);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(buildPlaybackUrls(original)[0]).toBe(original + '/720p.mp4');
+    expect(buildPlaybackUrls(original, [rendition])).toEqual([rendition, original]);
   });
 
   it.each([202, 401, 403, 429, 503])('leaves playback and preloading alone after %s', async status => {
@@ -141,7 +143,7 @@ describe('videoPreloader', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
     await warmVideoUrls([rendition, rendition], signal);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(buildPlaybackUrls(original)).toEqual([rendition, original]);
+    expect(buildPlaybackUrls(original, [rendition])).toEqual([rendition, original]);
   });
 
   it('aborts an in-flight preload immediately when the active video starts buffering', async () => {
