@@ -12,7 +12,7 @@ const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
   mockRemove: vi.fn(),
   mockToast: vi.fn(),
-  state: { identities: [] as unknown[] },
+  state: { identities: [] as unknown[], metadata: undefined as { nip05: string } | undefined, nip05State: 'idle' },
 }));
 
 vi.mock('react-i18next', () => ({
@@ -20,7 +20,11 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: '0'.repeat(64) }, metadata: undefined }),
+  useCurrentUser: () => ({ user: { pubkey: '0'.repeat(64) }, metadata: state.metadata }),
+}));
+
+vi.mock('@/hooks/useNip05Validation', () => ({
+  useNip05Validation: () => ({ state: state.nip05State }),
 }));
 
 vi.mock('@/hooks/useToast', () => ({
@@ -62,6 +66,8 @@ beforeEach(() => {
   // jsdom has no scrollIntoView; Edit scrolls the form into view 100ms later.
   Element.prototype.scrollIntoView = vi.fn();
   state.identities = [];
+  state.metadata = undefined;
+  state.nip05State = 'idle';
   mockAdd.mockClear();
   mockRemove.mockReset();
   mockToast.mockClear();
@@ -548,6 +554,28 @@ describe('LinkedAccountsSettingsPage proof post', () => {
   it('keeps the English post left to right on right-to-left pages', () => {
     renderPage();
     expect(preview()).toHaveAttribute('dir', 'ltr');
+  });
+
+  it("links the creator's confirmed Divine address in the preview and the composer", async () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByText('Bluesky'));
+
+    const composer = screen.getByRole<HTMLAnchorElement>('link', { name: 'linkedAccountsSettings.postOnBluesky' });
+    expect(preview().textContent).toContain(`\n\nhttps://alice.divine.video\n\n${statement}`);
+    expect(new URL(composer.href).searchParams.get('text')).toBe(preview().textContent);
+  });
+
+  // The name may have been released, or belong to someone else by now.
+  it.each(['loading', 'invalid', 'idle'])('links the profile by its key while the Divine address is %s', (nip05State) => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = nip05State;
+    renderPage();
+
+    expect(preview().textContent).toContain(`\n\nhttps://divine.video/profile/${npub}\n\n${statement}`);
+    expect(preview().textContent).not.toContain('alice');
   });
 });
 

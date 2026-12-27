@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { proofStatement, useExternalIdentities, SUPPORTED_PLATFORMS, verifyIdentityClaim, type ExternalIdentity } from '@/hooks/useExternalIdentities';
+import { useNip05Validation } from '@/hooks/useNip05Validation';
 import { useAddIdentity, useRemoveIdentity } from '@/hooks/usePublishIdentity';
 import { API_CONFIG } from '@/config/api';
 import { getDivineNip05Info } from '@/lib/nip05Utils';
@@ -398,7 +399,9 @@ export default function LinkedAccountsSettingsPage() {
 
   const npub = user ? nip19.npubEncode(user.pubkey) : '';
   const selectedConfig = SUPPORTED_PLATFORMS[platform];
-  const divineInfo = metadata?.nip05 ? getDivineNip05Info(metadata.nip05) : null;
+  // The name in a profile is only a claim, so link it once it resolves to this key.
+  const { state: nip05State } = useNip05Validation(metadata?.nip05, user?.pubkey ?? '');
+  const divineInfo = metadata?.nip05 && nip05State === 'valid' ? getDivineNip05Info(metadata.nip05) : null;
   const profileLink = divineInfo?.href || `https://divine.video/profile/${npub}`;
   const statement = proofStatement(npub);
   const verificationText = includeInvite
