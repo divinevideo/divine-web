@@ -1860,3 +1860,14 @@ describe('search crawler pages', () => {
     expect(html).not.toContain(`/video/${videoId}`);
   });
 });
+
+it.each(['divine.video', 'alice.divine.video', 'dvines.org', 'alice.dvines.org'])('serves uncached signing time on %s', async host => {
+  const start = Date.now();
+  const response = await dispatch('/api/auth/time', host);
+  expect(response.status).toBe(204);
+  expectNotStorable(response);
+  expectHostVary(response);
+  const time = Number(response.headers.get('X-Divine-Time'));
+  expect(time).toBeGreaterThanOrEqual(start);
+  expect(time).toBeLessThanOrEqual(Date.now());
+});

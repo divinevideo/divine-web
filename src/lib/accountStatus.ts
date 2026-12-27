@@ -37,13 +37,9 @@ export async function fetchAccountEnforcement(
   fetchImpl: typeof fetch = fetch,
 ): Promise<'clear' | 'enforced'> {
   const url = new URL(`/api/users/${pubkey}/status`, apiUrl).toString();
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  const authorization = await Promise.race([
-    createNip98AuthHeader(signer, url, 'GET'),
-    new Promise<null>((resolve) => {
-      deadline = setTimeout(() => resolve(null), SIGNING_TIMEOUT_MS);
-    }),
-  ]).finally(() => clearTimeout(deadline));
+  const authorization = await createNip98AuthHeader(signer, url, 'GET', undefined, undefined, {
+    signal, signingTimeoutMs: SIGNING_TIMEOUT_MS,
+  });
   if (!authorization) throw new Error('Account status request could not be signed');
 
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
