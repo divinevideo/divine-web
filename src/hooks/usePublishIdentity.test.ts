@@ -42,6 +42,7 @@ vi.mock('@/lib/signInRevoke', async (importOriginal) => ({
 }));
 
 import { useAddIdentity, useRemoveIdentity } from './usePublishIdentity';
+import { useExternalIdentities } from './useExternalIdentities';
 import { getCachedVerification, setCachedVerification } from '@/lib/verificationCache';
 
 function newClient() {
@@ -169,9 +170,6 @@ describe('useAddIdentity', () => {
     }]);
     const queryClient = newClient();
     const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper(queryClient) });
-    await waitFor(() => {
-      expect(queryClient.getQueryData<unknown[]>(['external-identities', TEST_PUBKEY])).toHaveLength(5);
-    });
 
     await act(async () => {
       await result.current.mutateAsync({ platform: 'telegram', identity: '12345', proof: 'channel/1' });
@@ -192,9 +190,6 @@ describe('useAddIdentity', () => {
     }]);
     const queryClient = newClient();
     const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper(queryClient) });
-    await waitFor(() => {
-      expect(queryClient.getQueryData<unknown[]>(['external-identities', TEST_PUBKEY])).toHaveLength(2);
-    });
 
     await act(async () => {
       await result.current.mutateAsync({
@@ -248,10 +243,6 @@ describe('useAddIdentity', () => {
       { wrapper: createWrapper() },
     );
 
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
 
     await act(async () => {
       await result.current.mutateAsync({
@@ -275,10 +266,6 @@ describe('useAddIdentity', () => {
       sig: 'sig1',
     }]);
     const hook = renderHook(() => useAddIdentity(), { wrapper: createWrapper() });
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
     return hook;
   }
 
@@ -549,6 +536,156 @@ describe('useAddIdentity list timestamp', () => {
   });
 });
 
+// The verifier page publishes its own kind 10011 list from another tab, so the
+// list this tab loaded can be older than the one it is about to replace.
+describe('publishing over a list that changed in another tab', () => {
+  const list = (created_at: number, tags: string[][]) => ({
+    id: `list-${created_at}`, kind: 10011, pubkey: TEST_PUBKEY, created_at, content: '', sig: 'sig', tags,
+  });
+  const MASTODON = ['i', 'mastodon:example.social/@alice', '123'];
+  const BLUESKY = ['i', 'bluesky:alice.bsky.social', 'oauth'];
+  const loaded = list(1_700_000_000, [MASTODON]);
+  const linkedElsewhere = list(1_700_000_100, [MASTODON, BLUESKY]);
+  let client: QueryClient;
+
+  beforeEach(async () => {
+    resetAddMocks();
+    client = newClient();
+    mockNostrQuery.mockResolvedValue([loaded]);
+    const { result } = renderHook(() => useExternalIdentities(TEST_PUBKEY), { wrapper: createWrapper(client) });
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+  });
+
+  it('keeps an account linked in another tab when adding one', async () => {
+    mockNostrQuery.mockResolvedValue([linkedElsewhere]);
+    const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+    });
+
+    expect(mockSignEvent.mock.calls[0][0].tags).toEqual([MASTODON, BLUESKY, ['i', 'github:alice', 'abc123']]);
+  });
+
+  it('keeps an account linked in another tab when removing one', async () => {
+    mockNostrQuery.mockResolvedValue([linkedElsewhere]);
+    const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ platform: 'mastodon', identity: 'example.social/@alice' });
+    });
+
+    expect(mockSignEvent.mock.calls[0][0].tags).toEqual([BLUESKY]);
+  });
+
+  it.each([
+    ['no relay answers the re-read', []],
+    ['a relay answers with an older list', [list(1_600_000_000, [])]],
+  ])('keeps the loaded accounts when %s', async (_label, answer) => {
+    mockNostrQuery.mockResolvedValue(answer);
+    const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+    });
+
+    expect(mockSignEvent.mock.calls[0][0].tags).toEqual([MASTODON, ['i', 'github:alice', 'abc123']]);
+  });
+});
+
+describe('changes made close together', () => {
+  const GITHUB = ['i', 'github:alice', 'abc123'];
+  const TELEGRAM = ['i', 'telegram:12345', 'channel/1'];
+  const BLUESKY = ['i', 'bluesky:alice.bsky.social', 'oauth'];
+  const relayHolds = (...tags: string[][]) => mockNostrQuery.mockResolvedValue([{
+    id: 'existing', kind: 10011, pubkey: TEST_PUBKEY, created_at: 1_700_000_000, content: '', sig: 'sig', tags,
+  }]);
+  const publishedTags = () => mockSignEvent.mock.calls.map(([event]) => event.tags);
+
+  beforeEach(() => {
+    resetAddMocks();
+    mockRevoke.mockResolvedValue({ revoked: true });
+  });
+
+  it('keeps the first account when the relay has not indexed it before the second is added', async () => {
+    relayHolds();
+    const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await result.current.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+      await result.current.mutateAsync({ platform: 'telegram', identity: '12345', proof: 'channel/1' });
+    });
+
+    expect(publishedTags()).toEqual([[GITHUB], [GITHUB, TELEGRAM]]);
+  });
+
+  it('remembers an account it read before a failed publish, even if the next read gets no answer', async () => {
+    const client = newClient();
+    relayHolds(TELEGRAM);
+    const page = renderHook(
+      () => ({ list: useExternalIdentities(TEST_PUBKEY), add: useAddIdentity() }),
+      { wrapper: createWrapper(client) },
+    );
+    await waitFor(() => expect(page.result.current.list.data).toHaveLength(1));
+    const addGitHub = () => page.result.current.add.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+
+    relayHolds(TELEGRAM, BLUESKY);
+    mockNostrEvent.mockRejectedValueOnce(new Error('relay down'));
+    await act(async () => { await expect(addGitHub()).rejects.toThrow('relay down'); });
+    mockNostrQuery.mockResolvedValue([]);
+    await act(async () => { await addGitHub(); });
+
+    expect(publishedTags()[1]).toEqual([TELEGRAM, BLUESKY, GITHUB]);
+  });
+
+  it('still reads the current list when the page is closed right after the change', async () => {
+    const client = newClient();
+    relayHolds(TELEGRAM);
+    const page = renderHook(
+      () => ({ list: useExternalIdentities(TEST_PUBKEY), add: useAddIdentity() }),
+      { wrapper: createWrapper(client) },
+    );
+    await waitFor(() => expect(page.result.current.list.data).toHaveLength(1));
+    let answer!: (events: unknown[]) => void;
+    mockNostrQuery.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+
+    await act(async () => {
+      const adding = page.result.current.add.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+      await new Promise((r) => setTimeout(r, 0));
+      page.unmount();
+      answer([{
+        id: 'newer', kind: 10011, pubkey: TEST_PUBKEY, created_at: 1_700_000_100, content: '', sig: 'sig',
+        tags: [TELEGRAM, BLUESKY],
+      }]);
+      await adding;
+    });
+
+    expect(publishedTags()).toEqual([[TELEGRAM, BLUESKY, GITHUB]]);
+  });
+});
+
+it('waits for the list instead of replacing it when an account is added while it loads', async () => {
+  resetAddMocks();
+  let answer!: (events: unknown[]) => void;
+  mockNostrQuery.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper() });
+
+  await act(async () => {
+    const adding = result.current.mutateAsync({ platform: 'github', identity: 'alice', proof: 'abc123' });
+    await new Promise((r) => setTimeout(r, 0));
+    answer([{
+      id: 'existing', kind: 10011, pubkey: TEST_PUBKEY, created_at: 1_700_000_000, content: '', sig: 'sig',
+      tags: [['i', 'telegram:12345', 'channel/1']],
+    }]);
+    await adding;
+  });
+
+  expect(mockSignEvent.mock.calls[0][0].tags).toEqual([
+    ['i', 'telegram:12345', 'channel/1'],
+    ['i', 'github:alice', 'abc123'],
+  ]);
+});
+
 describe('useRemoveIdentity', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -583,10 +720,6 @@ describe('useRemoveIdentity', () => {
       { wrapper: createWrapper() },
     );
 
-    // Wait for internal useExternalIdentities query to resolve
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    // Allow React Query to populate data
-    await new Promise((r) => setTimeout(r, 50));
 
     await act(async () => {
       await result.current.mutateAsync({
@@ -611,9 +744,6 @@ describe('useRemoveIdentity', () => {
     }]);
     const queryClient = newClient();
     const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper(queryClient) });
-    await waitFor(() => {
-      expect(queryClient.getQueryData<unknown[]>(['external-identities', TEST_PUBKEY])).toHaveLength(3);
-    });
 
     await act(async () => {
       await result.current.mutateAsync({ platform: 'github', identity: 'semisol' });
@@ -636,10 +766,6 @@ describe('useRemoveIdentity', () => {
       sig: 'sig1',
     }]);
     const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper() });
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
 
     await act(async () => {
       await result.current.mutateAsync({ platform: 'github', identity: 'alice' });
@@ -664,8 +790,6 @@ describe('useRemoveIdentity', () => {
       { wrapper: createWrapper() },
     );
 
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 50));
 
     await act(async () => {
       await result.current.mutateAsync({
@@ -690,11 +814,6 @@ describe('useRemoveIdentity', () => {
       sig: 'sig1',
     }]);
     const hook = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper() });
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    // Let the identities query settle inside act so it does not warn
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
     return hook;
   }
 
@@ -788,10 +907,6 @@ describe('useRemoveIdentity', () => {
       sig: 'sig1',
     }]);
     const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper() });
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
 
     let removed!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
     await act(async () => {
@@ -817,10 +932,6 @@ describe('useRemoveIdentity', () => {
         sig: 'sig1',
       }]);
       const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper() });
-      await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 50));
-      });
 
       let removed!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
       await act(async () => {
@@ -845,10 +956,6 @@ describe('useRemoveIdentity', () => {
       sig: 'sig1',
     }]);
     const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper() });
-    await waitFor(() => expect(mockNostrQuery).toHaveBeenCalled());
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
 
     let removed!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
     await act(async () => {

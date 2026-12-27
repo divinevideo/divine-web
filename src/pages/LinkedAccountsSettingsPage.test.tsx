@@ -11,7 +11,7 @@ const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
   mockRemove: vi.fn(),
   mockToast: vi.fn(),
-  state: { identities: [] as unknown[] },
+  state: { identities: [] as unknown[], adding: false, removing: false },
 }));
 
 vi.mock('react-i18next', () => ({
@@ -30,8 +30,8 @@ vi.mock('@/hooks/useToast', () => ({
 }));
 
 vi.mock('@/hooks/usePublishIdentity', () => ({
-  useAddIdentity: () => ({ mutateAsync: mockAdd, isPending: false }),
-  useRemoveIdentity: () => ({ mutateAsync: mockRemove, isPending: false }),
+  useAddIdentity: () => ({ mutateAsync: mockAdd, isPending: state.adding }),
+  useRemoveIdentity: () => ({ mutateAsync: mockRemove, isPending: state.removing }),
 }));
 
 vi.mock('@/hooks/useExternalIdentities', async (importOriginal) => {
@@ -44,6 +44,7 @@ vi.mock('@/hooks/useExternalIdentities', async (importOriginal) => {
   };
 });
 
+const GIST_PLACEHOLDER = 'https://gist.github.com/you/abc123';
 const MESSAGE_LINK =
   'https://discord.com/channels/1234567890123456789/9876543210987654321/1111222233334444555';
 
@@ -64,6 +65,8 @@ beforeEach(() => {
   // jsdom has no scrollIntoView; Edit scrolls the form into view 100ms later.
   Element.prototype.scrollIntoView = vi.fn();
   state.identities = [];
+  state.adding = false;
+  state.removing = false;
   mockAdd.mockClear();
   mockRemove.mockReset();
   mockToast.mockClear();
@@ -320,7 +323,6 @@ describe('LinkedAccountsSettingsPage YouTube flow', () => {
 });
 
 describe('LinkedAccountsSettingsPage accounts named by their proof link', () => {
-  const GIST_PLACEHOLDER = 'https://gist.github.com/you/abc123';
 
   it('publishes the account a pasted link names', async () => {
     const user = userEvent.setup();
@@ -511,6 +513,18 @@ it('asks for a proof link instead of offering the sign-in marker as one', async 
 
   expect(screen.getByPlaceholderText('https://bsky.app/profile/you/post/abc123')).toHaveValue('');
   expect(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i })).toBeDisabled();
+});
+
+it.each(['adding', 'removing'] as const)('holds every other change while %s, since each replaces the whole list', async (change) => {
+  const user = userEvent.setup();
+  state.identities = [BLUESKY_ROW, { ...BLUESKY_ROW, platform: 'github', identity: 'alice', proof: 'abc' }];
+  state[change] = true;
+  renderPage();
+
+  await user.type(screen.getByPlaceholderText(GIST_PLACEHOLDER), 'https://gist.github.com/bob/0a1b2c');
+
+  for (const button of screen.getAllByTitle('linkedAccountsSettings.removeTooltip')) expect(button).toBeDisabled();
+  expect(screen.getByRole('button', { name: /linkedAccountsSettings.(linkAccountButton|publishing)/i })).toBeDisabled();
 });
 
 describe('LinkedAccountsSettingsPage unlinking', () => {

@@ -320,12 +320,14 @@ function LinkedAccountItem({
   onRemove,
   onEdit,
   removing,
+  disabled,
 }: {
   identity: ExternalIdentity;
   pubkey: string;
   onRemove: () => void;
   onEdit: () => void;
   removing: boolean;
+  disabled: boolean;
 }) {
   const { t } = useTranslation();
   const config = SUPPORTED_PLATFORMS[identity.platform];
@@ -373,7 +375,7 @@ function LinkedAccountItem({
             <Pencil className="h-4 w-4" />
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={onRemove} disabled={removing} title={t('linkedAccountsSettings.removeTooltip')}>
+        <Button variant="ghost" size="sm" onClick={onRemove} disabled={disabled} title={t('linkedAccountsSettings.removeTooltip')}>
           {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
         </Button>
       </div>
@@ -387,6 +389,9 @@ export default function LinkedAccountsSettingsPage() {
   const { data: identities = [], isLoading } = useExternalIdentities(user?.pubkey);
   const addIdentity = useAddIdentity();
   const removeIdentity = useRemoveIdentity();
+  // Each change replaces the whole list, so one started before another has
+  // finished would undo it.
+  const changing = addIdentity.isPending || removeIdentity.isPending;
   const { toast } = useToast();
 
   const [platform, setPlatform] = useState('github');
@@ -643,6 +648,7 @@ export default function LinkedAccountsSettingsPage() {
                   onRemove={() => handleRemove(id)}
                   onEdit={() => handleEdit(id)}
                   removing={removingKey === `${id.platform}:${id.identity}`}
+                  disabled={changing}
                 />
               ))}
             </div>
@@ -786,7 +792,7 @@ export default function LinkedAccountsSettingsPage() {
               disabled={
                 !proof.trim()
                 || ((platform === 'discord' || platform === 'youtube') && !identity.trim())
-                || addIdentity.isPending
+                || changing
               }
               className="w-full"
             >
