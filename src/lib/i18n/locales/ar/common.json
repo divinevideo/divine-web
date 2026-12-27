@@ -828,8 +828,6 @@
     "confirmDetail": "سجّل الدخول لإثبات ملكية الحساب. تشمل عضوية Supporter خدمة Divine Confirmation. يمكنك أيضًا نشر إثبات مجاني أدناه على المنصات التي تدعم ذلك.",
     "loginTitle": "إدارة تسجيل الدخول إلى Divine",
     "loginDetail": "راجع خيارات تسجيل الدخول واسترداد الحساب.",
-    "subheadingPrefix": "تحقق من هويتك عبر المنصات باستخدام",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_zero": "حساباتك المرتبطة ({{count}})",
     "yourLinkedAccountsTitle_one": "حساباتك المرتبطة ({{count}})",
     "yourLinkedAccountsTitle_two": "حساباتك المرتبطة ({{count}})",

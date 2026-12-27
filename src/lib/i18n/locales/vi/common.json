@@ -780,8 +780,6 @@
     "confirmDetail": "Đăng nhập để chứng minh bạn sở hữu tài khoản. Gói Supporter bao gồm Divine Confirmation. Nếu nền tảng hỗ trợ, bạn cũng có thể đăng bài xác minh miễn phí bên dưới.",
     "loginTitle": "Quản lý đăng nhập Divine",
     "loginDetail": "Xem các tùy chọn đăng nhập và khôi phục tài khoản.",
-    "subheadingPrefix": "Xác minh danh tính của bạn trên các nền tảng bằng",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Tài khoản liên kết của bạn ({{count}})",
     "yourLinkedAccountsTitle_other": "Tài khoản liên kết của bạn ({{count}})",
     "yourLinkedAccountsDescription": "Các tài khoản liên kết với danh tính Nostr của bạn",

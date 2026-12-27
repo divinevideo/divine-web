@@ -794,8 +794,6 @@
     "confirmDetail": "Zaloguj się, by potwierdzić, że to Twoje konto. Supporter obejmuje Divine Confirmation. Jeśli platforma na to pozwala, możesz też bezpłatnie opublikować post weryfikacyjny poniżej.",
     "loginTitle": "Zarządzaj logowaniem do Divine",
     "loginDetail": "Sprawdź opcje logowania i odzyskiwania konta.",
-    "subheadingPrefix": "Zweryfikuj swoją tożsamość na innych platformach przy pomocy",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Twoje połączone konta ({{count}})",
     "yourLinkedAccountsTitle_other": "Twoje połączone konta ({{count}})",
     "yourLinkedAccountsDescription": "Konta powiązane z twoją tożsamością Nostr",

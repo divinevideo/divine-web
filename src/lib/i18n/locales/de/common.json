@@ -780,8 +780,6 @@
     "confirmDetail": "Melde dich an, um dein Konto zu bestätigen. Supporter enthält Divine Confirmation. Wo verfügbar, kannst du unten auch kostenlos einen Nachweis posten.",
     "loginTitle": "Divine-Anmeldung verwalten",
     "loginDetail": "Prüfe deine Optionen für Anmeldung und Kontowiederherstellung.",
-    "subheadingPrefix": "Verifiziere deine Identität plattformübergreifend mit",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Deine verknüpften Accounts ({{count}})",
     "yourLinkedAccountsTitle_other": "Deine verknüpften Accounts ({{count}})",
     "yourLinkedAccountsDescription": "Mit deiner Nostr-Identität verknüpfte Accounts",

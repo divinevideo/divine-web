@@ -780,8 +780,6 @@
     "confirmDetail": "Log masuk untuk membuktikan akaun itu milik anda. Divine Confirmation disertakan dalam Supporter. Jika tersedia, anda juga boleh menyiarkan bukti percuma di bawah.",
     "loginTitle": "Urus log masuk Divine",
     "loginDetail": "Semak pilihan log masuk dan pemulihan akaun.",
-    "subheadingPrefix": "Sahkan identiti anda merentasi platform menggunakan",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Akaun Terpaut Anda ({{count}})",
     "yourLinkedAccountsTitle_other": "Akaun Terpaut Anda ({{count}})",
     "yourLinkedAccountsDescription": "Akaun yang dipautkan ke identiti Nostr anda",

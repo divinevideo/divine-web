@@ -780,8 +780,6 @@
     "confirmDetail": "Log in om te bewijzen dat het account van jou is. Supporter omvat Divine Confirmation. Waar mogelijk kun je hieronder ook gratis een bewijsbericht plaatsen.",
     "loginTitle": "Inloggen bij Divine beheren",
     "loginDetail": "Bekijk je opties voor inloggen en accountherstel.",
-    "subheadingPrefix": "Verifieer je identiteit op verschillende platforms via",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Je gekoppelde accounts ({{count}})",
     "yourLinkedAccountsTitle_other": "Je gekoppelde accounts ({{count}})",
     "yourLinkedAccountsDescription": "Accounts gekoppeld aan je Nostr-identiteit",

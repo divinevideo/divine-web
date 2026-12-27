@@ -780,8 +780,6 @@
     "confirmDetail": "登录以证明你拥有该账号。Supporter 包含 Divine Confirmation。对于支持的平台，你也可以在下方免费发布验证帖。",
     "loginTitle": "管理 Divine 登录",
     "loginDetail": "查看登录和账号恢复选项。",
-    "subheadingPrefix": "跨平台验证你的身份，通过",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "你关联的账号（{{count}}）",
     "yourLinkedAccountsTitle_other": "你关联的账号（{{count}}）",
     "yourLinkedAccountsDescription": "关联到你的 Nostr 身份的账号",

@@ -787,8 +787,6 @@
     "confirmDetail": "Accedi per dimostrare che l’account è tuo. Supporter include Divine Confirmation. Dove disponibile, puoi anche pubblicare una prova gratuita qui sotto.",
     "loginTitle": "Gestisci l’accesso a Divine",
     "loginDetail": "Controlla le opzioni di accesso e recupero.",
-    "subheadingPrefix": "Verifica la tua identità su altre piattaforme usando",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "I tuoi account collegati ({{count}})",
     "yourLinkedAccountsTitle_other": "I tuoi account collegati ({{count}})",
     "yourLinkedAccountsDescription": "Account collegati alla tua identità Nostr",

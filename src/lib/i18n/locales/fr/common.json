@@ -787,8 +787,6 @@
     "confirmDetail": "Connecte-toi pour prouver que le compte t’appartient. Divine Confirmation est inclus dans Supporter. Si la plateforme le permet, tu peux aussi publier une preuve gratuite ci-dessous.",
     "loginTitle": "Gère ta connexion à Divine",
     "loginDetail": "Consulte les options de connexion et de récupération de compte.",
-    "subheadingPrefix": "Vérifie ton identité sur d'autres plateformes en utilisant",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Tes comptes liés ({{count}})",
     "yourLinkedAccountsTitle_other": "Tes comptes liés ({{count}})",
     "yourLinkedAccountsDescription": "Comptes liés à ton identité Nostr",

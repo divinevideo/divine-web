@@ -780,8 +780,6 @@
     "confirmDetail": "ログインして自分のアカウントであることを証明します。Supporter には Divine Confirmation が含まれます。対応サービスでは以下から無料の証明投稿もできます。",
     "loginTitle": "Divine のログイン設定",
     "loginDetail": "ログインとアカウント復旧の方法を確認します。",
-    "subheadingPrefix": "次の方法で複数プラットフォームの本人確認を行います：",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "あなたの連携アカウント（{{count}}）",
     "yourLinkedAccountsTitle_other": "あなたの連携アカウント（{{count}}）",
     "yourLinkedAccountsDescription": "Nostr IDに連携されたアカウント",

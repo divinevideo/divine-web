@@ -780,8 +780,6 @@
     "confirmDetail": "Logga in för att visa att kontot är ditt. Divine Confirmation ingår i Supporter. Där det går kan du också publicera ett bevis gratis nedan.",
     "loginTitle": "Hantera inloggning på Divine",
     "loginDetail": "Se dina alternativ för inloggning och kontoåterställning.",
-    "subheadingPrefix": "Verifiera din identitet över plattformar med",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Dina länkade konton ({{count}})",
     "yourLinkedAccountsTitle_other": "Dina länkade konton ({{count}})",
     "yourLinkedAccountsDescription": "Konton länkade till din Nostr-identitet",

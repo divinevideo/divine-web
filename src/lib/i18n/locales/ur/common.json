@@ -780,8 +780,6 @@
     "confirmDetail": "اکاؤنٹ کی ملکیت ثابت کرنے کے لیے سائن ان کریں۔ Supporter میں Divine Confirmation شامل ہے۔ جہاں دستیاب ہو، آپ نیچے مفت تصدیقی پوسٹ بھی شائع کر سکتے ہیں۔",
     "loginTitle": "Divine میں سائن ان کا انتظام کریں",
     "loginDetail": "سائن ان اور اکاؤنٹ کی بازیابی کے اختیارات دیکھیں۔",
-    "subheadingPrefix": "مختلف پلیٹ فارمز پر اپنی شناخت تصدیق کریں بذریعہ",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "آپ کا منسلک اکاؤنٹ ({{count}})",
     "yourLinkedAccountsTitle_other": "آپ کے منسلک اکاؤنٹس ({{count}})",
     "yourLinkedAccountsDescription": "آپ کی Nostr شناخت سے منسلک اکاؤنٹس",

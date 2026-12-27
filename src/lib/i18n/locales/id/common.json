@@ -780,8 +780,6 @@
     "confirmDetail": "Masuk untuk membuktikan kepemilikan akun. Divine Confirmation termasuk dalam Supporter. Jika tersedia, kamu juga bisa memposting bukti gratis di bawah.",
     "loginTitle": "Kelola akses masuk Divine",
     "loginDetail": "Lihat opsi masuk dan pemulihan akun.",
-    "subheadingPrefix": "Verifikasi identitas kamu di berbagai platform menggunakan",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Akun Tertaut Kamu ({{count}})",
     "yourLinkedAccountsTitle_other": "Akun Tertaut Kamu ({{count}})",
     "yourLinkedAccountsDescription": "Akun yang ditautkan ke identitas Nostr kamu",

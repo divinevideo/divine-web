@@ -787,8 +787,6 @@
     "confirmDetail": "Inicia sesión para demostrar que controlas la cuenta. Supporter incluye Divine Confirmation. Si la plataforma lo permite, también puedes publicar una prueba gratis abajo.",
     "loginTitle": "Gestiona el acceso a Divine",
     "loginDetail": "Revisa las opciones de inicio de sesión y recuperación.",
-    "subheadingPrefix": "Verifica tu identidad en distintas plataformas usando",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Tus cuentas vinculadas ({{count}})",
     "yourLinkedAccountsTitle_other": "Tus cuentas vinculadas ({{count}})",
     "yourLinkedAccountsDescription": "Cuentas vinculadas a tu identidad Nostr",

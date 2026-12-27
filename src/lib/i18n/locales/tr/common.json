@@ -780,8 +780,6 @@
     "confirmDetail": "Hesabın sana ait olduğunu göstermek için oturum aç. Divine Confirmation, Supporter üyeliğine dahildir. Desteklenen platformlarda aşağıdan ücretsiz doğrulama gönderisi de paylaşabilirsin.",
     "loginTitle": "Divine oturum açma ayarlarını yönet",
     "loginDetail": "Oturum açma ve hesap kurtarma seçeneklerini incele.",
-    "subheadingPrefix": "Platformlar arasında kimliğini şununla doğrula:",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Bağlı Hesapların ({{count}})",
     "yourLinkedAccountsTitle_other": "Bağlı Hesapların ({{count}})",
     "yourLinkedAccountsDescription": "Nostr kimliğine bağlı hesaplar",

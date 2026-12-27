@@ -780,8 +780,6 @@
     "confirmDetail": "Mag-sign in para patunayang iyo ang account. Kasama sa Supporter ang Divine Confirmation. Kung available, puwede ka ring mag-post ng libreng patunay sa ibaba.",
     "loginTitle": "Pamahalaan ang pag-sign in sa Divine",
     "loginDetail": "Tingnan ang mga opsyon sa pag-sign in at pagbawi ng account.",
-    "subheadingPrefix": "I-verify ang iyong identity sa iba't ibang platform gamit ang",
-    "nip39": "NIP-39",
     "yourLinkedAccountsTitle_one": "Iyong Mga Linked Account ({{count}})",
     "yourLinkedAccountsTitle_other": "Iyong Mga Linked Account ({{count}})",
     "yourLinkedAccountsDescription": "Mga account na naka-link sa iyong Nostr identity",
