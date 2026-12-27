@@ -144,8 +144,8 @@ export function useVideoPrefetch(
     const nextVideos = activeIndex === -1
       ? []
       : videos.slice(activeIndex + 1, activeIndex + 1 + prefetchCount);
-    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, discoveries);
-    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoUrls) };
+    const { imageUrls, videoCandidates } = collectPrefetchUrls(nextVideos, discoveries);
+    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoCandidates) };
   }, [activeVideoId, discoveries, prefetchCount, videos]);
 
   useEffect(() => {
