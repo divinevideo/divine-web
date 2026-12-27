@@ -547,7 +547,7 @@ export async function fetchUserVideos(
   pubkey: string,
   options: FunnelcakeFetchOptions = {}
 ): Promise<FunnelcakeResponse> {
-  const { limit = 20, before, offset, sort, signal } = options;
+  const { limit = 20, before, offset, sort, view, signal } = options;
 
   const endpoint = API_CONFIG.funnelcake.endpoints.userVideos.replace('{pubkey}', pubkey);
 
@@ -560,6 +560,7 @@ export async function fetchUserVideos(
     limit,
     offset: currentOffset || undefined, // omit if 0
     sort: sort || undefined,
+    view: view || undefined,
   };
 
   // API returns array directly, wrap it in expected format
@@ -837,11 +838,11 @@ export async function fetchClassicViners(
   limit: number = 20,
   signal?: AbortSignal
 ): Promise<FunnelcakeViner[]> {
-  // API returns array directly
+  // Backed by the pre-aggregated /api/users/top archive ranking endpoint.
   return funnelcakeRequest<FunnelcakeViner[]>(
     apiUrl,
-    API_CONFIG.funnelcake.endpoints.viners,
-    { limit },
+    API_CONFIG.funnelcake.endpoints.topCreators,
+    { limit, platform: 'vine' },
     signal
   );
 }
@@ -1205,11 +1206,13 @@ interface FunnelcakeUserResponse {
   };
   stats: {
     video_count: number;
+    first_activity?: string;
   };
   engagement: {
     total_reactions: number;
     total_loops?: number;
     total_views?: number;
+    archived_loops?: number;
   };
 }
 
@@ -1230,10 +1233,12 @@ export interface FunnelcakeProfile {
   website?: string;
   // Stats
   video_count?: number;
+  first_activity?: string;
   follower_count?: number;
   following_count?: number;
   total_loops?: number;
   total_views?: number;
+  archived_loops?: number;
   total_reactions?: number;
 }
 
@@ -1284,11 +1289,13 @@ export async function fetchUserProfile(
       website: response.profile?.website,
       // Stats
       video_count: response.stats?.video_count,
+      first_activity: response.stats?.first_activity,
       follower_count: response.social?.follower_count,
       following_count: response.social?.following_count,
       total_reactions: response.engagement?.total_reactions,
       total_loops: response.engagement?.total_loops,
       total_views: response.engagement?.total_views,
+      archived_loops: response.engagement?.archived_loops,
     };
 
     debugLog(`[FunnelcakeClient] Got profile:`, profile);
@@ -1845,6 +1852,7 @@ export async function fetchUserCollabs(
     sort?: 'recent' | 'popular' | 'likes' | 'comments' | 'published';
     limit?: number;
     offset?: number;
+    view?: 'compact';
     signal?: AbortSignal;
     apiUrl?: string;
   } = {},
@@ -1857,6 +1865,7 @@ export async function fetchUserCollabs(
       sort: options.sort ?? 'recent',
       limit: options.limit ?? 50,
       offset: options.offset ?? 0,
+      view: options.view || undefined,
     },
     options.signal,
   );

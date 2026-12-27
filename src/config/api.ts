@@ -181,6 +181,7 @@ export const API_CONFIG = {
       userFollowing: '/api/users/{pubkey}/following',
       userRecommendations: '/api/users/{pubkey}/recommendations',
       userAnalytics: '/api/users/{pubkey}/analytics',
+      topCreators: '/api/users/top',
       videoStats: '/api/videos/{eventId}/stats',
       videoZaps: '/api/videos/{id}/zaps',
       eventById: '/api/event/{id}',

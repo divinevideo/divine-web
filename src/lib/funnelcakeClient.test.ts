@@ -2116,4 +2116,73 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(3);
     });
   });
+
+  describe('fast-path profile, compact user videos, and top creators', () => {
+    it('preserves first_activity and archived_loops in fetchUserProfile', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          pubkey: TEST_PUBKEY,
+          profile: { name: 'viner' },
+          social: { follower_count: 10, following_count: 5 },
+          stats: { video_count: 42, first_activity: '2013-04-04T12:25:17Z' },
+          engagement: {
+            total_reactions: 99,
+            total_views: 5000,
+            total_loops: 3200.5,
+            archived_loops: 8129352476,
+          },
+        }),
+      } as Response);
+
+      const profile = await fetchUserProfile(API_URL, TEST_PUBKEY);
+
+      expect(profile?.first_activity).toBe('2013-04-04T12:25:17Z');
+      expect(profile?.archived_loops).toBe(8129352476);
+      expect(profile?.total_views).toBe(5000);
+      expect(profile?.total_loops).toBe(3200.5);
+    });
+
+    it('passes view=compact on fetchUserVideos and fetchUserCollabs when requested', async () => {
+      const { fetchUserVideos, fetchUserCollabs } = await import('./funnelcakeClient');
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({ ok: true, json: async () => [] } as Response)
+        .mockResolvedValueOnce({ ok: true, json: async () => [] } as Response);
+
+      await fetchUserVideos(API_URL, TEST_PUBKEY, { limit: 50, view: 'compact' });
+      await fetchUserCollabs(TEST_PUBKEY, { apiUrl: API_URL, limit: 25, view: 'compact' });
+
+      expect(vi.mocked(global.fetch).mock.calls[0]?.[0]).toBe(
+        `${API_URL}/api/users/${TEST_PUBKEY}/videos?limit=50&view=compact`,
+      );
+      expect(vi.mocked(global.fetch).mock.calls[1]?.[0]).toBe(
+        `${API_URL}/api/users/${TEST_PUBKEY}/collabs?sort=recent&limit=25&offset=0&view=compact`,
+      );
+    });
+
+    it('routes fetchClassicViners to /api/users/top?platform=vine', async () => {
+      const { fetchClassicViners } = await import('./funnelcakeClient');
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ([
+          {
+            pubkey: TEST_PUBKEY,
+            name: 'Top Viner',
+            picture: 'https://example.com/a.jpg',
+            total_loops: 1000000,
+            video_count: 50,
+            platform: 'vine',
+          },
+        ]),
+      } as Response);
+
+      const viners = await fetchClassicViners(API_URL, 20);
+
+      expect(vi.mocked(global.fetch).mock.calls[0]?.[0]).toBe(
+        `${API_URL}/api/users/top?limit=20&platform=vine`,
+      );
+      expect(viners).toHaveLength(1);
+      expect(viners[0]?.platform).toBe('vine');
+    });
+  });
 });

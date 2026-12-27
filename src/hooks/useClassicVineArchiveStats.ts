@@ -8,9 +8,15 @@ export interface ClassicVineArchiveStats {
   originalLoopCount: number;
 }
 
-export function useClassicVineArchiveStats(pubkey: string, enabled: boolean = true) {
+export function useClassicVineArchiveStats(
+  pubkey: string,
+  enabled: boolean = true,
+  options: { compact?: boolean } = {},
+) {
+  const { compact = false } = options;
+
   return useQuery({
-    queryKey: ['classic-vine-archive-stats', pubkey],
+    queryKey: ['classic-vine-archive-stats', pubkey, compact],
     enabled: enabled && !!pubkey,
     queryFn: async ({ signal }): Promise<ClassicVineArchiveStats> => {
       let offset = 0;
@@ -22,6 +28,7 @@ export function useClassicVineArchiveStats(pubkey: string, enabled: boolean = tr
         const response = await fetchUserVideos(API_CONFIG.funnelcake.baseUrl, pubkey, {
           limit: 100,
           offset,
+          view: compact ? 'compact' : undefined,
           signal,
         });
 

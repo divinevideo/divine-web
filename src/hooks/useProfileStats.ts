@@ -59,16 +59,19 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
         try {
           debugLog(`[useProfileStats] Using Funnelcake REST API for ${pubkey}`);
 
-          // Fetch profile and loop stats in parallel. Loop stats come from the
-          // leaderboard, which answers to the feeds breaker.
-          const [profile, loopStats] = await Promise.all([
-            fetchUserProfile(apiUrl, pubkey, signal),
-            isFunnelcakeAvailable(apiUrl, 'feeds')
-              ? fetchUserLoopStats(apiUrl, pubkey, signal)
-              : Promise.resolve(null),
-          ]);
+          // Fetch profile first — GET /api/users/{pubkey} already returns
+          // engagement.total_views and engagement.total_loops. Only fall back
+          // to scanning the 500-entry creator leaderboard when those fields are
+          // absent on an older backend.
+          const profile = await fetchUserProfile(apiUrl, pubkey, signal);
 
           if (profile) {
+            const hasProfileLoopStats =
+              profile.total_views != null || profile.total_loops != null;
+            const loopStats = !hasProfileLoopStats && isFunnelcakeAvailable(apiUrl, 'feeds')
+              ? await fetchUserLoopStats(apiUrl, pubkey, signal)
+              : null;
+
             // Get total reactions from videos if available, otherwise use API
             let totalReactions = 0;
             if (videos && videos.length > 0) {
@@ -77,16 +80,36 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
               totalReactions = profile.total_reactions || 0;
             }
 
+            const firstActivityMs = profile.first_activity
+              ? Date.parse(profile.first_activity)
+              : Number.NaN;
+            const joinedDate = Number.isFinite(firstActivityMs) && firstActivityMs > 0
+              ? new Date(firstActivityMs)
+              : null;
+
+            const totalViews = profile.total_views ?? loopStats?.views ?? 0;
+            const totalLoops = Math.round(profile.total_loops ?? loopStats?.loops ?? 0);
+            const archivedLoops =
+              typeof profile.archived_loops === 'number'
+              && Number.isFinite(profile.archived_loops)
+              && profile.archived_loops > 0
+                ? Math.floor(profile.archived_loops)
+                : undefined;
+
+            const resolvedOriginalLoopCount = archivedLoops !== undefined
+              ? Math.max(archivedLoops, originalLoopCount)
+              : (isClassicViner ? originalLoopCount : undefined);
+
             const stats: ProfileStats = {
               videosCount,
-              totalViews: loopStats?.views || 0,
-              totalLoops: Math.round(loopStats?.loops || 0),
+              totalViews,
+              totalLoops,
               totalReactions,
-              joinedDate: null, // REST API doesn't provide this yet
+              joinedDate,
               followersCount: profile.follower_count || 0,
               followingCount: profile.following_count || 0,
-              originalLoopCount: isClassicViner ? originalLoopCount : undefined,
-              isClassicViner,
+              originalLoopCount: resolvedOriginalLoopCount,
+              isClassicViner: isClassicViner || archivedLoops !== undefined,
               classicVineCount: vineVideos.length,
             };
 
