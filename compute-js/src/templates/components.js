@@ -3,7 +3,8 @@
 
 import { CLASSIC_VINERS } from '../../../src/data/classicViners.ts';
 import { APP_STORE_URL, PLAY_STORE_URL } from '../../../src/lib/mobileStoreLinks.ts';
-import { hexToNpub } from '../bech32.js';
+import { getCategoryMeta } from '../../../src/lib/constants/categoryLabels.ts';
+import { hexToNpub, profilePath } from '../bech32.js';
 import { escapeHtml, formatCount } from './shell.js';
 import { getPreferredEdgeVideoUrl, isVineMigratedVideo } from '../mediaUrls.js';
 
@@ -351,7 +352,7 @@ export function videoCard(video, {
   ${authorName ? `<div class="divine-card-header">
     ${authorAvatar ? `<img src="${authorAvatar}" alt="" class="divine-card-avatar" loading="lazy" decoding="async" />` : `<div class="divine-card-avatar"></div>`}
     <div class="divine-card-author-meta">
-      <a href="${href}" class="divine-card-author-name">${authorName}</a>
+      <a href="${profilePath(video.pubkey) ?? href}" class="divine-card-author-name">${authorName}</a>
     </div>
   </div>` : ''}
   <div class="divine-card-media" style="${mediaStyle}">
@@ -398,6 +399,18 @@ export function videoGrid(videos) {
     return `<div class="divine-grid"><p style="grid-column:1/-1;text-align:center;color:var(--dv-fg-muted);padding:48px 0;">No videos found</p></div>`;
   }
   return `<div class="divine-grid">\n${videos.map((v, i) => videoCard(v, { isPriority: i === 0 })).join('\n')}\n</div>`;
+}
+
+/**
+ * Links to every category, so each category page leads to the others.
+ */
+export function categoryLinks(categories, { activeName = '' } = {}) {
+  const items = categories.map(({ name }) => {
+    const { label, emoji } = getCategoryMeta(name);
+    const current = name === activeName ? ' aria-current="page"' : '';
+    return `<li><a href="/category/${encodeURIComponent(name)}"${current}>${escapeHtml(`${emoji} ${label}`)}</a></li>`;
+  }).join('\n    ');
+  return `<nav class="divine-category-links" aria-label="Categories">\n  <ul>\n    ${items}\n  </ul>\n</nav>`;
 }
 
 /**

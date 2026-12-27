@@ -124,6 +124,15 @@ export async function handleApexOgTags() {
   });
 }
 
+/**
+ * True when Funnelcake marks an account as currently vanished.
+ * `has_vanish_request` is permanent history and stays true if the pubkey later
+ * returns and publishes a new profile; while vanished, `profile` is null.
+ */
+export function isVanishedProfile(profileMeta) {
+  return profileMeta?.has_vanish_request === true && profileMeta?.profile == null;
+}
+
 export async function handleAtUsernameOg(username, url) {
   try {
     const namesStore = new KVStore('divine-names');
@@ -133,6 +142,7 @@ export async function handleAtUsernameOg(username, url) {
     if (userData.status !== 'active' || !userData.pubkey) return null;
 
     const npub = hexToNpub(userData.pubkey);
+    let isVanished = false;
     let profile = {};
     let stats = {};
     try {
@@ -143,14 +153,19 @@ export async function handleAtUsernameOg(username, url) {
       });
       if (r.ok) {
         const data = await r.json();
-        profile = data.profile || {};
-        stats = data.stats || {};
+        isVanished = isVanishedProfile(data);
+        if (!isVanished) {
+          profile = data.profile || {};
+          stats = data.stats || {};
+        }
       }
     } catch (e) {
       console.error('handleAtUsernameOg funnelcake error:', e.message);
     }
 
-    const displayName = cleanText(profile.display_name) || cleanText(profile.name) || username;
+    const displayName = cleanText(profile.display_name)
+      || cleanText(profile.name)
+      || (isVanished ? 'Profile' : username);
     const about = cleanText(profile.about);
     const videoCount = typeof stats.video_count === 'number' ? stats.video_count : null;
     const description = about
@@ -173,6 +188,7 @@ export async function handleAtUsernameOg(username, url) {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
         'Vary': CRAWLER_VARY_HEADERS,
+        ...(isVanished ? { 'X-Robots-Tag': 'noindex' } : {}),
       },
     });
   } catch (err) {

@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Guarda Divine in salotto — Google TV, Fire TV, LG webOS e altro ancora.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1012,6 +1013,7 @@
     "searchPrefix": "Cerca: {{query}}",
     "searchResults": "Risultati di ricerca",
     "authorVideos": "Video di {{name}}",
+    "moreFromCreator": "Altro da {{name}}",
     "featuredVideos": "Video in evidenza",
     "featuredTabWrappedDescription": "Quella scheda in evidenza è finita. Ecco Di tendenza.",
     "featuredNavigationEndedDescription": "Questo video c'è ancora, ma non rientra più nella parte caricata della scheda.",
@@ -1572,7 +1574,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1744,9 +1748,9 @@
     "saveError": "Non siamo riusciti a salvare la tua preferenza di visibilità. Riprova.",
     "purchaseInstructions": "Diventa sostenitore nell’app mobile Divine: accedi con questo stesso account e apri la sezione sostenitori nelle impostazioni. Hai già acquistato? Ripristina l’acquisto nell’app, poi controlla lo stato qui.",
     "getApp": "Scarica l’app per diventare sostenitore",
-    "verificationPrerequisite": "Diventa sostenitore per richiedere la verifica",
-    "verificationNext": "Il prossimo passo: la verifica",
-    "verificationDetail": "L’abbonamento di sostegno è necessario per richiedere la verifica. Non verifica la tua identità e non garantisce l’approvazione. Puoi collegare i tuoi account esistenti per condividere prove d’identità.",
+    "confirmationTitle": "Divine Confirmation è incluso",
+    "confirmationDetail": "Il tuo abbonamento come sostenitore include Divine Confirmation senza costi aggiuntivi. Nell’app Divine, vai su Impostazioni → Account → Account verificati per collegare Bluesky effettuando l’accesso. Chiunque può collegare un account gratis con un post di prova. Durante il lancio di Divine Confirmation, chiunque può anche collegare Bluesky effettuando l’accesso.",
+    "confirmationGuide": "Come collegare un account",
     "linkAccounts": "Vai agli account collegati"
   },
   "secretKeySearchWarning": {

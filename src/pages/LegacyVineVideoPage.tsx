@@ -26,6 +26,7 @@ function hasSameArchiveVideo(a: ParsedVideoData | undefined, b: ParsedVideoData 
   if (a === b) return true;
   if (!a || !b || a.id !== b.id) return false;
   if (Boolean(a.ageRestricted) !== Boolean(b.ageRestricted)) return false;
+  if (Boolean(a.inheritedAgeRestriction) !== Boolean(b.inheritedAgeRestriction)) return false;
   const warningsA = a.contentWarnings ?? [];
   const warningsB = b.contentWarnings ?? [];
   return warningsA.length === warningsB.length && warningsA.every((label, index) => label === warningsB[index]);

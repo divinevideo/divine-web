@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { VideoGrid } from './VideoGrid';
@@ -96,14 +96,14 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByTestId('video-thumbnail-restricted')).not.toBeInTheDocument();
   });
 
-  it('renders a logged-out gated tile without mounting restricted media elements', () => {
+  it.each(['ageRestricted', 'inheritedAgeRestriction'])('keeps a logged-out %s tile covered without mounting media', flag => {
     renderGrid(
       <VideoGrid
         videos={[
           makeVideo({
             id: 'restricted-video',
             title: 'Constructive criticism',
-            ageRestricted: true,
+            [flag]: true,
           }),
         ]}
       />
@@ -225,6 +225,46 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByTestId('video-grid-item'), { key: 'Enter' });
     expect(confirmAdult).not.toHaveBeenCalled();
+  });
+
+  it('keeps player actions available after an external poster failure', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    const { usePlayerAgeGate } = await import('@/hooks/useAgeRestrictedPreference');
+    vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+    const clip = makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' });
+    renderGrid(<VideoGrid videos={[clip]} />);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    expect(renderHook(() => usePlayerAgeGate(clip)).result.current.discoveredAgeGate).toBe(false);
+  });
+
+  it.each(['https://media.divine.video:8443', 'http://media.divine.video'])('leaves a poster on %s unsigned', origin => {
+    const getAuthHeader = vi.fn();
+    mockUseAdultVerification.mockReturnValue({ isVerified: true, getAuthHeader });
+    const thumbnailUrl = origin + '/poster.jpg';
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl, ageRestricted: true })]} />);
+    expect(getAuthHeader).not.toHaveBeenCalled();
+  });
+
+  it('keeps a discovered gate across revisions but signs only the refused poster', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    vi.mocked(checkMediaAuth).mockResolvedValueOnce({ authorized: false, status: 401 });
+    const clip = makeVideo();
+    const view = renderGrid(<VideoGrid videos={[clip]} />);
+    fireEvent.error(screen.getByTestId('video-thumbnail-video-1'));
+    await screen.findByText('Log in to view');
+    view.rerender(<MemoryRouter><VideoGrid videos={[{ ...clip, id: 'revision' }]} /></MemoryRouter>);
+    expect(screen.getByText('Log in to view')).toBeInTheDocument();
+
+    const getAuthHeader = vi.fn().mockResolvedValue('Nostr grid-auth-header');
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    mockUseAdultVerification.mockReturnValue({ isVerified: true, getAuthHeader });
+    const changed = { ...clip, thumbnailUrl: 'https://media.divine.video/public.jpg' };
+    view.rerender(<MemoryRouter><VideoGrid videos={[changed]} /></MemoryRouter>);
+    expect(getAuthHeader).not.toHaveBeenCalled();
+    expect(screen.getByTestId('video-thumbnail-video-1')).toHaveAttribute('src', changed.thumbnailUrl);
+    view.rerender(<MemoryRouter><VideoGrid videos={[clip]} /></MemoryRouter>);
+    await waitFor(() => expect(getAuthHeader).toHaveBeenCalledWith(clip.thumbnailUrl));
   });
 
   it('shows the age-restricted gate when a thumbnail media error probes as 401', async () => {

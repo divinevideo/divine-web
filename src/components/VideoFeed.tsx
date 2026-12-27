@@ -147,7 +147,10 @@ export function VideoFeed({
   // Enrich Funnelcake feed videos with ProofMode data via WebSocket
   // Feed videos from REST API don't have event tags, so proofMode is always undefined
   const allVideos = useProofModeEnrichment(dedupedVideos);
-  const navigationIndices = useMemo(() => new Map(allVideos.map((video, index) => [video.id, index])), [allVideos]);
+  const navigationIndices = useMemo(
+    () => new Map(allVideos.map((video, index) => [video.id, video.navigationIndex ?? index])),
+    [allVideos],
+  );
 
   // Filter videos based on mute list and verification status
   const moderationVideos = useMemo(() => {

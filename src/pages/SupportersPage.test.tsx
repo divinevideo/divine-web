@@ -36,14 +36,15 @@ describe('SupportersPage', () => {
     expect(screen.getByRole('switch', { name: 'Show my supporter badge on my profile' })).not.toBeChecked();
     expect(screen.queryByRole('link', { name: 'Get the app to become a supporter' })).not.toBeInTheDocument();
   });
-  it('promotes native purchase and explains the verification prerequisite for inactive accounts', () => {
+  it('promotes native purchase and describes Confirmation for inactive accounts', () => {
     state({ data: { status: 'expired', entitlement: { isActive: false } } });
     render(
       <MemoryRouter>
         <SupportersPage />
       </MemoryRouter>,
     );
-    expect(screen.getByText('Become a supporter to apply for verification')).toBeInTheDocument();
+    expect(screen.getByText('Divine Confirmation is included')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'How to link an account' })).toHaveAttribute('href', '/faq#divine-confirmation');
     expect(
       screen.getByRole('link', { name: 'Get the app to become a supporter' }),
     ).toHaveAttribute('href', '/download');
@@ -70,7 +71,7 @@ describe('SupportersPage', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole('link', { name: 'Get the app to become a supporter' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Become a supporter to apply for verification')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Continue to linked accounts' })).not.toBeInTheDocument();
   });
 
 });

@@ -10,7 +10,8 @@ for (const { width, locale, copy } of [{ width: 390, locale: 'en', copy: english
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/supporters');
     await expect(page.getByRole('heading', { name: copy.supporters.title, exact: true })).toBeVisible();
-    await expect(page.getByText(copy.supporters.verificationPrerequisite)).toBeVisible();
+    await expect(page.getByRole('heading', { name: copy.supporters.confirmationTitle, exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: copy.supporters.confirmationGuide })).toHaveAttribute('href', '/faq#divine-confirmation');
     await expect(page.getByRole('link', { name: copy.supporters.getApp })).toHaveAttribute('href', '/download');
     await expect(page.locator('body')).toHaveJSProperty('scrollWidth', width);
     await page.screenshot({ path: `test-results/supporters-${width}.png`, fullPage: true });

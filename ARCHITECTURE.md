@@ -118,8 +118,8 @@ pause. A paused active video stays paused through overlays, rerenders, and mute
 changes; moving another video into the active position clears the pause so feed
 autoplay resumes when the user scrolls back.
 
-Per-video view and loop counters respect the Funnelcake cooldown without claiming
-a recovery probe or changing feed health. When the circuit breaker counts a failed
+Per-video view and loop counters respect host and video cooldowns without claiming
+a recovery probe or changing circuit health. When the circuit breaker counts a failed
 core read, its breadcrumb records the configured operation name, failure category
 and elapsed milliseconds. Dynamic identifiers and query values stay out of the
 operation name.
@@ -295,7 +295,119 @@ renders, instead of looping at 6.3 seconds. `VideoPage` rejects a REST answer
 by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
-resolves by event id or `d` tag. The mobile app accepts the same coordinate as
+resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
+API can also return a current kind 34236 revision by the old event’s author,
+kind and `d` tag. Only non-archive revisions with a tagged HTTPS video source
+qualify. Caption links and image fields cannot establish a match. Feed, relay
+and direct results contribute moderation flags to the query cache by full
+video address, even before the requested address is known. Regular events
+use the event ID. These flags follow the same identity across ordinary video
+routes until cache eviction.
+Only the direct bare-ID lookup may substitute a revision. A cached navigation
+row waits for that initial lookup. A 410 from the profile list does not
+remove a video. A profile fallback
+can recover a matching ID or d tag beyond the navigation window until a 410
+has been recorded. It cannot clear that removal. Before displaying a replacement, check the
+raw or wrapped event at `/api/event/{id}` and retain the original warnings,
+including warnings that still apply after age verification. On a 404, ask
+the Divine video relay for the exact ID unless the viewer disabled it.
+Retry a skipped relay check on the next visit. Viewer gates discovered by the
+player or grid follow the address and update inline and fullscreen controls
+during playback. Only addressable kinds share new discoveries across event IDs.
+Older regular-event tag entries stay gated until a player can check that
+individual event. Only contact Divine media for this check and leave the
+gate in place on uncertain results. A public HLS manifest does not establish
+that its segments are public. This includes fallback playlists derived from
+the primary media URL. A probe redirected to another origin leaves
+the decision unchanged. Store decisions by event ID.
+A checked exact event takes precedence over a tag-only match. A profile
+fallback can add restrictions without displacing a previously checked
+source. When the profile is the only source, a refresh can update its URL.
+Keep archive metadata from an exact list row. If a direct lookup omits the proof verdict, keep a verified verdict only for the same event and unchanged playable sources. Conflicting hash declarations block proof reuse even when the filename resembles a hash. An incomplete refresh of
+the same event or a newer revision at
+the same address can add warnings without replacing checked media.
+When a checked event leaves the source window, an exact Play all link
+can still open a single-clip queue. On a shared bare-ID Play all link, the
+event anchor follows the selected clip even when the path still names the
+first video. Share the selected row’s position before deduplication to load
+its neighbours. Featured, Classics and For You links use the page number and raw
+slot within the page so an opaque cursor can be replayed within the five-page
+limit. Cache recommendations by viewer. Retain the original page position on
+grid and feed links even when the visible list has fewer rows.
+Popular and Category links lack the original feed settings. Play the
+selected clip alone instead of attaching unrelated relay results.
+Check that selected event before restoring the queue. Keep its declared MP4
+mirrors and retain checked sources across a temporary miss. A direct 410
+still removes the clip. Reload
+the relay feed for neighbours when a shared compilation opens cold. A verified revision takes precedence over a stale feed match. The replaced
+row still contributes warnings. A player can retry with authentication
+after verification only for the refused event and source combination.
+Playback refusals do not turn on poster authentication. Protected posters
+and GIFs use the same HTTPS origin check as video playback. A failed
+public GIF can trigger a check and one authenticated load after verification.
+Defer GIF loading and signing until the same preparation threshold as video.
+Route previews and the shared feed prefetcher respect pending legacy gates.
+An exact event without its address can still restrict the same feed or
+relay event. Never authorize a media request from that partial response.
+Inline and fullscreen downloads share [downloadVideo](./src/lib/downloadVideo.ts).
+Playback verification does not grant a download. Omit credentials and save only complete public
+media files with a recognized response type. A generic file type is
+inconclusive even when the request URL ends in a video extension.
+Keep a validated series coordinate from the same event when a detail
+response omits it. Use its text-track tag when no caption field is projected. With hls.js a verified
+viewer gets one automatic authenticated retry after a refused unsigned
+Divine manifest. Native HLS cannot attach these headers. A refusal records
+the viewer gate in either player layout, even for a verified viewer, only
+when the final response after redirects belongs to Divine media. Other hosts can retry
+without setting an age gate. The hls.js loader checks the HTTPS media
+origin separately for each request. Progressive retries resume at the refused
+URL and check the same origin before authentication. A restored exact
+event uses its direct media URLs and keeps captions, engagement totals
+and stricter warnings from its original slot. A failed external thumbnail
+does not record a viewer gate.
+An exact row without usable media contributes warnings only. A cached
+removal is checked again on revisit. Fullscreen hides the tap layer
+and stickers while Retry is visible so the action takes pointer input.
+A matching cached feed slot keeps its neighbours when replaced. Play all
+keeps checked rows on the detail queue. The original event anchor follows
+its verified revision in history, autoplay and compilation shares. The
+player still uses the current event ID. When the original leaves the feed,
+reuse the replacement slot or open just the checked clip. Other anchors
+remain exact. With only a relay
+result and no direct restrictions, Play all uses the paginated source. Removal
+releases the registered fullscreen queue and closes the replacement.
+Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
+suppresses the stale event and its relay fallback through later misses
+until an authoritative match or verified revision restores playback.
+Only an original at the same address permits substitution. Otherwise a miss or conflict keeps
+the exact relay fallback, including an ID query when an ordinary feed or
+people list misses the clip. Cached relay rows wait for a confirmed target
+but still contribute stricter flags. An empty relay response never authorizes
+a replacement.
+A temporary failure skips automatic retries and offers manual retry when no exact clip loads.
+If verification fails, a matching relay clip still inherits the current flags.
+A restriction from another revision keeps the adult viewer gate in place
+without enabling authenticated requests for the replacement’s media.
+The grid, player, series thumbnails and prefetch checks respect that gate.
+Remember media authentication only for matching event IDs and media
+sources, including the HLS manifest, fallback URLs, poster and text track.
+Inline and fullscreen reveals apply to the same event and warning set.
+A newly discovered warning covers the player again. Covered players block
+downloads and subtitle loads. Changed media sources remount the player
+so it cannot reuse authentication state from an earlier source.
+Fastly and Cloudflare omit media from HTML, previews and
+embeds for bare hex responses matching neither the event ID nor the d tag.
+Those embeds show a Watch on Divine link to the player that checks the
+original. They never autoplay a replacement or expose its metadata.
+Fastly uses a new cache key for bare hex video pages so older cached HTML
+cannot autoplay before the removal and viewer checks. A revision
+without a matching feed row opens on its own, even if fallback rows for a
+removed featured tab are cached. Feed rows,
+relay results, named authors, exact references and pinned archive clips
+keep their existing playback matching rules.
+Exact event redirects and re-shares preserve the event ID and admitted relay
+hints. If a hint exceeds the NIP-19 byte limit, a note link carries the
+hints in its query string. The mobile app accepts the same coordinate as
 a `/video/:id` route id. The Cloudflare function skips its per-video metadata
 lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
 the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to
@@ -430,7 +542,7 @@ Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mir
 real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
 Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
 `max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
-and direct `/video/:id` routes, the edge renders an instant autoplaying
+and direct `/video/:id` routes except bare 64-hex IDs, the edge renders an instant autoplaying
 `#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
 aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
 `#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
@@ -441,16 +553,30 @@ adopts the exact playing DOM element without reloading `src`, losing buffered fr
 a viewer who already unmuted.
 [`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
 single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
-ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
-background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
-until client verification completes). Unclaimed parked videos are paused and disposed immediately
+eligible `/video/:id` loads so `VideoCard` mounts while revalidating in the background.
+Bare 64-hex links defer both the poster and video in the browser body until the
+client checks the current record. Strict `/v/` archive lookups with
+`distinguishNotFound` also withhold playback until client verification completes. Unclaimed parked videos are paused and disposed immediately
 when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
 non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
-preview bots continue to receive compact OG responses, with the hot route's own
-canonical URL. When the hot route's feed page can't render, search crawlers get
-its OG response too, rather than the SPA shell's homepage metadata.
+`/discovery/classics`, `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD),
+`/category`, `/category/:name`, `/profile/:npub` and `/@username`; social link
+preview bots continue to receive compact OG responses, with the discovery routes'
+own canonical URLs. `/discovery` gives search crawlers the Classics page and its
+canonical URL, because the app sends visitors there. When a discovery feed,
+category or creator page can't render, search crawlers get its OG response too,
+rather than the SPA shell's homepage metadata.
+Category pages live in KV for 30 minutes, and an empty or failed result for five,
+so crawlers do not keep repeating a failing query. Only names that
+`/api/categories` lists reach the video query. That query asks for
+`include=sticker_tags`, because category rows carry content warnings only then.
+Creator pages are not kept in KV, so removed profiles and videos drop out when
+the edge copy expires. Their canonical URL is
+the creator's own subdomain when `divine-names` ties that name to the same
+pubkey, and `/profile/:npub` otherwise. Creators with no public videos, and
+accounts with a vanish request, are `noindex`. Browsers still get the SPA shell
+on category and `/profile/` routes.
 When edge video page rendering returns no page at an original Vine URL (for
 example, if the asset index or upstream lookup fails), search crawlers fall back
 to its compact preview card with the `/v/` canonical URL.
@@ -458,9 +584,14 @@ On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that
 its rendition is ready.
-The feed player and its prefetch try the faststart 480p MP4 first for migrated
-Vine archive clips (720p for modern Divine uploads), falling back to the
-original blob and remembering unavailable renditions for ten minutes.
+The feed player and its prefetch never derive a rendition or HLS playlist from
+a blob hash alone: they play the original blob unless the video's metadata
+advertises a progressive rendition or the Bunny playback lookup approves one.
+In that case they try the faststart 480p MP4 first for migrated Vine archive
+clips (720p for modern Divine uploads), falling back to the original blob and
+remembering unavailable renditions for ten minutes. A priority player that
+adopts the edge-rendered video keeps the rendition the edge chose. A long video
+streams HLS only when its metadata advertises a playlist.
 An HLS playlist the media server refuses with a 422 cannot be made, so players
 skip it for ten minutes too, unless the video has no other source or an approved
 CDN mirror of the playlist can play instead. When the MP4 fails, a video card

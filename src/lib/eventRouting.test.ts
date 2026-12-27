@@ -1,3 +1,4 @@
+import { nip19 } from 'nostr-tools';
 import { describe, expect, it } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND } from '@/types/video';
@@ -35,6 +36,7 @@ describe('eventRouting', () => {
     });
 
     expect(buildResolvedEventRoute(event)).toBe(buildVideoPath(event.id));
+    expect(buildResolvedEventRoute(event, { exactVideo: true })).toBe(buildVideoPath(nip19.noteEncode(event.id)));
     const other = makeEvent({ id: 'a'.repeat(64), pubkey: 'b'.repeat(64), kind: SHORT_VIDEO_KIND, tags: event.tags });
     expect(buildResolvedEventRoute(other)).not.toBe(buildResolvedEventRoute(event));
   });

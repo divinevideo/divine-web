@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVideoPrefetch } from './useVideoPrefetch';
 import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
@@ -75,6 +75,30 @@ describe('useVideoPrefetch', () => {
     expect(prefetchHrefs).not.toContain(`https://${hostname}/restricted-video.jpg`);
   });
 
+  it('excludes pending legacy gates and updates hints when a discovery changes', () => {
+    const key = 'discovered-age-restricted-video-ids';
+    const next = makeVideo({ id: 'next', kind: 22 });
+    const videos = [makeVideo(), next];
+    const legacy = next.pubkey + ':22:' + next.vineId;
+    function update(ids: string[]) {
+      localStorage.setItem(key, JSON.stringify(ids));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    }
+    try {
+      update([legacy]);
+      renderHook(() => useVideoPrefetch('video-1', videos));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.querySelector('link[rel="prefetch"]')).toBeNull();
+      act(() => update([legacy, 'checked:next']));
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(document.querySelector('link[rel="prefetch"]')).not.toBeNull();
+      act(() => update([legacy, 'next']));
+      expect(document.querySelector('link[rel="prefetch"]')).toBeNull();
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+
   it('continues prefetching unrestricted upcoming media', () => {
     renderHook(() =>
       useVideoPrefetch('video-1', [
@@ -108,7 +132,7 @@ describe('useVideoPrefetch', () => {
     expect(links.map((link) => link.href)).toEqual([new URL(thumbnailUrl).href]);
   });
 
-  it('prefetches the 720p rendition of a Divine blob instead of the original', () => {
+  it('prefetches the canonical MP4 of a Divine blob when no 720p rendition is advertised', () => {
     const original = `https://media.divine.video/${'e'.repeat(64)}`;
 
     renderHook(() =>
@@ -118,25 +142,26 @@ describe('useVideoPrefetch', () => {
       ]),
     );
 
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/720p.mp4`, expect.anything());
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(original, expect.anything());
   });
 
-  it('prefetches the faststart 480p rendition for a migrated archive clip', () => {
+  it('prefetches an advertised faststart 480p rendition for a migrated archive clip', () => {
     const original = `https://media.divine.video/${'a'.repeat(64)}`;
+    const rendition = `${original}/480p.mp4`;
 
     renderHook(() =>
       useVideoPrefetch('video-1', [
         makeVideo({ id: 'video-1' }),
-        makeVideo({ id: 'archive-video', videoUrl: original, isVineMigrated: true }),
+        makeVideo({ id: 'archive-video', videoUrl: original, fallbackVideoUrls: [rendition], isVineMigrated: true }),
       ]),
     );
 
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/480p.mp4`, expect.anything());
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(rendition, expect.anything());
   });
 
   it.each([
     { videoUrl: 'https://media.example/playlist.m3u8' },
-    { videoUrl: `https://media.divine.video/${'d'.repeat(64)}`, duration: 90 },
+    { videoUrl: `https://media.divine.video/${'d'.repeat(64)}`, hlsUrl: `https://media.divine.video/${'d'.repeat(64)}/hls/master.m3u8`, duration: 90 },
     { videoUrl: 'https://media.example/long.mp4', hlsUrl: 'https://media.example/long.m3u8', duration: 90 },
   ])('hints the thumbnail without fetching an HLS clip or its MP4 fallback ($videoUrl)', (media) => {
     const thumbnailUrl = 'https://media.example/poster.jpg';
@@ -213,7 +238,7 @@ describe('useVideoPrefetch', () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        `${original}/720p.mp4`,
+        original,
         expect.objectContaining({
           cache: 'force-cache',
           mode: 'cors',

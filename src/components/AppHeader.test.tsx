@@ -138,6 +138,21 @@ describe('AppHeader', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/merch');
   });
 
+  it('opens Divine TV in a new tab with noopener and noreferrer from the more menu', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    render(
+      <MemoryRouter>
+        <AppHeader />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: moreOptionsLabel }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Divine TV' }));
+
+    expect(openSpy).toHaveBeenCalledWith('https://tv.divine.video', '_blank', 'noopener,noreferrer');
+    openSpy.mockRestore();
+  });
+
   it('labels and opens the canonical Support conversation', () => {
     shell.user = { pubkey: 'a'.repeat(64) };
     shell.canUseDirectMessages = true;

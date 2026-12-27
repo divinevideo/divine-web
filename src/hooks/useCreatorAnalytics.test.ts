@@ -78,6 +78,7 @@ describe('useCreatorAnalytics', () => {
   let fetchCreatorAnalytics: ReturnType<typeof vi.fn>;
   let fetchBulkVideos: ReturnType<typeof vi.fn>;
   let reportFunnelcakeFallback: ReturnType<typeof vi.fn>;
+  let buildAnalyticsData: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -90,6 +91,12 @@ describe('useCreatorAnalytics', () => {
 
     const fallbackReporting = await import('@/lib/funnelcakeFallbackReporting');
     reportFunnelcakeFallback = fallbackReporting.reportFunnelcakeFallback as ReturnType<typeof vi.fn>;
+
+    const transform = await import('@/lib/analyticsTransform');
+    buildAnalyticsData = transform.buildAnalyticsData as ReturnType<typeof vi.fn>;
+
+    const health = await import('@/lib/funnelcakeHealth');
+    vi.mocked(health.isFunnelcakeAvailable).mockReturnValue(true);
 
     const hook = await import('./useCreatorAnalytics');
     useCreatorAnalytics = hook.useCreatorAnalytics;
@@ -145,6 +152,53 @@ describe('useCreatorAnalytics', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(reportFunnelcakeFallback).not.toHaveBeenCalled();
+  });
+
+  it('loads the dashboard without the profile while the users breaker is open', async () => {
+    const health = await import('@/lib/funnelcakeHealth');
+    vi.mocked(health.isFunnelcakeAvailable).mockImplementation((_apiUrl, scope) => scope !== 'users');
+
+    const { result } = renderHook(() => useCreatorAnalytics(TEST_PUBKEY), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(fetchCreatorAnalytics).toHaveBeenCalled();
+    expect(fetchUserProfile).not.toHaveBeenCalled();
+    expect(buildAnalyticsData).toHaveBeenCalledWith(expect.anything(), [], null);
+  });
+
+  it('keeps the totals without top-post metadata while the videos breaker is open', async () => {
+    const health = await import('@/lib/funnelcakeHealth');
+    vi.mocked(health.isFunnelcakeAvailable).mockImplementation((_apiUrl, scope) => scope !== 'videos');
+    const analytics = { summary: { video_count: 2 }, top_posts: [{ id: 'v1' }, { id: 'v2' }] };
+    fetchCreatorAnalytics.mockResolvedValue(analytics);
+    fetchUserProfile.mockResolvedValue(null);
+
+    const { result } = renderHook(() => useCreatorAnalytics(TEST_PUBKEY), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(fetchBulkVideos).not.toHaveBeenCalled();
+    expect(buildAnalyticsData).toHaveBeenCalledWith(analytics, [], null);
+  });
+
+  it('keeps the totals without top-post metadata when the bulk video request fails', async () => {
+    const analytics = { summary: { video_count: 1 }, top_posts: [{ id: 'v1' }] };
+    fetchCreatorAnalytics.mockResolvedValue(analytics);
+    fetchUserProfile.mockResolvedValue(null);
+    fetchBulkVideos.mockRejectedValue(new Error('Funnelcake API error: 503 Service Unavailable'));
+
+    const { result } = renderHook(() => useCreatorAnalytics(TEST_PUBKEY), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(buildAnalyticsData).toHaveBeenCalledWith(analytics, [], null);
   });
 
   it('does not report a fallback when the profile fetch succeeds', async () => {

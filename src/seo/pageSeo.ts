@@ -222,7 +222,7 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
     path: '/services',
     title: { key: 'servicesPage.title' },
     // source: existing (scripts/prerender-legal.mjs)
-    description: 'Companion services that help you make the most of Divine: Space, Sounds, Badges, Crossposter, Verifier, and Status.',
+    description: 'Companion services that help you make the most of Divine: Space, TV, Sounds, Badges, Crossposter, Verifier, and Status.',
     prerenderedBy: 'legal',
   },
   {

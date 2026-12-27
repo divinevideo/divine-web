@@ -65,15 +65,15 @@ describe('funnelcakeClient', () => {
   });
 
   it.each([
-    ['/api/videos/private-id', 'videoById'],
-    ['/api/users/private-id/collabs', 'userCollabs'],
-    ['/api/videos/bulk', 'videoById'],
-    ['/api/unlisted/private-id', 'other'],
-  ])('reports a stable operation name for %s', async (path, operation) => {
+    ['/api/videos/private-id', 'videoById', 'videos'],
+    ['/api/users/private-id/collabs', 'userCollabs', 'users'],
+    ['/api/videos/bulk', 'videoById', 'videos'],
+    ['/api/unlisted/private-id', 'other', 'default'],
+  ])('reports a stable operation name for %s', async (path, operation, scope) => {
     const { funnelcakeRequest } = await import('./funnelcakeClient');
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 502 }));
     await expect(funnelcakeRequest(API_URL, path)).rejects.toMatchObject({ statusCode: 502 });
-    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.stringContaining('502'), {
+    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.stringContaining('502'), scope, {
       operation, failure: 'http', elapsedMs: expect.any(Number),
     });
   });
@@ -83,10 +83,10 @@ describe('funnelcakeClient', () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 502 }))
       .mockResolvedValueOnce(new Response(null, { status: 502 }));
     await expect(fetchVideoById(API_URL, 'bulk')).resolves.toBeNull();
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String),
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String), 'videos',
       expect.objectContaining({ operation: 'videoById' }));
     await expect(fetchBulkVideos(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 502 });
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String),
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String), 'videos',
       expect.objectContaining({ operation: 'bulkVideos' }));
   });
 
@@ -100,7 +100,7 @@ describe('funnelcakeClient', () => {
     await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
     expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
     expect(recordFunnelcakeFailure).toHaveBeenCalledOnce();
-    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String),
+    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String), name === 'fetchBulkUsers' ? 'users' : 'videos',
       expect.objectContaining({ operation, failure: 'invalid-json' }));
   });
 
@@ -112,7 +112,7 @@ describe('funnelcakeClient', () => {
       await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
       expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
       expect(recordFunnelcakeFailure).toHaveBeenCalledOnce();
-      expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String),
+      expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String), name === 'fetchBulkUsers' ? 'users' : 'videos',
         expect.objectContaining({ failure: 'invalid-response' }));
     },
   );
@@ -126,10 +126,10 @@ describe('funnelcakeClient', () => {
     vi.mocked(fetch).mockRejectedValueOnce(Object.assign(new Error('deadline'), { name: 'TimeoutError' }))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ isTimeout: true });
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'deadline',
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'deadline', name === 'fetchBulkUsers' ? 'users' : 'videos',
       expect.objectContaining({ operation, failure: 'timeout' }));
     await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ isTimeout: false });
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'Failed to fetch',
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'Failed to fetch', name === 'fetchBulkUsers' ? 'users' : 'videos',
       expect.objectContaining({ operation, failure: 'network' }));
   });
 
@@ -146,17 +146,17 @@ describe('funnelcakeClient', () => {
     vi.mocked(fetch).mockRejectedValueOnce(Object.assign(new Error('deadline'), { name: 'TimeoutError' }));
     await expect(funnelcakeRequest(API_URL, '/api/users/private-id/videos', { q: 'private search' }))
       .rejects.toMatchObject({ isTimeout: true });
-    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, 'deadline', {
+    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, 'deadline', 'users', {
       operation: 'userVideos', failure: 'timeout', elapsedMs: expect.any(Number),
     });
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await expect(funnelcakeRequest(API_URL, '/api/users/private-id/videos')).rejects.toMatchObject({ isTimeout: false });
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'Failed to fetch', {
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'Failed to fetch', 'users', {
       operation: 'userVideos', failure: 'network', elapsedMs: expect.any(Number),
     });
     vi.mocked(fetch).mockResolvedValueOnce(new Response('down', { status: 502 }));
     await expect(fetchBulkUsers(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 502 });
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'HTTP 502', {
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'HTTP 502', 'users', {
       operation: 'bulkUsers', failure: 'http', elapsedMs: expect.any(Number),
     });
   });
@@ -367,7 +367,7 @@ describe('funnelcakeClient', () => {
       controller.abort();
 
       await expect(request).rejects.toMatchObject({ name: 'AbortError' });
-      await vi.waitFor(() => expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL));
+      await vi.waitFor(() => expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL, 'users'));
       expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
@@ -701,7 +701,29 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockResolvedValueOnce(gone());
       await expect(fetchVideoById(API_URL, 'removed', undefined, undefined, {
         throwOnGone: true,
-      })).rejects.toMatchObject({ statusCode: 410 });
+      })).rejects.toMatchObject({ statusCode: 410, videoGone: true });
+    });
+
+    it('identifies a profile fallback after the direct request fails', async () => {
+      const row = { id: 'requested', pubkey: TEST_PUBKEY, d_tag: 'clip' };
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Busy', { status: 503 }))
+        .mockResolvedValueOnce(Response.json([row]));
+      const onProfileFallback = vi.fn();
+      const result = await fetchVideoById(API_URL, row.id, TEST_PUBKEY, undefined, {
+        throwOnError: true, onProfileFallback,
+      });
+      expect(result?.id).toBe(row.id);
+      expect(onProfileFallback).toHaveBeenCalledOnce();
+    });
+
+    it('does not turn a 410 from the profile fallback into a video removal', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Missing', { status: 404 }))
+        .mockResolvedValueOnce(new Response('Profile gone', { status: 410 }));
+      const error = await fetchVideoById(API_URL, 'missing', 'a'.repeat(64), undefined, {
+        throwOnError: true, throwOnGone: true,
+      }).catch(reason => reason);
+      expect(error).toMatchObject({ statusCode: 410 });
+      expect(error).not.toHaveProperty('videoGone', true);
     });
 
     it.each([401, 403, 451])('reports a definitive denial (%s) to a caller that asks for errors', async (status) => {
@@ -714,6 +736,74 @@ describe('funnelcakeClient', () => {
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {
       await expect(fetchVideoById(API_URL, identifier)).resolves.toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each(['matching', 'changed', 'missing', 'conflicting'])('preserves the selected rendition hash for proof comparison (%s)', async state => {
+      const { restoreExactRow, transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const id = 'c'.repeat(64);
+      const url = 'https://media.example/clip.mp4';
+      const sha256 = 'a'.repeat(64);
+      const other = 'b'.repeat(64);
+      const hash = state === 'changed' ? other : sha256;
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [
+            ['d', 'clip'], ['imeta', 'url https://media.example/other.webm', 'm video/webm', 'x ' + other],
+            ['imeta', 'url ' + url, 'm video/mp4', ...(state === 'missing' ? [] : ['x ' + hash]),
+              ...(state === 'conflicting' ? ['x ' + other] : [])],
+          ],
+        },
+        stats: {},
+      }));
+      const raw = await fetchVideoById(API_URL, id);
+      const direct = transformFunnelcakeVideo(raw!)!;
+      expect(direct.videoUrl).toBe(url);
+      expect(direct.sha256).toBe(state === 'missing' || state === 'conflicting' ? undefined : hash);
+      const restored = restoreExactRow(direct, {
+        ...direct, sha256, proofVerdict: 'verified', proofMode: { level: 'verified_web' },
+      });
+      expect(restored.proofVerdict).toBe(state === 'matching' ? 'verified' : undefined);
+    });
+
+    it.each(['media.example', 'media.divine.video', 'cdn.divine.video/archive'])('does not inherit proof from a filename after an ambiguous hash on %s', async host => {
+      const { restoreExactRow, transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const id = 'c'.repeat(64);
+      const sha256 = 'a'.repeat(64);
+      const url = 'https://' + host + '/' + sha256 + '.mp4';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [['d', 'clip'], ['imeta', 'url ' + url, 'm video/mp4', 'x ' + sha256, 'x ' + 'b'.repeat(64)]],
+        },
+        stats: {},
+      }));
+      const direct = transformFunnelcakeVideo((await fetchVideoById(API_URL, id))!)!;
+      const row = transformFunnelcakeVideo({
+        id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, d_tag: 'clip', video_url: url, sha256,
+        hls_url: direct.hlsUrl,
+      })!;
+      expect(restoreExactRow(direct, {
+        ...row, proofVerdict: 'verified', proofMode: { level: 'verified_web' },
+      }).proofVerdict).toBeUndefined();
+    });
+
+    it.each(['standalone', 'imeta'])('selects HLS for an extensionless %s URL with a playlist MIME tag', async form => {
+      const { getInitialHlsUrl } = await import('./divineMediaUrls');
+      const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const id = 'c'.repeat(64);
+      const url = 'https://media.example/stream';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: form === 'imeta'
+            ? [['d', 'clip'], ['imeta', 'url ' + url, 'm application/vnd.apple.mpegurl; charset=utf-8']]
+            : [['d', 'clip'], ['url', url], ['m', 'application/vnd.apple.mpegurl']],
+        },
+        stats: {},
+      }));
+      const raw = await fetchVideoById(API_URL, id);
+      expect(getInitialHlsUrl(transformFunnelcakeVideo(raw!)!)).toBe(url);
     });
 
     it('uses the video stream when a regular event lists an audio track first', async () => {
@@ -1877,7 +1967,7 @@ describe('funnelcakeClient', () => {
 
         expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
         // The server answered, so a half-open probe that gets a 4xx closes the circuit
-        expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+        expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL, 'search');
       },
     );
 
@@ -1900,9 +1990,13 @@ describe('funnelcakeClient', () => {
       },
     );
 
-    it.each(['fetchBulkUsers', 'fetchBulkVideoStats', 'fetchBulkVideos'] as const)(
+    it.each([
+      ['fetchBulkUsers', 'users'],
+      ['fetchBulkVideoStats', 'videos'],
+      ['fetchBulkVideos', 'videos'],
+    ] as const)(
       'gives the recovery probe back when %s is cancelled',
-      async (name) => {
+      async (name, expectedScope) => {
         const client = await import('./funnelcakeClient');
         const health = await import('./funnelcakeHealth');
         const controller = new AbortController();
@@ -1914,7 +2008,7 @@ describe('funnelcakeClient', () => {
         controller.abort();
 
         await expect(request).rejects.toMatchObject({ name: 'AbortError' });
-        expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL);
+        expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL, expectedScope);
         expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
       },
     );

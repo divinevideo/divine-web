@@ -43,7 +43,7 @@ export function useVideoSocialMetrics(
     queryFn: async ({ signal }) => {
       const emptyMetrics = emptySocialMetrics();
 
-      if (!canAttemptFunnelcake(apiUrl)) {
+      if (!canAttemptFunnelcake(apiUrl, 'videos')) {
         return emptyMetrics;
       }
 

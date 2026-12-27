@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { naddrEncode, neventEncode } from 'nostr-tools/nip19';
 import { SHORT_VIDEO_KIND } from '@/types/video';
-import { buildAddressableVideoPath } from '@/lib/eventRouting';
+import { buildResolvedEventRoute, buildAddressableVideoPath } from '@/lib/eventRouting';
 import { matchesVideoRoute, matchesVideoTarget, parseVideoRouteId } from './videoRoute';
 
 const AUTHOR = 'a'.repeat(64);
@@ -14,6 +14,17 @@ function video(overrides: { id?: string; pubkey?: string; vineId?: string | null
 }
 
 describe('parseVideoRouteId', () => {
+  it('passes long admitted hints through an exact event redirect without truncation', () => {
+    const relay = 'wss://relay.example/' + 'a'.repeat(260);
+    const path = buildResolvedEventRoute(
+      { id: EVENT_ID, kind: SHORT_VIDEO_KIND, pubkey: AUTHOR, tags: [] },
+      { exactVideo: true, relayHints: [relay, 'ws://localhost'] },
+    );
+    const url = new URL(path, 'https://example.com');
+    const target = parseVideoRouteId(url.pathname.split('/').pop()!, undefined, url.search);
+    expect(target).toMatchObject({ eventId: EVENT_ID, relayHints: [relay] });
+  });
+
   it('reads a standard naddr produced by an independent client', () => {
     const reference = 'naddr1qqvxxmrfwqkkvun0d5kkzmn0w35x2u3dvdkxjetwwspzp242424242424242424242424242424242424242424242424242qvzqqqy9hsc93kfd';
     expect(parseVideoRouteId(reference)).toEqual({

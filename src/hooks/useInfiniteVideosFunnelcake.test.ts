@@ -13,9 +13,10 @@ const mockFetchRecommendations = vi.fn();
 const mockTransformToVideoPage = vi.fn();
 const mockGetPreburnedIconicClassics = vi.fn<(apiBaseUrl: string) => FunnelcakeVideoRaw[]>(() => []);
 
+let activeViewer = 'a'.repeat(64);
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
-    user: { pubkey: 'a'.repeat(64) },
+    user: { pubkey: activeViewer },
   }),
 }));
 
@@ -88,6 +89,7 @@ function makeRawVideo(overrides: Partial<FunnelcakeVideoRaw> = {}): FunnelcakeVi
 }
 
 beforeEach(async () => {
+  activeViewer = 'a'.repeat(64);
   vi.clearAllMocks();
   // clearAllMocks keeps implementations; the iconic tests install the real transform.
   mockTransformToVideoPage.mockReset();
@@ -226,8 +228,9 @@ describe('edge-injected feed handling', () => {
     // Opaque-cursor feed: injected envelope passed straight through with 'cursor' type
     expect(mockTransformToVideoPage).toHaveBeenCalledWith(
       expect.objectContaining({ next_cursor: 'o:10' }),
-      'cursor'
+      'cursor', 0,
     );
+    expect(result.current.data?.pages[0].videos[0].navigationIndex).toBe(0);
     expect(mockFetchVideosV2).not.toHaveBeenCalled();
     expect(result.current.data?.pages[0].videos).toHaveLength(1);
     expect(result.current.hasNextPage).toBe(true);
@@ -284,8 +287,9 @@ describe('edge-injected feed handling', () => {
     });
     expect(mockTransformToVideoPage).toHaveBeenCalledWith(
       expect.objectContaining({ videos: rawVideos, has_more: true }),
-      'timestamp'
+      'timestamp', 0,
     );
+    expect(result.current.data?.pages[0].videos[0].navigationIndex).toBe(0);
     expect(mockFetchVideos).not.toHaveBeenCalled();
   });
 
@@ -473,6 +477,24 @@ describe('useInfiniteVideosFunnelcake', () => {
     expect(result.current.hasNextPage).toBe(false);
   });
 
+  it('loads a separate recommendations queue when the viewer changes', async () => {
+    mockFetchRecommendations.mockImplementation(async (_url, { pubkey }) => ({
+      videos: [makeRawVideo({ id: pubkey })], has_more: false,
+    }));
+    mockTransformToVideoPage.mockImplementation(
+      (await vi.importActual<typeof import('@/lib/funnelcakeTransform')>('@/lib/funnelcakeTransform')).transformToVideoPage,
+    );
+    const { result, rerender } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations' }),
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() => expect(result.current.data?.pages[0].videos[0].id).toBe(activeViewer));
+    activeViewer = 'b'.repeat(64);
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.pages[0].videos[0].id).toBe(activeViewer));
+  });
+
   it('uses cursor-based pagination for recommendations', async () => {
     // Page 1: server returns cursor for next page
     mockFetchRecommendations
@@ -552,6 +574,7 @@ describe('useInfiniteVideosFunnelcake', () => {
       expect(result.current.data?.pages).toHaveLength(2);
     });
 
+    expect(mockTransformToVideoPage).toHaveBeenLastCalledWith(expect.anything(), 'offset', 12);
     expect(mockFetchVideos).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({

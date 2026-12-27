@@ -51,7 +51,7 @@ describe('directSearch', () => {
       entity: 'event',
     });
     expect(getDirectSearchTarget(nevent)).toEqual({
-      path: buildVideoPath(eventId),
+      path: buildVideoPath(nevent),
       entity: 'video',
     });
   });

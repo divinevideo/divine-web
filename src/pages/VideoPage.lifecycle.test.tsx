@@ -16,6 +16,10 @@ const { videos, mounts } = vi.hoisted(() => ({
   })),
   mounts: [] as string[],
 }));
+vi.mock('@/hooks/useModeration', () => {
+  const checkContent = () => ({ shouldFilter: false });
+  return { useContentModeration: () => ({ checkContent }) };
+});
 vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useDivineSession', () => ({ useDivineSession: () => ({ session: { token: 'test-hosted-session' } }) }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => vi.fn() }));
@@ -43,6 +47,7 @@ vi.mock('@/hooks/useVideoSocialMetrics', () => ({
 vi.mock('@/hooks/useOptimisticLike', () => ({ useOptimisticLike: () => ({ toggleLike: vi.fn() }) }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
+vi.mock('@/components/MoreFromCreator', () => ({ MoreFromCreator: () => null }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: function VideoCard({ video }: { video: { id: string } }) {
     useProtectedMinorStatus();

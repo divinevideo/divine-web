@@ -70,7 +70,7 @@ describe('useVideoSocialMetrics', () => {
     mockCanAttemptFunnelcake.mockReturnValue(true);
   });
 
-  it('skips the stats request during the feed cooldown', async () => {
+  it('skips the stats request during the video cooldown', async () => {
     mockCanAttemptFunnelcake.mockReturnValue(false);
     const { useVideoSocialMetrics } = await import('./useVideoSocialMetrics');
     const { emptySocialMetrics } = await import('@/lib/videoSocialMetrics');
@@ -79,6 +79,7 @@ describe('useVideoSocialMetrics', () => {
       { wrapper: createWrapper() },
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockCanAttemptFunnelcake).toHaveBeenCalledWith(expect.any(String), 'videos');
     expect(mockFetchVideoStats).not.toHaveBeenCalled();
     expect(result.current.data).toEqual(emptySocialMetrics());
   });

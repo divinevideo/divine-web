@@ -92,7 +92,7 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
       };
 
       // Try Funnelcake REST API first (fast, ~50ms)
-      if (isFunnelcakeAvailable(apiUrl)) {
+      if (isFunnelcakeAvailable(apiUrl, 'users')) {
         try {
           debugLog(`[useAuthor] REST fetch for ${pubkey}`);
           const profile = await fetchUserProfile(apiUrl, pubkey, signal);

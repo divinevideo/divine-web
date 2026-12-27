@@ -24,23 +24,24 @@ describe('recovery probe', () => {
     vi.useRealTimers();
   });
 
+  // Callers gate a profile request on the users class, the class it answers to
   it('is given back when the caller was cancelled before asking for a profile', async () => {
-    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    expect(isFunnelcakeAvailable(API_URL, 'users')).toBe(true);
     await expect(fetchUserProfile(API_URL, PUBKEY, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
 
-    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    expect(isFunnelcakeAvailable(API_URL, 'users')).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it('is given back when the caller is cancelled before the request is sent', async () => {
-    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    expect(isFunnelcakeAvailable(API_URL, 'users')).toBe(true);
     const controller = new AbortController();
     const request = fetchUserProfile(API_URL, PUBKEY, controller.signal);
     controller.abort();
     await expect(request).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    expect(isFunnelcakeAvailable(API_URL, 'users')).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -51,10 +52,13 @@ describe('recovery probe', () => {
       await expect(fetchVideoStats(API_URL, PUBKEY)).rejects.toMatchObject({ isTimeout: true });
     }
     expect(getFunnelcakeStatus(API_URL).errorCount).toBe(0);
-    recordFunnelcakeFailure(API_URL, 'feed timeout');
+    expect(getFunnelcakeStatus(API_URL, 'videos').errorCount).toBe(0);
+    recordFunnelcakeFailure(API_URL, 'video timeout', 'videos');
+    recordFunnelcakeFailure(API_URL, 'host timeout');
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ views: 10 }));
     expect(await fetchVideoStats(API_URL, PUBKEY)).toMatchObject({ views: 10 });
     expect(getFunnelcakeStatus(API_URL).errorCount).toBe(1);
+    expect(getFunnelcakeStatus(API_URL, 'videos').errorCount).toBe(1);
   });
 
   it('is not claimed by a check that sends nothing', async () => {

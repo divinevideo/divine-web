@@ -80,7 +80,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
 
       const batchPromise = (async (): Promise<Record<string, AuthorData>> => {
         // Try Funnelcake REST API first (faster than WebSocket)
-        if (isFunnelcakeAvailable(apiUrl)) {
+        if (isFunnelcakeAvailable(apiUrl, 'users')) {
           try {
             debugLog(`[useBatchedAuthors] Using Funnelcake REST API for ${uniquePubkeys.length} authors`);
             const response = await fetchBulkUsers(apiUrl, uniquePubkeys, signal);

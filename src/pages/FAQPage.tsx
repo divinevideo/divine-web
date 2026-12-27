@@ -504,6 +504,38 @@ export function FAQPage() {
                   </p>
                 </div>
               </FAQQuestion>
+
+              <FAQQuestion value="divine-confirmation" question="Is Divine Confirmation included if I'm a Divine Supporter?">
+                <div className="text-muted-foreground space-y-2">
+                  <p>
+                    Yes. Divine Confirmation comes with your Supporter membership, monthly or annual, at no extra cost. You don't need to apply, and there's nothing else to buy.
+                  </p>
+                  <p>
+                    Divine Confirmation is a way to show that your Divine profile and your accounts on other platforms belong to the same person. You sign in to the other account, and we check that it's yours. Nothing gets posted.
+                  </p>
+                  <p><strong>How to link an account in the Divine app:</strong></p>
+                  <ol className="list-decimal list-inside space-y-1 ml-4">
+                    <li>Open Settings, then Account, then Verified accounts.</li>
+                    <li>Choose Bluesky, marked One tap. It's the only account you can link by signing in right now.</li>
+                    <li>Enter your Bluesky handle, tap “Continue with Bluesky”, and sign in.</li>
+                    <li>Back in Divine, tap “Link to my Divine account”.</li>
+                  </ol>
+                  <p>
+                    Use the same Divine account you support us with, because your membership belongs to that account. Not a Supporter yet? You can join in the app under Settings, then Account, then Become a supporter.
+                  </p>
+                  <p><strong>Do I need to be a Supporter to link accounts?</strong></p>
+                  <p>
+                    No. Anyone can link an account for free with a proof post: a public post on your other account that contains your Divine public key (npub). Choose a platform in Verified accounts to see your npub and what to post. We're still rolling out Divine Confirmation, so for now signing in to link Bluesky is open to everyone too. When that changes, your Supporter membership covers it.
+                  </p>
+                  <p><strong>What if my membership ends?</strong></p>
+                  <p>
+                    Proof-post links stay free. If you linked Bluesky for free before Divine Confirmation became required, you can keep that link without a subscription for as long as it remains valid. Once Divine Confirmation is required, links you make using it count as verified while you have access through a Supporter membership or a separate Divine Confirmation subscription. If your access ends, an existing link counts again when your access resumes, as long as it is still valid.
+                  </p>
+                  <p>
+                    Supporting Divine doesn't link anything for you, and a Supporter badge isn't identity verification. Divine Confirmation shows that accounts belong together. It doesn't check your legal name.
+                  </p>
+                </div>
+              </FAQQuestion>
             </Accordion>
           </CardContent>
         </Card>

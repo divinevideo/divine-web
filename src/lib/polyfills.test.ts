@@ -61,8 +61,8 @@ describe('AbortSignal polyfills', () => {
     await expect(funnelcakeRequest(API_URL, '/api/videos')).resolves.toEqual({ videos: [] });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(getFunnelcakeStatus(API_URL).errorCount).toBe(0);
-    expect(getFunnelcakeStatus(API_URL).lastChecked).toBeGreaterThan(0);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').errorCount).toBe(0);
+    expect(getFunnelcakeStatus(API_URL, 'feeds').lastChecked).toBeGreaterThan(0);
   });
 
   it('tells a caller deadline from a cancellation in a browser without abort reasons', async () => {
