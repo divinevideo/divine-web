@@ -266,6 +266,10 @@ describe('FAQPage', () => {
     expect(answer).toHaveTextContent(/Quick bio code/i);
     expect(answer).toHaveTextContent(/Short video clip/i);
     expect(answer).toHaveTextContent(/14 days/i);
+    // The login service only finishes a claim once the emailed link is opened,
+    // and it refuses an address that another Divine account already uses.
+    expect(answer).toHaveTextContent(/an email address that isn't already on a Divine account/i);
+    expect(answer).toHaveTextContent(/open the confirmation link we send there within 24 hours/i);
     expect(answer).not.toHaveTextContent(/feature isn't ready yet/i);
     expect(readLinks(answer)).toEqual([
       { text: 'support@divine.video', href: 'mailto:support@divine.video' },
