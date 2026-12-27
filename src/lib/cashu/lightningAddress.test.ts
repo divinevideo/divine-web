@@ -87,6 +87,8 @@ describe('getRegistration', () => {
   });
 
   it.each([
+    ['a route miss', () => Response.json({ ok: false, error: 'Not found' }, { status: 404 })],
+    ['a contradictory answer', () => Response.json({ ok: true, error: 'No wallet registered' }, { status: 404 })],
     ['a server error', () => Response.json({ ok: false }, { status: 500 })],
     ['an answer that is not JSON', () => new Response('<html>', { status: 200 })],
     ['a registration with no wallet key', () => Response.json({ ok: true, wallet: { mint_url: v.MINT_1 } })],
@@ -97,6 +99,13 @@ describe('getRegistration', () => {
 });
 
 describe('register', () => {
+  it.each([{ ok: false, code: 'other' }, { ok: true, code: 'no_active_username' }])(
+    'throws on an unexpected conflict (%#)', async body => {
+      const { api } = harness(() => Response.json(body, { status: 409 }));
+      await expect(api.register(v.MINT_1, WALLET_KEY)).rejects.toThrow('Registration was refused (409)');
+    },
+  );
+
   it('sends the mint and wallet key, with the body bound into the signature', async () => {
     const { api, calls } = harness(() => Response.json({
       ok: true,

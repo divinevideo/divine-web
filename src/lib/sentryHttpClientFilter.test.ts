@@ -536,7 +536,28 @@ describe('shouldDropFunnelcakeHttpClientEvent', () => {
 });
 
 describe('shouldDropHandledServiceHttpClientEvent', () => {
-  describe('removing a Lightning address registration', () => {
+  describe('Lightning address registration', () => {
+    it.each([['GET', 404], ['PUT', 409]] as const)(
+      'leaves the %s %s response to the wallet client to classify', (method, statusCode) => {
+        const url = 'https://names.divine.video/api/lightning/wallet';
+        const event = (target = url) => createHttpClientEvent({ url: target, method, statusCode });
+        expect(shouldDropHandledServiceHttpClientEvent(event())).toBe(true);
+        expect(shouldDropHandledServiceHttpClientEvent(event('https://other.example/api/lightning/wallet'))).toBe(false);
+        expect(shouldDropHandledServiceHttpClientEvent(event('https://names.divine.video/api/lightning/quotes'))).toBe(false);
+        expect(shouldDropHandledServiceHttpClientEvent({ ...event(), exception: undefined })).toBe(false);
+        vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', '');
+        expect(shouldDropHandledServiceHttpClientEvent(event())).toBe(false);
+      },
+    );
+
+    it.each([['GET', 409], ['PUT', 404], ['PUT', 401], ['GET', 503], ['DELETE', 409]] as const)(
+      'keeps unrelated %s %s errors visible', (method, statusCode) => {
+        expect(shouldDropHandledServiceHttpClientEvent(createHttpClientEvent({
+          url: 'https://names.divine.video/api/lightning/wallet', method, statusCode,
+        }))).toBe(false);
+      },
+    );
+
     beforeEach(() => {
       vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
       vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.divine.video');

@@ -3657,7 +3657,7 @@ describe('Lightning address', () => {
         });
         const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           if (init?.method === 'PUT') return Response.json({ ok: false }, { status: 503 });
-          if (String(input).endsWith('/wallet')) return Response.json({ ok: false }, { status: 404 });
+          if (String(input).endsWith('/wallet')) return Response.json({ ok: false, error: 'No wallet registered' }, { status: 404 });
           return Response.json({ ok: true, quotes: [], next_cursor: null });
         });
         const lightningAddress = createLightningAddressApi({ baseUrl: 'https://names.example', signer, fetch: fetchFn });
