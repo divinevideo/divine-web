@@ -50,9 +50,9 @@ vi.mock('@/components/AppLayout', () => ({
   AppLayout: () => <Outlet />,
 }));
 
-const openLoginDialog = vi.fn();
-vi.mock('@/contexts/LoginDialogContext', () => ({
-  useLoginDialog: () => ({ openLoginDialog }),
+vi.mock('./components/auth/LoginDialog', () => ({
+  default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? <div role="dialog"><button onClick={onClose}>Cancel</button></div> : null,
 }));
 
 vi.mock('./pages/LinkedAccountsSettingsPage', () => ({
@@ -174,10 +174,15 @@ describe('AppRouter', () => {
     expect(await screen.findByRole('heading', { name: 'Connected accounts' })).toBeInTheDocument();
     expect(screen.queryByTestId('private-linked-accounts')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
-    expect(openLoginDialog).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe(path);
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
     setAccount({ pubkey: 'a'.repeat(64) });
     expect(await screen.findByTestId('private-linked-accounts')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(window.location.pathname).toBe(path);
     setAccount(undefined);
     expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
