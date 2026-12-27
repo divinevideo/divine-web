@@ -259,6 +259,15 @@ export async function loginWithBunker(
     pool.destroy();
   }
 
+  return buildBunkerLogin(pubkey, bunkerPubkey, relays, clientSecretKey);
+}
+
+export function buildBunkerLogin(
+  pubkey: string,
+  bunkerPubkey: string,
+  relays: string[],
+  clientSecretKey: Uint8Array,
+): BunkerLogin {
   return {
     id: `bunker:${pubkey}`,
     type: 'bunker',

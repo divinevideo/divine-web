@@ -85,6 +85,18 @@ describe('divineLogin', () => {
     expect(localStorage.getItem(`${RETURN_PATH_PREFIX}${redirect.state}`)).toBe('/messages');
   });
 
+  it.each(['google', 'apple'] as const)('targets the hosted %s control for both entry points', async (provider) => {
+    for (const build of [buildLoginRedirect, buildSignupRedirect]) {
+      const redirect = await build({ provider, returnPath: '/home' });
+      const url = new URL(redirect.url);
+      expect(url.hash).toBe(`#${provider}_signin`);
+      expect(url.searchParams.get('prompt')).toBe('login');
+      expect(url.searchParams.get('code_challenge')).toBeTruthy();
+      expect(url.searchParams.get('default_register')).toBe(build === buildSignupRedirect ? 'true' : null);
+      expect(localStorage.getItem(`${RETURN_PATH_PREFIX}${redirect.state}`)).toBe('/home');
+    }
+  });
+
   it('builds a secure-account redirect without placing the nsec in the URL', async () => {
     const nsec = createNsec();
     const decoded = nip19.decode(nsec);

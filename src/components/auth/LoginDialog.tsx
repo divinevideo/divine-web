@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Warning as AlertTriangle, Cloud, Key as KeyRound, Shield, UploadSimple as Upload } from '@phosphor-icons/react';
+import { Warning as AlertTriangle, Cloud, Key as KeyRound, Shield, QrCode, AppleLogo, GoogleLogo } from '@phosphor-icons/react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -9,13 +9,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getProductAnalyticsUtm, trackProductEvent } from '@/lib/analyticsClient';
-import { buildLoginRedirect, buildSignupRedirect } from '@/lib/divineLogin';
+import { buildLoginRedirect, buildSignupRedirect, type LoginProvider } from '@/lib/divineLogin';
 import { getStoredLocalNsecLogin } from '@/lib/localNsecAccount';
 import { isMinorKeyHandoverRestricted } from '@/lib/protectedMinor';
 import { cn } from '@/lib/utils';
 import { useLoginActions } from '@/hooks/useLoginActions';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
 
+import { KeySignIn } from './KeySignIn';
+import { SignerPairing } from './SignerPairing';
 import LocalNsecBanner from './LocalNsecBanner';
 import WebAccountSignInForm from './WebAccountSignInForm';
 
@@ -28,7 +30,6 @@ interface LoginDialogProps {
 
 type AuthTab = 'register' | 'signin';
 
-const validateNsec = (nsec: string) => /^nsec1[a-zA-Z0-9]{58}$/.test(nsec);
 const validateBunkerUri = (uri: string) => uri.startsWith('bunker://');
 
 /** Host of a NIP-46 challenge URL, so the user can see where a link they were
@@ -43,18 +44,15 @@ const getChallengeHost = (url: string): string | null => {
 
 const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen, onClose, onLogin }) => {
   const { t } = useTranslation();
+  const [pairing, setPairing] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [bunkerError, setBunkerError] = useState<string | null>(null);
   const [bunkerUri, setBunkerUri] = useState('');
   const [bunkerAuthUrl, setBunkerAuthUrl] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
-  const [isFileLoading, setIsFileLoading] = useState(false);
   const [isLoginLoading, setIsLoginLoading] = useState(false);
-  const [keyError, setKeyError] = useState<string | null>(null);
-  const [nsec, setNsec] = useState('');
   const [storedLocalNsec, setStoredLocalNsec] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AuthTab>(initialTab);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const registrationRecordedRef = useRef(false);
   const login = useLoginActions();
   const { state: protectedMinorState } = useProtectedMinorStatus();
@@ -66,7 +64,7 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
   const keyHandoverRestricted = isMinorKeyHandoverRestricted(protectedMinorState);
   // #182 command-boundary re-check (mirrors the divine-mobile #5991 review
   // finding): the render gates below hide the import affordances, but pending
-  // continuations (the deferred nsec login timer, a FileReader callback, an
+  // continuations (a key import, a decryption worker, an
   // open native file picker) capture their closures before a live status
   // check can resolve `protected` mid-interaction. The ref always holds the
   // latest verdict so each signer-swap re-checks when it actually runs.
@@ -101,6 +99,7 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
 
   useEffect(() => {
     if (!isOpen) {
+      setPairing(false);
       registrationRecordedRef.current = false;
       return;
     }
@@ -112,6 +111,7 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
   // the restriction later lifts (e.g. a transient unknown that resolves).
   useEffect(() => {
     if (keyHandoverRestricted) {
+      setPairing(false);
       setAdvancedOpen(false);
     }
   }, [keyHandoverRestricted]);
@@ -133,10 +133,7 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
     setBunkerUri('');
     setBunkerAuthUrl(null);
     setGeneralError(null);
-    setIsFileLoading(false);
     setIsLoginLoading(false);
-    setKeyError(null);
-    setNsec('');
     setStoredLocalNsec(getStoredLocalNsecLogin()?.data.nsec ?? null);
     setActiveTab(initialTab);
   }, [initialTab, isOpen]);
@@ -167,38 +164,11 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
     }
   };
 
-  const executeNsecLogin = (nextNsec: string) => {
-    setIsLoginLoading(true);
-    setKeyError(null);
-
-    window.setTimeout(() => {
-      if (keyHandoverRestrictedRef.current) {
-        setIsLoginLoading(false);
-        return;
-      }
-      try {
-        login.nsec(nextNsec);
-        onLogin();
-        onClose();
-      } catch {
-        setKeyError(t('loginDialog.errorKeyLoginFailed'));
-        setIsLoginLoading(false);
-      }
-    }, 50);
-  };
-
-  const handleKeyLogin = () => {
-    if (!nsec.trim()) {
-      setKeyError(t('loginDialog.errorNsecRequired'));
-      return;
-    }
-
-    if (!validateNsec(nsec)) {
-      setKeyError(t('loginDialog.errorNsecInvalid'));
-      return;
-    }
-
-    executeNsecLogin(nsec);
+  const handleKeyLogin = (key: string) => {
+    if (keyHandoverRestrictedRef.current || !isOpenRef.current) return;
+    login.nsec(key);
+    onLogin();
+    onClose();
   };
 
   const handleBunkerLogin = async () => {
@@ -249,65 +219,19 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
     }
   };
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    setIsFileLoading(true);
-    setKeyError(null);
-
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      setIsFileLoading(false);
-      const content = typeof loadEvent.target?.result === 'string'
-        ? loadEvent.target.result.trim()
-        : '';
-
-      if (!content) {
-        setKeyError(t('loginDialog.errorFileEmpty'));
-        return;
-      }
-
-      if (!validateNsec(content)) {
-        setKeyError(t('loginDialog.errorFileNoValidKey'));
-        return;
-      }
-
-      executeNsecLogin(content);
-    };
-    reader.onerror = () => {
-      setIsFileLoading(false);
-      setKeyError(t('loginDialog.errorFileReadFailed'));
-    };
-    reader.readAsText(file);
-  };
-
-  const handleRegister = async () => {
+  const continueHosted = async (provider?: LoginProvider) => {
+    setAdvancedOpen(false);
     setGeneralError(null);
     setIsLoginLoading(true);
-
+    const register = activeTab === 'register';
     try {
       const returnPath = `${window.location.pathname}${window.location.search}`;
-      const redirect = await buildSignupRedirect({ returnPath });
+      const buildRedirect = register ? buildSignupRedirect : buildLoginRedirect;
+      const redirect = await buildRedirect({ returnPath, provider });
       window.location.assign(redirect.url);
     } catch (caughtError) {
-      setGeneralError(caughtError instanceof Error ? caughtError.message : t('loginDialog.errorSignUpStartFailed'));
-      setIsLoginLoading(false);
-    }
-  };
-
-  const handleExistingAccountLogin = async () => {
-    setGeneralError(null);
-    setIsLoginLoading(true);
-
-    try {
-      const returnPath = `${window.location.pathname}${window.location.search}`;
-      const redirect = await buildLoginRedirect({ returnPath });
-      window.location.assign(redirect.url);
-    } catch (caughtError) {
-      setGeneralError(caughtError instanceof Error ? caughtError.message : t('loginDialog.errorSignInStartFailed'));
+      const fallback = register ? t('loginDialog.errorSignUpStartFailed') : t('loginDialog.errorSignInStartFailed');
+      setGeneralError(caughtError instanceof Error ? caughtError.message : fallback);
       setIsLoginLoading(false);
     }
   };
@@ -319,20 +243,21 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
     setGeneralError(null);
 
     if (nextTab !== 'signin') {
+      setPairing(false);
       setAdvancedOpen(false);
     }
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={cn('max-w-[95vw] overflow-hidden rounded-2xl p-0 sm:max-w-md')}>
+      <DialogContent className={cn('max-h-[90dvh] max-w-[95vw] overflow-y-auto rounded-2xl p-0 sm:max-w-md')}>
         <DialogHeader className="space-y-2 px-6 pb-1 pt-6">
           <DialogTitle className="sr-only">{t('loginDialog.title')}</DialogTitle>
           <DialogDescription className="text-center text-base font-medium text-foreground">
             {t('loginDialog.heading')}
           </DialogDescription>
           <p className="text-center text-sm text-muted-foreground">
-            {activeTab === 'register'
+            {pairing ? t('loginDialog.pairSigner') : activeTab === 'register'
               ? t('loginDialog.subtitleCreate')
               : t('loginDialog.subtitleSignIn')}
           </p>
@@ -353,14 +278,37 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
             </Alert>
           ) : null}
 
-          <Tabs className="space-y-4" onValueChange={handleAuthTabChange} value={activeTab}>
+          {pairing && isOpen && !keyHandoverRestricted && (
+            <SignerPairing
+              onCancel={() => setPairing(false)}
+              onConfirm={(account) => {
+                if (!login.pairedSigner(account, {
+                  beforeCommit: () => isOpenRef.current && !keyHandoverRestrictedRef.current,
+                })) return;
+                onLogin();
+                onClose();
+              }}
+            />
+          )}
+          <Tabs hidden={pairing} className="space-y-4" onValueChange={handleAuthTabChange} value={activeTab}>
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="register">{t('loginDialog.tabRegister')}</TabsTrigger>
               <TabsTrigger value="signin">{t('loginDialog.tabSignIn')}</TabsTrigger>
             </TabsList>
 
+            <div className="space-y-2">
+              <Button className="w-full rounded-full" variant="outline" disabled={isLoginLoading} onClick={() => continueHosted('apple')}>
+                <AppleLogo weight="fill" className="mr-2 h-5 w-5" />
+                {t('loginDialog.provider', { provider: 'Apple' })}
+              </Button>
+              <Button className="w-full rounded-full" variant="outline" disabled={isLoginLoading} onClick={() => continueHosted('google')}>
+                <GoogleLogo className="mr-2 h-5 w-5" />
+                {t('loginDialog.provider', { provider: 'Google' })}
+              </Button>
+            </div>
+
             <TabsContent className="space-y-4" value="register">
-              <Button className="w-full rounded-full py-3" disabled={isLoginLoading} onClick={handleRegister}>
+              <Button className="w-full rounded-full py-3" disabled={isLoginLoading} onClick={() => continueHosted()}>
                 {isLoginLoading ? t('loginDialog.creatingAccount') : t('loginDialog.createAccountButton')}
               </Button>
             </TabsContent>
@@ -369,13 +317,17 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
               <WebAccountSignInForm
                 advancedOpen={advancedOpen}
                 isLoading={isLoginLoading}
-                onContinue={handleExistingAccountLogin}
+                onContinue={() => continueHosted()}
                 onToggleAdvanced={() => setAdvancedOpen((current) => !current)}
                 showNostrOptions={!keyHandoverRestricted}
               />
 
               <Collapsible open={advancedOpen && !keyHandoverRestricted}>
                 <CollapsibleContent className="space-y-4 pt-2">
+                  <Button className="w-full" variant="outline" disabled={isLoginLoading} onClick={() => setPairing(true)}>
+                    <QrCode className="mr-2 h-5 w-5" />
+                    {t('loginDialog.pairSigner')}
+                  </Button>
                   <Tabs className="w-full" defaultValue="extension">
                     <TabsList className="grid w-full grid-cols-3 rounded-lg bg-muted">
                       <TabsTrigger className="flex items-center gap-2" value="extension">
@@ -406,45 +358,9 @@ const LoginDialog: React.FC<LoginDialogProps> = ({ initialTab = 'signin', isOpen
                     </TabsContent>
 
                     <TabsContent className="space-y-4 pt-4" value="key">
-                      <div className="space-y-2">
-                        <label className="text-sm font-medium" htmlFor="nsec">
-                          {t('loginDialog.nsecLabel')}
-                        </label>
-                        <Input
-                          autoComplete="off"
-                          id="nsec"
-                          onChange={(event) => {
-                            setNsec(event.target.value);
-                            setKeyError(null);
-                          }}
-                          placeholder={t('loginDialog.nsecPlaceholder')}
-                          type="password"
-                          value={nsec}
-                        />
-                        {keyError ? <p className="text-sm text-red-500">{keyError}</p> : null}
-                      </div>
-
-                      <Button className="w-full rounded-full py-3" disabled={isLoginLoading || !nsec.trim()} onClick={handleKeyLogin}>
-                        {isLoginLoading ? t('loginDialog.verifying') : t('loginDialog.keyLoginButton')}
-                      </Button>
-
-                      <input
-                        accept=".txt"
-                        className="hidden"
-                        onChange={handleFileUpload}
-                        ref={fileInputRef}
-                        type="file"
-                      />
-                      <Button
-                        className="w-full"
-                        disabled={isLoginLoading || isFileLoading}
-                        onClick={() => fileInputRef.current?.click()}
-                        type="button"
-                        variant="outline"
-                      >
-                        <Upload className="mr-2 h-4 w-4" />
-                        {isFileLoading ? t('loginDialog.readingFile') : t('loginDialog.uploadKeyFile')}
-                      </Button>
+                      {isOpen && !pairing && advancedOpen && !keyHandoverRestricted && (
+                        <KeySignIn disabled={isLoginLoading} onImport={handleKeyLogin} />
+                      )}
                     </TabsContent>
 
                     <TabsContent className="space-y-4 pt-4" value="bunker">

@@ -106,6 +106,16 @@ contexts (`AppContext`, `VideoPlaybackContext`, `FullscreenFeedContext`,
 and subscriptions against Nostr relays. Auth uses `@divinevideo/login` with
 `NostrLoginProvider`, hydrated from cross-subdomain cookies.
 
+The provider shortcuts in both tabs open the hosted OAuth page at the
+selected provider’s control. The provider still requires a click there.
+The general sign-in and registration buttons keep the usual session behavior.
+Under “Use Nostr instead”, NIP-46 pairing uses a short-lived client and
+a private QR link. After confirmation it stores the same bunker login as
+a pasted URI, keeping the client key for future signing requests.
+Key imports accept nsec, hex and password-encrypted NIP-49 keys. A worker
+unlocks encrypted keys locally before the existing nsec login flow. Closing
+the dialog or restricting key handover unmounts the import and pairing UI.
+
 `FullscreenFeedContext` gives each feed a release callback for its own queue.
 Disabling a grid leaves the list’s newly registered pagination callback intact.
 

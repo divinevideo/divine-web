@@ -102,7 +102,7 @@ describe('LoginDialog', () => {
     });
 
     Object.defineProperty(window, 'location', {
-      value: { ...originalLocation, assign: locationAssign, pathname: '/', search: '' },
+      value: { ...originalLocation, toString: () => originalLocation.href, assign: locationAssign, pathname: '/', search: '' },
       writable: true,
       configurable: true,
     });
@@ -185,6 +185,26 @@ describe('LoginDialog', () => {
       });
     });
   });
+  it.each(['signin', 'register'] as const)('offers hosted providers on %s', async (initialTab) => {
+    const user = userEvent.setup();
+    render(<LoginDialog initialTab={initialTab} isOpen onClose={vi.fn()} onLogin={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /Google/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Apple/ }));
+    const redirect = initialTab === 'register' ? mockBuildSignupRedirect : mockBuildLoginRedirect;
+    expect(redirect).toHaveBeenCalledWith({ returnPath: '/', provider: 'apple' });
+  });
+
+  it('offers signer pairing and requests a password only for encrypted keys', async () => {
+    const user = userEvent.setup();
+    render(<LoginDialog isOpen onClose={vi.fn()} onLogin={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /Use Nostr instead/i }));
+    expect(screen.getByRole('button', { name: /Connect a signer app/i })).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: /^Key$/ }));
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/secret key/i), { target: { value: 'ncryptsec1' } });
+    expect(screen.getByLabelText(/password/i)).toHaveAttribute('type', 'password');
+  });
+
   it('renders hosted sign-in and keeps Nostr methods behind a text disclosure', async () => {
     const user = userEvent.setup();
 
@@ -296,37 +316,32 @@ describe('LoginDialog', () => {
       });
     });
 
-    it('blocks a pending nsec import when the restriction engages before the deferred login runs', async () => {
+    it.each(['restriction', 'hosted sign-in', 'close'])('cancels pending decryption on %s', async (reason) => {
       const user = userEvent.setup();
-
-      const { rerender } = render(<LoginDialog isOpen onClose={vi.fn()} onLogin={vi.fn()} />);
-
-      await user.click(await screen.findByRole('tab', { name: /^Sign in$/i }));
+      const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() };
+      vi.stubGlobal('Worker', vi.fn(() => worker));
+      const props = { onClose: vi.fn(), onLogin: vi.fn() };
+      const { rerender } = render(<LoginDialog isOpen {...props} />);
       await user.click(screen.getByRole('button', { name: /Use Nostr instead/i }));
-      await user.click(await screen.findByRole('tab', { name: /^Key$/i }));
-      fireEvent.change(screen.getByLabelText(/Secret key/i), {
-        target: { value: 'nsec1czx9vnnpgx8dlf72xct3ntry2l2suss2kv4ll496geja4qjmwn9sh3qlyn' },
-      });
+      await user.click(screen.getByRole('tab', { name: /^Key$/i }));
+      fireEvent.change(screen.getByLabelText(/Secret key/i), { target: { value: 'ncryptsec1' } });
+      fireEvent.change(screen.getByLabelText(/Key password/i), { target: { value: 'test' } });
+      await user.click(screen.getByRole('button', { name: /^Log In$/i }));
+      expect(worker.postMessage).toHaveBeenCalledOnce();
 
-      // Schedule the deferred login (50ms window), then flip the status to
-      // protected before the timer fires - the shape of the mobile #5991
-      // finding: a live check resolving mid-interaction must beat a pending
-      // continuation to the raw-key handover.
-      vi.useFakeTimers();
-      try {
-        fireEvent.click(screen.getByRole('button', { name: /^Log In$/i }));
-
+      if (reason === 'restriction') {
         mockUseProtectedMinorStatus.mockReturnValue(PROTECTED_STATUS);
-        rerender(<LoginDialog isOpen onClose={vi.fn()} onLogin={vi.fn()} />);
-
-        act(() => {
-          vi.advanceTimersByTime(100);
-        });
-      } finally {
-        vi.useRealTimers();
+        rerender(<LoginDialog isOpen {...props} />);
+      } else if (reason === 'close') {
+        rerender(<LoginDialog isOpen={false} {...props} />);
+      } else {
+        await user.click(screen.getByRole('button', { name: /Google/ }));
       }
 
+      act(() => worker.onmessage({ data: 'late-result' }));
       expect(mockLoginActions.nsec).not.toHaveBeenCalled();
+      expect(worker.terminate).toHaveBeenCalled();
+      expect(props.onLogin).not.toHaveBeenCalled();
     });
 
     it('logs in via extension when positively not protected (positive control)', async () => {

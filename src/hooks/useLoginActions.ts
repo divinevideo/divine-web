@@ -2,7 +2,7 @@ import { NLogin, useNostrLogin } from '@nostrify/react/login';
 import { followListCache } from '@/lib/followListCache';
 import { setLoginCookie, clearLoginCookie } from '@/lib/crossSubdomainAuth';
 import { debugLog } from '@/lib/debug';
-import { loginWithBunker } from '@/lib/bunkerSigner';
+import { loginWithBunker, type BunkerLogin } from '@/lib/bunkerSigner';
 import type { AuthChallengePresentation } from '@/lib/bunkerAuthChallenge';
 import { nip19 } from 'nostr-tools';
 
@@ -30,6 +30,13 @@ interface CommitGuardOptions {
 export function useLoginActions() {
   const { logins, addLogin, removeLogin } = useNostrLogin();
 
+  function commitBunker(login: BunkerLogin, options?: CommitGuardOptions) {
+    if (options?.beforeCommit && !options.beforeCommit()) return false;
+    addLogin(login);
+    setLoginCookie({ type: 'bunker', pubkey: login.pubkey, bunkerData: login.data });
+    return true;
+  }
+
   return {
     // Login with a Nostr secret key
     nsec(nsec: string): void {
@@ -40,11 +47,9 @@ export function useLoginActions() {
     // Login with a NIP-46 "bunker://" URI; resolves whether the signer was committed
     async bunker(uri: string, options?: BunkerLoginOptions): Promise<boolean> {
       const login = await loginWithBunker(uri, options?.onAuthChallenge);
-      if (options?.beforeCommit && !options.beforeCommit()) return false;
-      addLogin(login);
-      setLoginCookie({ type: 'bunker', pubkey: login.pubkey, bunkerData: login.data });
-      return true;
+      return commitBunker(login, options);
     },
+    pairedSigner: commitBunker,
     // Login with a NIP-07 browser extension; resolves whether the signer was committed
     async extension(options?: CommitGuardOptions): Promise<boolean> {
       const login = await NLogin.fromExtension();
