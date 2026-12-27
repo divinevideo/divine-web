@@ -481,10 +481,7 @@ describe('LoginDialog', () => {
       expect(screen.queryByRole('link', { name: /Approve in your signer/i })).toBeNull();
     });
 
-    // LoginArea renders this dialog unconditionally and only toggles `isOpen`,
-    // so dismissing it leaves the NIP-46 handshake running. A signer approval
-    // that lands afterwards must not log the user in behind their back.
-    it('refuses to commit a bunker login the user dismissed while it was pending', async () => {
+    async function startPendingBunkerLogin() {
       const user = userEvent.setup();
       let capturedBeforeCommit: (() => boolean) | undefined;
       mockLoginActions.bunker.mockImplementation(
@@ -494,7 +491,7 @@ describe('LoginDialog', () => {
         }
       );
 
-      const { rerender } = render(
+      const view = render(
         <LoginDialog isOpen onClose={vi.fn()} onLogin={vi.fn()} />
       );
 
@@ -507,6 +504,17 @@ describe('LoginDialog', () => {
       await user.click(screen.getByRole('button', { name: /Login with Bunker/i }));
 
       expect(capturedBeforeCommit?.()).toBe(true);
+      return { ...view, capturedBeforeCommit };
+    }
+
+    it('refuses to commit a pending bunker login after leaving the connected accounts page', async () => {
+      const { unmount, capturedBeforeCommit } = await startPendingBunkerLogin();
+      unmount();
+      expect(capturedBeforeCommit?.()).toBe(false);
+    });
+
+    it('refuses to commit a bunker login the user dismissed while it was pending', async () => {
+      const { rerender, capturedBeforeCommit } = await startPendingBunkerLogin();
 
       // User gives up and closes the dialog; the component stays mounted.
       rerender(<LoginDialog isOpen={false} onClose={vi.fn()} onLogin={vi.fn()} />);
