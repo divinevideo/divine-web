@@ -68,6 +68,7 @@ describe.each([
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it.each([
@@ -102,6 +103,100 @@ describe.each([
 
     vi.advanceTimersToNextFrame();
     expect(copy).toHaveFocus();
+  });
+
+  describe('when a disabled button is enabled again', () => {
+    function LoadMore({ open = true, loading, children }: { open?: boolean; loading: boolean; children?: ReactNode }) {
+      return (
+        <Layer open={open}>
+          <input aria-label="Comment" />
+          <button type="button" disabled={loading}>Load more</button>
+          {children}
+        </Layer>
+      );
+    }
+
+    async function startLoading(rerender: (ui: ReactNode) => void) {
+      const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' });
+      button.focus();
+      rerender(<LoadMore loading />);
+      await Promise.resolve();
+      dropFocusToPage(button);
+      vi.advanceTimersToNextFrame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
+    }
+
+    it('gives the focus back each time', async () => {
+      const { rerender } = render(<LoadMore loading={false} />);
+
+      for (let page = 0; page < 2; page += 1) {
+        await startLoading(rerender);
+        rerender(<LoadMore loading={false} />);
+        await Promise.resolve();
+        expect(screen.getByRole('button', { name: 'Load more' })).toHaveFocus();
+      }
+    });
+
+    it('leaves the focus in a field the person has moved to', async () => {
+      const { rerender } = render(<LoadMore loading={false} />);
+      await startLoading(rerender);
+      const field = screen.getByRole('textbox', { name: 'Comment' });
+
+      field.focus();
+      rerender(<LoadMore loading={false} />);
+      await Promise.resolve();
+      expect(field).toHaveFocus();
+    });
+
+    it('does not give the focus back later, once the person has moved on', async () => {
+      const { rerender } = render(<LoadMore loading={false} />);
+      await startLoading(rerender);
+      screen.getByRole('textbox', { name: 'Comment' }).focus();
+      rerender(<LoadMore loading={false}><button type="button">Save</button></LoadMore>);
+      await Promise.resolve();
+
+      const dialog = screen.getByRole('dialog');
+      dialog.focus();
+      rerender(<LoadMore loading={false}><button type="button" disabled>Save</button></LoadMore>);
+      await Promise.resolve();
+      expect(dialog).toHaveFocus();
+    });
+
+    it('leaves the focus to a dialog that has opened on top', async () => {
+      const { rerender } = render(<LoadMore loading={false} />);
+      await startLoading(rerender);
+
+      rerender(<LoadMore loading><Layer open title="Delete comment?" /></LoadMore>);
+      const onTop = screen.getByRole('dialog', { name: 'Delete comment?' });
+      onTop.focus();
+      rerender(<LoadMore loading={false}><Layer open title="Delete comment?" /></LoadMore>);
+      await Promise.resolve();
+      expect(onTop).toHaveFocus();
+    });
+
+    // The closing animation keeps the button on screen. Enter would then pay for a second zap.
+    it('keeps the focus off the button while the dialog closes', async () => {
+      // jsdom runs no animations, so Radix would remove the closed dialog at once.
+      const { getComputedStyle } = window;
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => (
+        new Proxy(getComputedStyle(element, pseudo), {
+          get: (style, key) => (
+            key === 'animationName' ? `dialog-${element.getAttribute('data-state')}` : Reflect.get(style, key, style)
+          ),
+        })
+      ));
+      const { rerender } = render(<LoadMore loading={false} />);
+      await startLoading(rerender);
+      const dialog = screen.getByRole('dialog');
+      const button = screen.getByRole('button', { name: 'Load more' });
+
+      rerender(<LoadMore open={false} loading={false} />);
+      await Promise.resolve();
+
+      expect(dialog).toBeInTheDocument();
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveFocus();
+    });
   });
 
   it('leaves the focus in a field when another control gets disabled', async () => {
