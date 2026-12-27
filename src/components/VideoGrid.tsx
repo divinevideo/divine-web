@@ -15,9 +15,10 @@ import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { checkMediaAuth, useAdultVerification } from '@/hooks/useAdultVerification';
 import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
-import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { hasDiscoveredGate, useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
-import { contentWarningLabelKey, contentWarningsRequireAge, getContentWarningBackdropUrl } from '@/lib/contentWarnings';
+import { contentWarningLabelKey, getContentWarningBackdropUrl, mediaAuthKey, requiresAgeVerification } from '@/lib/contentWarnings';
+import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { cn } from '@/lib/utils';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import type { ParsedVideoData } from '@/types/video';
@@ -162,7 +163,8 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   const { openLoginDialog } = useLoginDialog();
   const [hoveredVideo, setHoveredVideo] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Set<string>>(new Set());
-  const [discoveredAgeRestrictedVideos, setDiscoveredAgeRestrictedVideos] = useState<Set<string>>(new Set());
+  const discoveries = useDiscoveredAgeRestrictedIds();
+  const [refusedMedia, setRefusedMedia] = useState<Set<string>>(new Set());
   const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
 
   const buildVideoUrl = (videoId: string, index: number) => {
@@ -184,11 +186,11 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   const handleThumbnailError = async (video: ParsedVideoData) => {
     const urlToCheck = video.thumbnailUrl || video.videoUrl;
 
-    if (urlToCheck) {
+    if (urlToCheck && isDivineMediaOrigin(urlToCheck)) {
       const { authorized, status } = await checkMediaAuth(urlToCheck);
       if (!authorized && (status === 401 || status === 403)) {
         markAgeRestricted(video);
-        setDiscoveredAgeRestrictedVideos((prev) => new Set(prev).add(video.id));
+        setRefusedMedia((prev) => new Set(prev).add(mediaAuthKey(video)));
         return;
       }
     }
@@ -234,9 +236,10 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   };
 
   const isKnownAgeRestrictedVideo = (video: ParsedVideoData) =>
-    video.ageRestricted === true || discoveredAgeRestrictedVideos.has(video.id);
+    video.ageRestricted === true || refusedMedia.has(mediaAuthKey(video));
   const isAgeGatedVideo = (video: ParsedVideoData) =>
-    (isKnownAgeRestrictedVideo(video) || contentWarningsRequireAge(video.contentWarnings)) && (!user || !isAdultVerified);
+    (!user || !isAdultVerified) && (requiresAgeVerification(video) || isKnownAgeRestrictedVideo(video)
+      || hasDiscoveredGate(discoveries, video));
 
   const visibleVideos = videos
     .map((video, index) => ({ video, index }))
@@ -347,6 +350,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
                 <ContentWarningOverlay labels={video.contentWarnings ?? []} thumbnailUrl={getContentWarningBackdropUrl(video)} />
               ) : (
                 <VideoGridMedia
+                  key={mediaAuthKey(gridVideo)}
                   video={gridVideo}
                   thumbnailFailed={thumbnailFailed}
                   onThumbnailError={() => void handleThumbnailError(gridVideo)}

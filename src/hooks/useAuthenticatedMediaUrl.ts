@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchWithAuth, useAdultVerification } from '@/hooks/useAdultVerification';
 
-export function isProtectedDivineMediaUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === 'media.divine.video';
-  } catch {
-    return false;
-  }
-}
+import { isDivineMediaOrigin as isProtectedDivineMediaUrl } from '@/lib/divineMediaUrls';
+
+export { isProtectedDivineMediaUrl };
 
 interface UseAuthenticatedMediaUrlOptions {
   enabled?: boolean;

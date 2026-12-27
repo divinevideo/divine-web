@@ -36,11 +36,12 @@ vi.mock('@/pages/VideoPage', () => ({
   VideoPage: ({ videoId, archiveEventId, archiveVideo }: {
     videoId?: string;
     archiveEventId?: string;
-    archiveVideo?: { ageRestricted?: boolean; contentWarnings?: string[] };
+    archiveVideo?: { ageRestricted?: boolean; inheritedAgeRestriction?: boolean; contentWarnings?: string[] };
   }) => (
     <output
       aria-label="Rendered video"
-      data-age-restricted={String(Boolean(archiveVideo?.ageRestricted))}
+      data-age-restricted={String(Boolean(archiveVideo?.ageRestricted || archiveVideo?.inheritedAgeRestriction))}
+      data-media-auth={String(Boolean(archiveVideo?.ageRestricted))}
       data-warnings={(archiveVideo?.contentWarnings ?? []).join(',')}
     >
       {archiveEventId ?? videoId}
@@ -216,6 +217,7 @@ describe('LegacyVineVideoPage', () => {
     expect(rendered).toHaveTextContent(EVENT_ID);
     expect(rendered).toHaveAttribute('data-age-restricted', 'true');
     expect(rendered).toHaveAttribute('data-warnings', 'nudity');
+    expect(rendered).toHaveAttribute('data-media-auth', 'false');
   });
 
   it('keeps a cached clip when the refetch behind it fails', () => {

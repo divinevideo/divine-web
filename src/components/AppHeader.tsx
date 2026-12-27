@@ -1,4 +1,4 @@
-import { House as Home, Compass, MagnifyingGlass as Search, Bell, DotsThreeVertical as MoreVertical, Info, Code as Code2, Question as HelpCircle, Headphones, FileText, Sun, Moon, ChatCircle as MessageCircle, ChatsCircle } from '@phosphor-icons/react';
+import { House as Home, Compass, MagnifyingGlass as Search, Bell, DotsThreeVertical as MoreVertical, Info, Code as Code2, Question as HelpCircle, Headphones, FileText, Sun, Moon, ChatCircle as MessageCircle, ChatsCircle, Television } from '@phosphor-icons/react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
@@ -10,6 +10,7 @@ import { useDmCapability, useUnreadDmCount } from '@/hooks/useDirectMessages';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
 import { cn } from '@/lib/utils';
 import { isChatEnabled } from '@/lib/chat/config';
+import { DIVINE_TV_URL } from '@/config/divineServices';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -215,6 +216,14 @@ export function AppHeader({ className }: AppHeaderProps) {
               >
                 <FileText className="mr-2 h-4 w-4" />
                 <span>{t('menu.mediaResources')}</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={() => window.open(DIVINE_TV_URL, '_blank', 'noopener,noreferrer')}
+                className="cursor-pointer hover:bg-muted focus:bg-muted"
+              >
+                <Television className="mr-2 h-4 w-4" />
+                <span>Divine TV</span>
               </DropdownMenuItem>
 
               <DropdownMenuItem

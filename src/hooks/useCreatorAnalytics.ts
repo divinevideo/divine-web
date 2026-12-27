@@ -27,6 +27,8 @@ const DEFAULT_WINDOW: CreatorAnalyticsWindow = '30d';
  *   1. `GET /api/users/{pubkey}/analytics` (NIP-98) - totals, timeseries, top-N IDs
  *   2. `POST /api/videos/bulk` - metadata for just the top-N IDs (≤10 by default)
  * Plus an unauthenticated profile fetch for the absolute follower count.
+ * Without the metadata or profile, the totals still render with placeholder
+ * top-post rows and zero follower counts.
  *
  * Caller must be authenticated as `pubkey` (the analytics endpoint refuses
  * cross-account access); the dashboard page already gates on that.
@@ -44,15 +46,14 @@ export function useCreatorAnalytics(
       if (!pubkey) throw new Error('No pubkey provided');
       if (!signer) throw new Error('Signer not available - cannot authenticate analytics request');
 
-      if (!isFunnelcakeAvailable(apiUrl)) {
-        throw new Error('Funnelcake API is not available');
-      }
-
       debugLog(`[useCreatorAnalytics] Fetching analytics for ${pubkey} window=${window}`);
 
+      // The authenticated analytics request bypasses the breakers. The profile
+      // and top-post metadata enrich it, each gated on its own endpoint class,
+      // and the dashboard renders without them.
       const [analytics, profile] = await Promise.all([
         fetchCreatorAnalytics(apiUrl, pubkey, signer, { window, signal }),
-        fetchUserProfile(apiUrl, pubkey, signal).catch((err) => {
+        isFunnelcakeAvailable(apiUrl, 'users') ? fetchUserProfile(apiUrl, pubkey, signal).catch((err) => {
           if (isAbortError(err)) {
             throw err;
           }
@@ -69,7 +70,7 @@ export function useCreatorAnalytics(
             context: { pubkey },
           });
           return null;
-        }),
+        }) : Promise.resolve(null),
       ]);
 
       debugLog(
@@ -77,9 +78,17 @@ export function useCreatorAnalytics(
       );
 
       const topIds = analytics.top_posts.map(p => p.id).filter(Boolean);
-      const topVideoMetadata = topIds.length > 0
-        ? (await fetchBulkVideos(apiUrl, topIds, signal)).videos
-        : [];
+      let topVideoMetadata: Awaited<ReturnType<typeof fetchBulkVideos>>['videos'] = [];
+      if (topIds.length > 0 && isFunnelcakeAvailable(apiUrl, 'videos')) {
+        try {
+          topVideoMetadata = (await fetchBulkVideos(apiUrl, topIds, signal)).videos;
+        } catch (err) {
+          if (isAbortError(err)) {
+            throw err;
+          }
+          debugLog(`[useCreatorAnalytics] Top post metadata fetch failed for ${pubkey}:`, err);
+        }
+      }
 
       return buildAnalyticsData(analytics, topVideoMetadata, profile);
     },

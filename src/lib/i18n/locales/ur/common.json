@@ -138,6 +138,7 @@
     "openService": "{{name}} کھولیں",
     "items": {
       "space": "آپ کا پروفائل، آپ کے اصول۔ تھیمز، Top 8، پروفائل میوزک۔",
+      "tv": "اپنے لونگ روم میں Divine دیکھیں — Google TV،\u200f Fire TV،\u200f LG webOS اور مزید۔",
       "sounds": "آپ کے لوپس کے لیے ٹرینڈنگ ساؤنڈز اور Creative Commons لائبریری۔",
       "badges": "مسلسل حاضر رہنے والے کریئیٹرز کے لیے ایوارڈز۔",
       "crossposter": "اپنے لوپس دوسرے پلیٹ فارمز پر بھی پوسٹ کریں — صرف جب آپ خود چاہیں۔",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "تلاش: {{query}}",
     "searchResults": "تلاش کے نتائج",
     "authorVideos": "{{name}} کی ویڈیوز",
+    "moreFromCreator": "{{name}} کی مزید ویڈیوز",
     "featuredVideos": "نمایاں ویڈیوز",
     "featuredTabWrappedDescription": "وہ نمایاں ٹیب ختم ہو گیا۔ یہ رہا ٹرینڈنگ۔",
     "featuredNavigationEndedDescription": "یہ ویڈیو اب بھی موجود ہے، لیکن ٹیب کے لوڈ شدہ حصے میں نہیں رہی۔",
@@ -1563,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1735,9 +1739,9 @@
     "saveError": "ہم بیج دکھانے کی آپ کی پسند محفوظ نہیں کر سکے۔ دوبارہ کوشش کریں۔",
     "purchaseInstructions": "Divine موبائل ایپ میں حامی بنیں: اسی اکاؤنٹ سے سائن ان کریں، پھر ترتیبات میں حامیوں کا حصہ کھولیں۔ پہلے ہی خرید چکے ہیں؟ وہاں اپنی خریداری بحال کریں، پھر یہاں اپنی حیثیت دیکھیں۔",
     "getApp": "حامی بننے کے لیے ایپ حاصل کریں",
-    "verificationPrerequisite": "تصدیق کی درخواست دینے کے لیے حامی بنیں",
-    "verificationNext": "آپ کا اگلا قدم: تصدیق",
-    "verificationDetail": "تصدیق کی درخواست دینے کے لیے حامی رکنیت ضروری ہے۔ یہ آپ کی شناخت کی تصدیق نہیں کرتی اور نہ ہی منظوری کی ضمانت دیتی ہے۔ شناخت کے ثبوت بانٹنے کے لیے آپ اپنے موجودہ اکاؤنٹس منسلک کر سکتے ہیں۔",
+    "confirmationTitle": "Divine Confirmation شامل ہے",
+    "confirmationDetail": "آپ کی سپورٹر رکنیت میں Divine Confirmation بغیر کسی اضافی قیمت کے شامل ہے۔ سائن اِن کر کے Bluesky کو لنک کرنے کے لیے Divine ایپ میں ترتیبات ← اکاؤنٹ ← تصدیق شدہ اکاؤنٹس پر جائیں۔ کوئی بھی ثبوت کی پوسٹ کے ذریعے مفت اکاؤنٹ لنک کر سکتا ہے۔ Divine Confirmation کے اجرا کے دوران کوئی بھی سائن اِن کر کے Bluesky کو بھی لنک کر سکتا ہے۔",
+    "confirmationGuide": "اکاؤنٹ لنک کرنے کا طریقہ",
     "linkAccounts": "منسلک اکاؤنٹس پر جائیں"
   },
   "secretKeySearchWarning": {

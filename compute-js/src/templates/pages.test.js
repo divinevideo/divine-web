@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CRITICAL_CSS } from './css.js';
-import { feedPagePath, renderFeedPage, renderProfilePage, renderVideoPage } from './pages.js';
+import { hexToNpub } from '../bech32.js';
+import { feedPagePath, renderCategoryPage, renderFeedPage, renderProfilePage, renderVideoPage } from './pages.js';
 
 const BREAKOUT = '</script><script>alert(1)</script>\u2028\u2029';
 
@@ -510,6 +511,19 @@ describe('edge page templates', () => {
     document.body.innerHTML = '';
   });
 
+  it('defers checked bare media on encoded hex links while keeping public metadata', () => {
+    const id = 'a'.repeat(64);
+    const video = {
+      id, title: 'Test clip', thumbnail: 'https://media.example/poster.jpg',
+      video_url: 'https://media.example/video.mp4',
+    };
+    const html = renderVideoPage({ videoId: '%61' + id.slice(1), video });
+    expect(html).toContain('og:image');
+    expect(html).not.toContain('<video');
+    expect(html).not.toMatch(/<(?:link|img) [^>]*poster\.jpg/);
+    expect(renderVideoPage({ videoId: id, author: 'b'.repeat(64), video })).toContain('<video');
+  });
+
   it('renders single video pages with the matching VideoCard layout and instant autoplaying #divine-ssr-video (including for logged-in visitors)', () => {
     const hash = '6'.repeat(64);
     const html = renderVideoPage({
@@ -773,5 +787,39 @@ describe('edge page templates', () => {
     expect(playCalls).toBe(2);
     expect(playBtn?.hidden).toBe(true);
     document.body.innerHTML = '';
+  });
+});
+
+describe('creator links', () => {
+  const pubkey = 'a'.repeat(64);
+  const video = { id: 'vid-1', pubkey, title: 'Clip', authorName: 'Alice', video_url: 'https://media.example/a.mp4' };
+
+  it('links the author name to the creator, on the card and in the structured data', () => {
+    const html = renderVideoPage({ videoId: 'vid-1', video });
+    const npub = hexToNpub(pubkey);
+
+    expect(html).toContain(`<a href="/profile/${npub}" class="divine-card-author-name">Alice</a>`);
+    expect(html).toContain(`"url":"https://divine.video/profile/${npub}"`);
+  });
+
+  it.each([undefined, '', 'not-a-pubkey'])('keeps the video link when the pubkey is %s', (badPubkey) => {
+    const html = renderVideoPage({ videoId: 'vid-1', video: { ...video, pubkey: badPubkey } });
+
+    expect(html).toContain('<a href="/video/vid-1" class="divine-card-author-name">Alice</a>');
+    expect(html).not.toContain('/profile/npub');
+  });
+});
+
+describe('renderCategoryPage', () => {
+  it('escapes names from the API', () => {
+    const html = renderCategoryPage({
+      category: { name: '<b>x', video_count: 3 },
+      categories: [{ name: '"><script>', video_count: 1 }],
+      videos: [{ id: 'v', title: '<i>t' }],
+    });
+
+    expect(html).not.toContain('<b>x');
+    expect(html).not.toContain('"><script>');
+    expect(html).toContain('href="/category/%22%3E%3Cscript%3E"');
   });
 });

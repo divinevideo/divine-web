@@ -201,6 +201,10 @@ async function requestMediaAuth(url: string): Promise<MediaAuthResult> {
       method: 'HEAD',
       mode: 'cors',
     });
+    // Only the requested origin can confirm or clear its viewer gate.
+    if (response.redirected && (!response.url || new URL(response.url).origin !== new URL(url).origin)) {
+      return { authorized: true, status: 0 };
+    }
     return {
       authorized: response.ok,
       status: response.status

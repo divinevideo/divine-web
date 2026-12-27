@@ -91,4 +91,11 @@ describe('divine services prerender content', () => {
     expect(dmca).toContain('<meta property="og:url" content="https://divine.video/dmca">');
     expect(dmca).not.toContain('Divine Web</title>');
   });
+
+  it('uses a sticky wrapping header with the Divine TV link on prerendered pages', () => {
+    const services = generated('services');
+    expect(services).toContain('class="sticky top-0 z-50 shrink-0');
+    expect(services).not.toContain('class="flex-1 pt-16"');
+    expect(services).toContain('href="https://tv.divine.video" target="_blank" rel="noopener noreferrer"');
+  });
 });

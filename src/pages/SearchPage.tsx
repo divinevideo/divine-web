@@ -297,7 +297,7 @@ export function SearchPage() {
             }
 
             if (event) {
-              navigate(buildResolvedEventRoute(event));
+              navigate(buildResolvedEventRoute(event, { exactVideo: true }));
               return;
             }
 

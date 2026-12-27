@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "شاهد Divine في غرفة المعيشة — Google TV وFire TV وLG webOS والمزيد.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1061,6 +1062,7 @@
     "searchPrefix": "بحث: {{query}}",
     "searchResults": "نتائج البحث",
     "authorVideos": "فيديوهات {{name}}",
+    "moreFromCreator": "المزيد من {{name}}",
     "featuredVideos": "فيديوهات مميزة",
     "featuredTabWrappedDescription": "انتهى ذلك التبويب المميز. إليك الرائج.",
     "featuredNavigationEndedDescription": "هذا الفيديو ما زال موجوداً، لكنه لم يعد ضمن نطاق التبويب المُحمَّل.",
@@ -1663,7 +1665,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1835,9 +1839,9 @@
     "saveError": "تعذر حفظ تفضيل ظهور شارتك. حاول مجدداً.",
     "purchaseInstructions": "كن داعماً عبر تطبيق Divine للجوال: سجّل الدخول بالحساب نفسه، ثم افتح قسم الداعمين في الإعدادات. هل اشتريت بالفعل؟ استعد عملية الشراء هناك ثم تحقق من حالتك هنا.",
     "getApp": "نزّل التطبيق لتصبح داعماً",
-    "verificationPrerequisite": "كن داعماً لتقديم طلب التوثيق",
-    "verificationNext": "خطوتك التالية: التوثيق",
-    "verificationDetail": "عضوية الداعم شرط لتقديم طلب التوثيق. لا تثبت هويتك ولا تضمن الموافقة. يمكنك ربط حساباتك الحالية لمشاركة أدلة هويتك.",
+    "confirmationTitle": "عضوية الداعمين تشمل Divine Confirmation",
+    "confirmationDetail": "تشمل عضويتك في برنامج الداعمين Divine Confirmation دون تكلفة إضافية. في تطبيق Divine، انتقل إلى الإعدادات ← الحساب ← الحسابات الموثّقة لربط حساب Bluesky بتسجيل الدخول. يمكن للجميع ربط حساب مجانًا عبر منشور إثبات. وخلال فترة طرح Divine Confirmation، يمكن للجميع أيضًا ربط Bluesky بتسجيل الدخول.",
+    "confirmationGuide": "كيفية ربط حساب",
     "linkAccounts": "المتابعة إلى الحسابات المرتبطة"
   },
   "secretKeySearchWarning": {

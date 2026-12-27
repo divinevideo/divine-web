@@ -1,17 +1,49 @@
 // ABOUTME: Tests for picking the playback URL of Divine-hosted videos
-// ABOUTME: Covers the 720p MP4 rewrite, its fallback order and the unavailable-rendition memory
+// ABOUTME: Covers advertised-only renditions and HLS, their fallback order and the unavailable-rendition memory
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bandwidthTracker } from './bandwidthTracker';
 import {
   buildPlaybackUrls,
+  getInitialHlsUrl,
   getProgressive480pUrl,
   getProgressive720pUrl,
   isHlsUnavailable,
   markHlsUnavailable,
   markProgressiveUnavailable,
 } from './divineMediaUrls';
+import type { ParsedVideoData } from '@/types/video';
 
 const hashOf = (char: string) => char.repeat(64);
+
+describe('getInitialHlsUrl', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('starts a long video on its advertised HLS playlist unchanged, even on a slow connection', () => {
+    vi.spyOn(bandwidthTracker, 'getTier').mockReturnValue('low');
+    const original = `https://media.divine.video/${hashOf('9')}`;
+    const video = {
+      videoUrl: original,
+      hlsUrl: `${original}/hls/master.m3u8`,
+      duration: 90,
+      isVineMigrated: false,
+    } as ParsedVideoData;
+
+    expect(getInitialHlsUrl(video)).toBe(`${original}/hls/master.m3u8`);
+  });
+
+  it('plays a long video without an advertised HLS playlist as MP4', () => {
+    const video = {
+      videoUrl: `https://media.divine.video/${hashOf('9')}`,
+      duration: 90,
+      isVineMigrated: false,
+    } as ParsedVideoData;
+
+    expect(getInitialHlsUrl(video)).toBeUndefined();
+  });
+});
 
 describe('getProgressive720pUrl', () => {
   it('returns the 720p MP4 for an original Divine blob URL', () => {
@@ -41,10 +73,27 @@ describe('getProgressive720pUrl', () => {
 });
 
 describe('buildPlaybackUrls', () => {
-  it('plays the 720p MP4 first and keeps the original as fallback', () => {
+  it('plays the canonical MP4 immediately without speculatively prepending 720p when unadvertised', () => {
     const original = `https://media.divine.video/${hashOf('e')}`;
 
     expect(buildPlaybackUrls(original, ['https://mirror.example.com/e.mp4'])).toEqual([
+      original,
+      'https://mirror.example.com/e.mp4',
+    ]);
+  });
+
+  it('plays the 720p MP4 first when explicitly confirmed by server paths or advertised in fallbacks', () => {
+    const original = `https://media.divine.video/${hashOf('e')}`;
+
+    expect(buildPlaybackUrls(original, ['https://mirror.example.com/e.mp4'], {
+      confirmedPaths: new Set([`/${hashOf('e')}/720p.mp4`]),
+    })).toEqual([
+      `${original}/720p.mp4`,
+      original,
+      'https://mirror.example.com/e.mp4',
+    ]);
+
+    expect(buildPlaybackUrls(original, [`${original}/720p.mp4`, 'https://mirror.example.com/e.mp4'])).toEqual([
       `${original}/720p.mp4`,
       original,
       'https://mirror.example.com/e.mp4',
@@ -56,30 +105,35 @@ describe('buildPlaybackUrls', () => {
       .toEqual(['https://cdn.example.com/video.mp4', 'https://cdn.example.com/fallback.mp4']);
   });
 
-  it('plays the faststart 480p rendition first for migrated Vine archive clips and keeps the original as fallback', () => {
+  it('plays the canonical MP4 for migrated Vine archive clips when 480p is not advertised, and prefers 480p when confirmed', () => {
     const original = `https://media.divine.video/${hashOf('7')}`;
 
     expect(getProgressive480pUrl(original)).toBe(`${original}/480p.mp4`);
     expect(buildPlaybackUrls(original, ['https://mirror.example.com/v.mp4'], { isVineMigrated: true }))
-      .toEqual([`${original}/480p.mp4`, original, 'https://mirror.example.com/v.mp4']);
+      .toEqual([original, 'https://mirror.example.com/v.mp4']);
+    expect(buildPlaybackUrls(original, ['https://mirror.example.com/v.mp4'], {
+      isVineMigrated: true,
+      confirmedPaths: new Set([`/${hashOf('7')}/480p.mp4`]),
+    })).toEqual([`${original}/480p.mp4`, original, 'https://mirror.example.com/v.mp4']);
   });
 
-  it('skips the 480p MP4 for a migrated archive clip after it failed, until the failure expires', () => {
+  it('skips a confirmed 480p MP4 for a migrated archive clip after it failed, until the failure expires', () => {
     const original = `https://media.divine.video/${hashOf('8')}`;
+    const confirmed = new Set([`/${hashOf('8')}/480p.mp4`]);
     const failedAt = 2_000_000;
 
     markProgressiveUnavailable(`${original}/480p.mp4`, failedAt);
 
-    expect(buildPlaybackUrls(original, [], { isVineMigrated: true, now: failedAt + 60_000 }))
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true, confirmedPaths: confirmed, now: failedAt + 60_000 }))
       .toEqual([original]);
-    expect(buildPlaybackUrls(original, [], { isVineMigrated: true, now: failedAt + 11 * 60_000 }))
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true, confirmedPaths: confirmed, now: failedAt + 11 * 60_000 }))
       .toEqual([`${original}/480p.mp4`, original]);
   });
 
   it('drops duplicate URLs', () => {
     const original = `https://media.divine.video/${hashOf('f')}`;
 
-    expect(buildPlaybackUrls(original, [original])).toEqual([`${original}/720p.mp4`, original]);
+    expect(buildPlaybackUrls(original, [original])).toEqual([original]);
   });
 
   it('returns only the fallbacks when there is no source', () => {
@@ -87,14 +141,27 @@ describe('buildPlaybackUrls', () => {
       .toEqual(['https://cdn.example.com/fallback.mp4']);
   });
 
-  it('skips the 720p MP4 after it failed, until the failure expires', () => {
+  it('skips an advertised fallback rendition after it failed, until the failure expires', () => {
+    const original = `https://media.divine.video/${hashOf('5')}`;
+    const rendition = `${original}/480p.mp4`;
+    const failedAt = 3_000_000;
+
+    markProgressiveUnavailable(rendition, failedAt);
+
+    expect(buildPlaybackUrls(original, [rendition], { now: failedAt + 60_000 })).toEqual([original]);
+    expect(buildPlaybackUrls(original, [rendition], { now: failedAt + 11 * 60_000 }))
+      .toEqual([original, rendition]);
+  });
+
+  it('skips a confirmed 720p MP4 after it failed, until the failure expires', () => {
     const original = `https://media.divine.video/${hashOf('1')}`;
+    const confirmed = new Set([`/${hashOf('1')}/720p.mp4`]);
     const failedAt = 1_000_000;
 
     markProgressiveUnavailable(`${original}/720p.mp4`, failedAt);
 
-    expect(buildPlaybackUrls(original, [], { now: failedAt + 60_000 })).toEqual([original]);
-    expect(buildPlaybackUrls(original, [], { now: failedAt + 11 * 60_000 }))
+    expect(buildPlaybackUrls(original, [], { confirmedPaths: confirmed, now: failedAt + 60_000 })).toEqual([original]);
+    expect(buildPlaybackUrls(original, [], { confirmedPaths: confirmed, now: failedAt + 11 * 60_000 }))
       .toEqual([`${original}/720p.mp4`, original]);
   });
 
@@ -104,7 +171,8 @@ describe('buildPlaybackUrls', () => {
 
     markProgressiveUnavailable(`${failed}/720p.mp4`);
 
-    expect(buildPlaybackUrls(other)).toEqual([`${other}/720p.mp4`, other]);
+    expect(buildPlaybackUrls(other, [], { confirmedPaths: new Set([`/${hashOf('3')}/720p.mp4`]) }))
+      .toEqual([`${other}/720p.mp4`, other]);
   });
 
   it('ignores failures reported for URLs that are not 720p renditions', () => {
@@ -112,7 +180,8 @@ describe('buildPlaybackUrls', () => {
 
     markProgressiveUnavailable(original);
 
-    expect(buildPlaybackUrls(original)).toEqual([`${original}/720p.mp4`, original]);
+    expect(buildPlaybackUrls(original, [], { confirmedPaths: new Set([`/${hashOf('4')}/720p.mp4`]) }))
+      .toEqual([`${original}/720p.mp4`, original]);
   });
 });
 

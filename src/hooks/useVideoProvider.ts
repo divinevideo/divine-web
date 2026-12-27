@@ -6,10 +6,10 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { useInfiniteVideos } from '@/hooks/useInfiniteVideos';
 import { useResolvedRelayCapabilities } from '@/hooks/useRelayCapabilities';
-import { useInfiniteVideosFunnelcake, type FunnelcakeFeedType, type FunnelcakeSortMode, type PopularPeriod, type PopularSource } from '@/hooks/useInfiniteVideosFunnelcake';
+import { useInfiniteVideosFunnelcake, type FunnelcakeFeedType, type PopularPeriod, type PopularSource } from '@/hooks/useInfiniteVideosFunnelcake';
 import { useFeaturedTabVideos } from '@/hooks/useFeaturedTabVideos';
 import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
-import { FEED_PAGE_SIZE } from '@/config/feed';
+import { FEED_PAGE_SIZE, mapToFunnelcakeSortMode } from '@/config/feed';
 import { filterBlockedVideoPages } from '@/lib/blocklistFilter';
 import { countFetchedVideos } from '@/lib/feedPagination';
 import { hasFunnelcake, getFunnelcakeUrl } from '@/config/relays';
@@ -119,28 +119,6 @@ function mapToWebsocketFeedType(feedType: VideoFeedType): WebsocketVideoFeedType
       return feedType;
     default:
       return undefined;
-  }
-}
-
-/**
- * Map SortMode to FunnelcakeSortMode
- */
-function mapToFunnelcakeSortMode(sortMode?: SortMode): FunnelcakeSortMode | undefined {
-  if (!sortMode) return undefined;
-
-  switch (sortMode) {
-    case 'hot':
-      return 'watching';
-    case 'top':
-      return 'loops';
-    case 'rising':
-      return 'engagement';
-    case 'controversial':
-      return 'engagement';
-    case 'classic':
-      return 'classic';
-    default:
-      return 'trending';
   }
 }
 

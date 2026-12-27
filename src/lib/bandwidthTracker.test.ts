@@ -9,7 +9,15 @@ it('keeps external media on its original host when selecting a fallback', () => 
   expect(getOptimalVideoUrl(url, 'adaptive')).toBe(url);
 });
 
-it('uses the normalized Divine playback URL for adaptive fallback', () => {
-  expect(getOptimalVideoUrl(`https://media.divine.video:443/${hash}.mp4`, 'adaptive'))
+it('does not speculatively fabricate HLS URLs from canonical MP4 blob URLs', () => {
+  const url = `https://media.divine.video:443/${hash}.mp4`;
+  expect(getOptimalVideoUrl(url, 'adaptive')).toBe(url);
+  expect(getOptimalVideoUrl(`https://media.divine.video/${hash}`)).toBe(`https://media.divine.video/${hash}`);
+});
+
+it('selects quality variants when given an already-advertised Divine HLS manifest URL', () => {
+  expect(getOptimalVideoUrl(`https://media.divine.video/${hash}/hls/master.m3u8`, '480p'))
+    .toBe(`https://media.divine.video/${hash}/hls/stream_480p.m3u8`);
+  expect(getOptimalVideoUrl(`https://media.divine.video/${hash}/hls/stream_480p.m3u8`, 'adaptive'))
     .toBe(`https://media.divine.video/${hash}/hls/master.m3u8`);
 });

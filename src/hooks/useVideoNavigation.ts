@@ -11,7 +11,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { filterBlockedVideos } from '@/lib/blocklistFilter';
 import { matchesVideoRoute, matchesVideoTarget, type VideoRouteTarget } from '@/lib/videoRoute';
-import type { AddressableCoordinate } from '@/lib/nostrCoordinates';
+import { isHex64, type AddressableCoordinate } from '@/lib/nostrCoordinates';
 import { VIDEO_REFERENCE_KINDS, type ParsedVideoData } from '@/types/video';
 import type { SortMode } from '@/types/nostr';
 
@@ -35,6 +35,8 @@ interface VideoNavigationHook {
   context: VideoNavigationContext | null;
   videos: ParsedVideoData[] | undefined;
   currentVideo: ParsedVideoData | null;
+  /** Retain known flags even when a warm feed cannot supply the playback queue. */
+  moderationRows?: ParsedVideoData[];
   hasNext: boolean;
   hasPrevious: boolean;
   goToNext: () => void;
@@ -90,11 +92,12 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   );
 
   // Fetch videos based on context
-  // Map 'foryou' to 'trending' for WebSocket fallback (foryou only works via Funnelcake API)
+  // The curated and personalized feeds have no relay equivalent. Only look up the exact event on a miss.
   const feedTypeForWebSocket: WebSocketFeedType | undefined = (() => {
     if (!context) return undefined;
     if (isPeopleListContext || isVideoListContext) return 'discovery';
-    if (context.source === 'foryou' || context.source === 'popular') return 'trending';
+    if (context.source === 'foryou' || context.source === 'classics'
+      || context.source === 'popular' || context.source === 'category') return undefined;
     if (context.source === 'search') return 'discovery';
     if (
       context.source === 'hashtag' ||
@@ -102,18 +105,19 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
       context.source === 'discovery' ||
       context.source === 'home' ||
       context.source === 'trending' ||
-      context.source === 'recent' ||
-      context.source === 'classics' ||
-      context.source === 'category'
+      context.source === 'recent'
     ) {
       return context.source;
     }
     return 'discovery';
   })();
   const blockedPubkeys = useFeedBlocklist();
-  const hasFeedContext = Boolean(context && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
+  const hasFeedContext = Boolean(feedTypeForWebSocket && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
   const { data: feedVideos, isLoading: feedVideosLoading } = useVideoEvents({
     feedType: feedTypeForWebSocket,
+    ...(context?.sortMode && context.sortMode !== 'relevance'
+      && ['hot', 'top', 'rising', 'controversial', 'classic'].includes(context.sortMode)
+      && { sortMode: context.sortMode }),
     hashtag: context?.hashtag,
     pubkey: context?.pubkey,
     limit: 50,
@@ -135,7 +139,9 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const navigationVideo = filteredNavigationVideos?.find(isTarget);
   const hasNavigationContext = hasFeedContext || isPeopleListContext;
   const hasExplicitTarget = Boolean(targetAddress || routeTarget?.eventId || legacyAuthor);
-  const lookupDirect = enabled && !isRestorationsContext && (!hasNavigationContext || (hasExplicitTarget && !navigationVideo));
+  const bareFeedMiss = hasNavigationContext && !!routeTarget && !hasExplicitTarget && isHex64(videoId);
+  const lookupDirect = enabled && !isRestorationsContext
+    && (!hasNavigationContext || ((hasExplicitTarget || bareFeedMiss) && !navigationVideo));
   const { data: directVideos, isLoading: directLoading } = useVideoEvents({
     ...(routeTarget && { acceptedKinds: VIDEO_REFERENCE_KINDS }),
     ...(relayUrls && { relayUrls }),
@@ -155,12 +161,15 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const directVideo = lookupDirect ? filterBlockedVideos([
     ...(directVideos ?? []),
     ...(legacyAuthor ? legacyAddressVideos ?? [] : []),
-  ], blockedPubkeys).find(isTarget) : undefined;
+  ], blockedPubkeys).find(video => bareFeedMiss ? video.id === videoId : isTarget(video)) : undefined;
+  // Disabled queries can still expose a cached feed. A bare link must match
+  // the requested target before any of those rows can be mounted.
   const currentVideo = navigationVideo ?? directVideo ?? null;
   const videos = useMemo(() => {
+    if (bareFeedMiss && !currentVideo) return undefined;
     if (!directVideo || navigationVideo) return filteredNavigationVideos;
     return [...(filteredNavigationVideos ?? []), directVideo];
-  }, [directVideo, filteredNavigationVideos, navigationVideo]);
+  }, [bareFeedMiss, currentVideo, directVideo, filteredNavigationVideos, navigationVideo]);
   const navigationLoading = isPeopleListContext
     ? peopleListQuery.isLoading || peopleListVideosQuery.isLoading
     : feedVideosLoading;
@@ -194,6 +203,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   return {
     context,
     videos,
+    moderationRows: filteredNavigationVideos,
     currentVideo,
     hasNext,
     hasPrevious,

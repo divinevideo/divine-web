@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "거실에서 Divine을 감상하세요 — Google TV, Fire TV, LG webOS 등 지원.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "검색: {{query}}",
     "searchResults": "검색 결과",
     "authorVideos": "{{name}}님의 비디오",
+    "moreFromCreator": "{{name}}님의 다른 비디오",
     "featuredVideos": "추천 비디오",
     "featuredTabWrappedDescription": "그 추천 탭은 끝났어요. 인기를 보여드릴게요.",
     "featuredNavigationEndedDescription": "이 비디오는 아직 있지만, 불러온 탭 범위에는 더 이상 없어요.",
@@ -1563,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1735,9 +1739,9 @@
     "saveError": "공개 설정을 저장할 수 없습니다. 다시 시도해 주세요.",
     "purchaseInstructions": "Divine 모바일 앱에서 후원자가 되세요. 같은 계정으로 로그인한 다음 설정에서 후원자 항목을 여세요. 이미 구매하셨나요? 앱에서 구매를 복원한 다음 여기서 상태를 확인하세요.",
     "getApp": "앱을 다운로드하여 후원하기",
-    "verificationPrerequisite": "인증을 신청하려면 후원자가 되어 주세요",
-    "verificationNext": "다음 단계: 인증",
-    "verificationDetail": "인증을 신청하려면 후원자 멤버십이 필요합니다. 멤버십 자체가 신원을 인증하거나 승인을 보장하지는 않습니다. 기존 계정을 연결하여 신원 증명을 공유할 수 있습니다.",
+    "confirmationTitle": "Divine Confirmation이 포함됩니다",
+    "confirmationDetail": "후원자 멤버십에는 Divine Confirmation이 추가 비용 없이 포함됩니다. Divine 앱에서 설정 → 계정 → 인증된 계정으로 이동한 뒤 로그인하여 Bluesky를 연결하세요. 누구나 증명 게시물로 계정을 무료로 연결할 수 있습니다. Divine Confirmation이 도입되는 동안에는 누구나 로그인으로 Bluesky를 연결할 수도 있습니다.",
+    "confirmationGuide": "계정 연결 방법",
     "linkAccounts": "연결된 계정으로 이동"
   },
   "secretKeySearchWarning": {

@@ -19,6 +19,7 @@ import {
   isCompilationPlayPath,
   parseCompilationPlaybackParams,
   stripCompilationPlayPath,
+  setDetailNavigationIndex,
   supportsCompilationPlayPath,
 } from '@/lib/compilationPlayback';
 
@@ -93,6 +94,7 @@ export function AppLayout() {
     pathname: string;
     playPath: boolean;
     numericListPlay: boolean;
+    detailCompilation: boolean;
     exactEventId: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
@@ -110,6 +112,7 @@ export function AppLayout() {
       locationKey: location.key,
       pathname: location.pathname,
       playPath: isCompilationPlayPath(location.pathname),
+      detailCompilation: location.pathname.startsWith('/video/') && searchParams.get('play') === 'compilation',
       numericListPlay: location.pathname.startsWith('/list/') && /^\d+$/.test(searchParams.get('play') ?? ''),
       exactEventId: Boolean(
         compilationRequest.exactEventId
@@ -133,6 +136,7 @@ export function AppLayout() {
     && fullscreenOrigin.locationKey !== location.key
     && (fullscreenShownRef.current !== requestId
       || fullscreenOrigin.numericListPlay
+      || (fullscreenOrigin.detailCompilation && navigationType !== 'REPLACE')
       || (fullscreenOrigin.playPath && !isCompilationPlayPath(location.pathname)));
   const markFullscreenShown = useCallback(() => {
     fullscreenShownRef.current = requestId;
@@ -226,6 +230,7 @@ export function AppLayout() {
       nextParams.set('video', videoId);
     }
     nextParams.delete('start');
+    setDetailNavigationIndex(nextParams, livePathname, fullscreenState.videos[index]?.navigationIndex);
     const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
     if (nextSearch === window.location.search) {
       return;
@@ -236,7 +241,7 @@ export function AppLayout() {
       '',
       `${livePathname}${nextSearch}${window.location.hash}`,
     );
-  }, []);
+  }, [fullscreenState.videos]);
 
   const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number, activeVideoId?: string) => {
     const { pathname, search, hash } = window.location;
@@ -268,6 +273,9 @@ export function AppLayout() {
       if (activeVideoId) {
         if (preserveExactEventId) {
           params.set('event', activeVideoId);
+          if (activeIndex !== undefined) {
+            setDetailNavigationIndex(params, pathname, fullscreenState.videos[activeIndex]?.navigationIndex);
+          }
           params.delete('video');
         } else {
           params.set('video', activeVideoId);
@@ -282,7 +290,7 @@ export function AppLayout() {
     if (nextUrl !== `${pathname}${search}${hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl);
     }
-  }, [fullscreenOrigin?.exactEventId]);
+  }, [fullscreenOrigin?.exactEventId, fullscreenState.videos]);
 
   return (
     <>

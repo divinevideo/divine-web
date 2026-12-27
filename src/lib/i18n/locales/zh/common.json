@@ -138,6 +138,7 @@
     "openService": "打开{{name}}",
     "items": {
       "space": "你的主页你做主。主题、Top 8、主页音乐。",
+      "tv": "在客厅大屏观看 Divine — 支持 Google TV、Fire TV、LG webOS 等平台。",
       "sounds": "热门音效和 Creative Commons 素材库，随便给你的循环用。",
       "badges": "给坚持出现的创作者颁发的荣誉。",
       "crossposter": "把你的循环同步到其他平台——只有你主动开启才会发。",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "搜索：{{query}}",
     "searchResults": "搜索结果",
     "authorVideos": "{{name}} 的视频",
+    "moreFromCreator": "{{name}} 的更多视频",
     "featuredVideos": "精选视频",
     "featuredTabWrappedDescription": "那个精选标签已经结束了。这是趋势。",
     "featuredNavigationEndedDescription": "这个视频还在，但已经不在已加载的标签范围里了。",
@@ -1563,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1735,9 +1739,9 @@
     "saveError": "无法保存你的显示偏好。请重试。",
     "purchaseInstructions": "在 Divine 手机应用中成为支持者：使用同一账号登录，然后打开设置中的支持者栏目。已经购买？请在应用中恢复购买，然后在此查看状态。",
     "getApp": "获取应用，成为支持者",
-    "verificationPrerequisite": "成为支持者后即可申请认证",
-    "verificationNext": "下一步：认证",
-    "verificationDetail": "支持者会员资格是申请认证的前提。会员资格本身不会验证你的身份，也不保证获批。你可以关联已有账号，分享身份证明。",
+    "confirmationTitle": "已包含 Divine Confirmation",
+    "confirmationDetail": "你的支持者会员资格已包含 Divine Confirmation，无需额外付费。在 Divine 应用中，前往“设置 → 账号 → 已验证账号”，再登录 Bluesky 即可关联账号。任何人都可以发布证明帖来免费关联账号。Divine Confirmation 逐步推出期间，任何人也都可以通过登录来关联 Bluesky。",
+    "confirmationGuide": "如何关联账号",
     "linkAccounts": "前往已关联账号"
   },
   "secretKeySearchWarning": {

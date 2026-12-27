@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Tonton Divine di ruang keluarga — Google TV, Fire TV, LG webOS, dan lainnya.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -1005,6 +1006,7 @@
     "searchPrefix": "Cari: {{query}}",
     "searchResults": "Hasil pencarian",
     "authorVideos": "Video {{name}}",
+    "moreFromCreator": "Lainnya dari {{name}}",
     "featuredVideos": "Video unggulan",
     "featuredTabWrappedDescription": "Tab unggulan itu sudah selesai. Ini Sedang tren.",
     "featuredNavigationEndedDescription": "Video ini masih ada, tapi sudah tidak ada di bagian tab yang dimuat.",
@@ -1563,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1735,9 +1739,9 @@
     "saveError": "Kami tidak dapat menyimpan pilihan tampilanmu. Coba lagi.",
     "purchaseInstructions": "Jadi pendukung di aplikasi seluler Divine: masuk dengan akun yang sama, lalu buka bagian pendukung di Pengaturan. Sudah membeli? Pulihkan pembelian di sana, lalu periksa statusmu di sini.",
     "getApp": "Unduh aplikasi untuk menjadi pendukung",
-    "verificationPrerequisite": "Jadi pendukung untuk mengajukan verifikasi",
-    "verificationNext": "Langkah berikutnya: verifikasi",
-    "verificationDetail": "Keanggotaan pendukung adalah syarat untuk mengajukan verifikasi. Keanggotaan tidak memverifikasi identitasmu atau menjamin persetujuan. Kamu bisa menautkan akun yang sudah ada untuk membagikan bukti identitas.",
+    "confirmationTitle": "Divine Confirmation sudah termasuk",
+    "confirmationDetail": "Keanggotaan Supporter Anda mencakup Divine Confirmation tanpa biaya tambahan. Di aplikasi Divine, buka Pengaturan → Akun → Akun terverifikasi untuk menautkan Bluesky dengan masuk ke akun tersebut. Siapa pun dapat menautkan akun secara gratis dengan postingan bukti. Selama peluncuran Divine Confirmation, siapa pun juga dapat menautkan Bluesky dengan masuk.",
+    "confirmationGuide": "Cara menautkan akun",
     "linkAccounts": "Lanjut ke akun tertaut"
   },
   "secretKeySearchWarning": {

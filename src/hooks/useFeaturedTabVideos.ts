@@ -1,3 +1,4 @@
+import { useIndexedVideoPages } from './useIndexedVideoPages';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { FEED_PAGE_SIZE } from '@/config/feed';
@@ -23,7 +24,10 @@ export function useFeaturedTabVideos({
   pageSize?: number;
   enabled?: boolean;
 }) {
+  const indexPages = useIndexedVideoPages<FeaturedTabVideoPage>(pageSize);
+
   return useInfiniteQuery<FeaturedTabVideoPage, Error>({
+    select: indexPages,
     queryKey: ['featured-tab-videos', apiUrl, configId, pageSize],
     queryFn: async ({ pageParam, signal }) => {
       if (!configId) {
@@ -38,7 +42,7 @@ export function useFeaturedTabVideos({
         signal
       );
 
-      return transformToVideoPage(response, 'cursor');
+      return transformToVideoPage(response, 'cursor', 0);
     },
     getNextPageParam: (lastPage) => lastPage.rawCursor,
     initialPageParam: undefined,

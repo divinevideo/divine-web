@@ -131,7 +131,7 @@ describe('prerendered terms of service', () => {
     // literal "{t('termsPage.title')}" text to crawlers and App Review.
     expect(html).not.toContain("{t('");
     expect(html).toContain('<title>Terms of Service - Divine</title>');
-    expect(html).toContain('Last Updated: December 15, 2026');
+    expect(html).toContain('Last Updated: December 27, 2026');
   });
 
   it('renders inline style props as HTML attributes instead of leaking JSX', () => {
@@ -163,7 +163,9 @@ describe('prerendered terms of service', () => {
     expect(html).toContain('Divine Founding Supporter');
     expect(html).toContain('24 hours before the current period ends');
     expect(html).toContain('reportaproblem.apple.com');
-    expect(html).toContain('Supporting unlocks nothing');
+    expect(html).toContain('Divine Confirmation at no additional charge');
+    expect(html).toContain('separate Divine Confirmation subscription');
+    expect(html).toContain('for as long as those links remain valid');
   });
 
   it('includes the Apple minimum EULA terms', () => {

@@ -15,12 +15,15 @@ import {
   videoGrid,
   videoDetail,
   profileHeader,
+  categoryLinks,
   footer,
   canPreviewFeedVideo,
 } from './components.js';
+import { getCategoryMeta } from '../../../src/lib/constants/categoryLabels.ts';
 import { getDiscoveryMeta } from '../../../src/lib/discoveryMeta.ts';
+import { profilePath } from '../bech32.js';
 import { HOME_DESCRIPTION, HOME_TITLE } from '../siteCopy.js';
-import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
+import { hasAgeRestrictedContentWarning, hasAnyContentWarning, needsVideoPageCheck, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 // Strict allowlist of non-media tags permitted in public hydration JSON for
 // age-restricted videos. Excludes d (which is the blob SHA-256 on native
@@ -225,7 +228,9 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, author 
   // Warn-only content warnings keep public crawler metadata, while omitting
   // inline video and unblurred poster media from the browser body until the
   // app renders the viewer reveal step.
-  const detailVideo = hasContentWarning
+  // Bare-ID HTML can outlive the clip. Keep the public metadata but
+  // defer both the poster and the player until the client rechecks it.
+  const detailVideo = hasContentWarning || needsVideoPageCheck(videoId, isLegacyAlias, author)
     ? { ...publicVideo, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : publicVideo;
   const thumbnail = (!isAgeRestricted && video.thumbnail) || DEFAULT_OG_IMAGE_URL;
@@ -252,6 +257,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, author 
 
   // Rich results include an embeddable player, so they follow the media policy.
   let headExtra = '';
+  const authorPath = profilePath(video.pubkey);
   if (!isAgeRestricted) {
     const videoUrl = video.video_url || video.videoUrl || '';
     const videoLd = {
@@ -264,7 +270,11 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, author 
       ...(videoUrl ? { contentUrl: videoUrl } : {}),
       ...(video.created_at ? { uploadDate: new Date(video.created_at * 1000).toISOString() } : {}),
       ...(video.authorName || video.author_name ? {
-        author: { '@type': 'Person', name: video.authorName || video.author_name },
+        author: {
+          '@type': 'Person',
+          name: video.authorName || video.author_name,
+          ...(authorPath ? { url: `https://divine.video${authorPath}` } : {}),
+        },
       } : {}),
     };
     headExtra = `<script type="application/ld+json">${serializeJsonForScript(videoLd)}</script>`;
@@ -300,8 +310,11 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, author 
  * @param {Object} options.profile - User profile data (from __DIVINE_USER__ shape)
  * @param {Array} options.videos - User's videos
  * @param {Object} [options.staticAssets] - Build manifest asset paths
+ * @param {string|null} [options.canonicalUrl] - Canonical URL when it isn't the vanity subdomain
+ * @param {boolean} [options.injectUser] - Set window.__DIVINE_USER__, which makes the app
+ *   treat the page as the creator's own site; off for `/profile/` pages on the apex
  */
-export function renderProfilePage({ profile, videos = [], staticAssets = null, canonicalUrl = null }) {
+export function renderProfilePage({ profile, videos = [], staticAssets = null, canonicalUrl = null, injectUser = true }) {
   const name = profile.displayName || profile.username || 'Unknown';
   const ogTitle = `${name} on Divine`;
   const ogDescription = profile.about || `Watch ${name}'s videos on Divine`;
@@ -325,7 +338,9 @@ export function renderProfilePage({ profile, videos = [], staticAssets = null, c
 </div>`;
 
   // Inject profile data for hydration
-  const jsonInjection = `<script>window.__DIVINE_USER__=${serializeJsonForScript(profile)};</script>`;
+  const jsonInjection = injectUser
+    ? `<script>window.__DIVINE_USER__=${serializeJsonForScript(profile)};</script>`
+    : '';
 
   return renderShell({
     title: ogTitle,
@@ -335,6 +350,47 @@ export function renderProfilePage({ profile, videos = [], staticAssets = null, c
     ogType: 'profile',
     body,
     jsonInjection,
+    staticAssets,
+  });
+}
+
+/**
+ * Render a category page, or the category index when no category is given.
+ *
+ * @param {Object} options
+ * @param {Object|null} [options.category] - Entry from /api/categories
+ * @param {Array} options.categories - Every entry from /api/categories
+ * @param {Array} [options.videos] - The category's videos
+ * @param {Object} [options.staticAssets] - Build manifest asset paths
+ */
+export function renderCategoryPage({ category = null, categories, videos = [], staticAssets = null }) {
+  const label = category ? getCategoryMeta(category.name).label : '';
+  const heading = category ? `${label} videos` : 'Browse categories';
+  const intro = category
+    ? `Watch six-second ${label.toLowerCase()} loops, from the original Vine archive to what people are posting now.`
+    : 'Pick a category and start watching.';
+  const path = category ? `/category/${encodeURIComponent(category.name)}` : '/category';
+
+  const body = `<div class="divine-shell">
+  ${navbar({ currentPath: path })}
+  <div class="divine-content">
+    <main class="divine-main">
+      <h1 class="divine-page-title">${escapeHtml(heading)}</h1>
+      <p class="divine-page-subtitle">${escapeHtml(intro)}</p>
+      ${category ? videoGrid(videos) : ''}
+      ${categoryLinks(categories, { activeName: category?.name })}
+    </main>
+    ${footer()}
+  </div>
+</div>`;
+
+  return renderShell({
+    title: category ? `${label} Videos - Divine` : 'Browse Categories - Divine',
+    description: category
+      ? intro
+      : 'Explore video categories on Divine - comedy, music, dance, animals, sports, food, and more.',
+    ogUrl: `https://divine.video${path}`,
+    body,
     staticAssets,
   });
 }

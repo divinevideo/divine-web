@@ -591,6 +591,21 @@ describe('functions/[[path]]', () => {
       env: {},
     });
 
+    it('withholds previews and embeds for an unverified replacement', async () => {
+      stubVideoBy(author);
+      const old = '1'.repeat(64);
+      const html = await (await get(`/video/${old}`)).text();
+      expect(html).not.toContain('https://media.example/algae');
+      expect(html).not.toContain('application/json+oembed');
+      const embed = await get(`/embed/${old}`);
+      expect(embed.status).toBe(200);
+      expect(embed.headers.get('cache-control')).toBe('no-store');
+      const body = await embed.text();
+      expect(body).toContain(`https://divine.video/video/${old}`);
+      expect(body).not.toContain('https://media.example/algae');
+      expect(body).not.toContain('<video');
+    });
+
     it.each([
       ['d tag', dTag, author],
       ['event ID', eventId, author],
