@@ -2,15 +2,16 @@
 // ABOUTME: Bridges the gap between REST API data and existing video display components
 
 import { parseByteArrayId } from './funnelcakeClient';
-import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
+import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import { debugLog } from './debug';
-import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
+import { getProofModeData, getTextTrackRef, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
+import { resolveVideoProof } from '@/lib/proofVerdict';
 import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
-import { getContentWarningFields } from '@/lib/contentWarnings';
+import { getContentWarningFields, mediaAuthKey } from '@/lib/contentWarnings';
 import { extractSeriesCoordinateFromTags, parseSeriesCoordinate } from '@/lib/series';
 import { parseArchivedLoopCount } from '@/lib/archivedLoopCounts.mjs';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -67,66 +68,6 @@ export function parseFullEvent(raw: FunnelcakeVideoRaw, id: string, pubkey: stri
   } as NostrEvent;
 }
 
-function isProofModeLevel(level: string): level is ProofModeLevel {
-  return level === 'verified_mobile' ||
-    level === 'verified_web' ||
-    level === 'basic_proof' ||
-    level === 'unverified';
-}
-
-/**
- * Sentinel stored in ProofModeData component fields when the data comes from a
- * compact proof summary. A summary only says "this component exists and did
- * not fail verification" — it carries no real manifest JSON, fingerprint, or
- * attestation token. These values are presence markers only and MUST NOT be
- * rendered verbatim in UI (e.g. ProofModeBadge's showDetails popover).
- */
-const SUMMARY_PRESENT = 'summary:present';
-
-function proofSummaryToProofMode(raw: FunnelcakeVideoRaw): ProofModeData | undefined {
-  if (!raw.proof || raw.proof.status === 'unknown' || raw.proof.status === 'invalid') return undefined;
-
-  const checks = raw.proof.checks ?? {};
-  const manifest = checks.proofmode_present && checks.proofmode_parse_ok === true
-    ? SUMMARY_PRESENT
-    : undefined;
-  const deviceAttestation = checks.device_attestation_present && checks.device_attestation_valid !== false
-    ? SUMMARY_PRESENT
-    : undefined;
-  const pgpFingerprint = checks.pgp_signature_present && checks.pgp_signature_valid !== false
-    ? SUMMARY_PRESENT
-    : undefined;
-  const c2paManifestId = checks.c2pa_manifest_present && checks.c2pa_manifest_valid !== false
-    ? SUMMARY_PRESENT
-    : undefined;
-
-  // A summary with no usable components carries nothing worth badging — even
-  // a (contradictory) 'verified' status over an all-failed checklist.
-  if (!manifest && !deviceAttestation && !pgpFingerprint && !c2paManifestId) {
-    return undefined;
-  }
-
-  const isVerified = raw.proof.status === 'verified';
-  const summaryLevel = raw.proof.level && isProofModeLevel(raw.proof.level)
-    ? raw.proof.level
-    : undefined;
-  // Only a 'verified' status can earn a verified_* badge. Cap anything else to
-  // basic_proof — the same fallback used when present/partial summaries omit
-  // the level entirely.
-  const cappedLevel = !isVerified && (summaryLevel === 'verified_mobile' || summaryLevel === 'verified_web')
-    ? 'basic_proof'
-    : summaryLevel;
-  const level: ProofModeLevel = cappedLevel ?? (isVerified ? 'verified_web' : 'basic_proof');
-
-  return {
-    level,
-    manifest,
-    deviceAttestation,
-    pgpFingerprint,
-    c2paManifestId,
-  };
-}
-
 /**
  * Transform a single Funnelcake video to ParsedVideoData format.
  *
@@ -149,21 +90,8 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   const isVineMigrated = raw.platform === 'vine' || raw.classic === true || taggedPlatform === 'vine' || originPlatform === 'vine';
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
+  const track = fullEvent ? getTextTrackRef(fullEvent) : undefined;
   const fullEventProofMode = fullEvent ? getProofModeData(fullEvent) : undefined;
-  const summaryProofMode = proofSummaryToProofMode(raw);
-  // When edge hydration trims bulky `proofmode` / `device_attestation` tags
-  // while keeping compact tags and `raw.proof`, merge presence markers from
-  // `summaryProofMode` so the verification checklist stays intact.
-  const mergedProofMode = fullEventProofMode && summaryProofMode
-    ? {
-        ...summaryProofMode,
-        ...fullEventProofMode,
-        manifest: fullEventProofMode.manifest ?? summaryProofMode.manifest,
-        deviceAttestation: fullEventProofMode.deviceAttestation ?? summaryProofMode.deviceAttestation,
-        pgpFingerprint: fullEventProofMode.pgpFingerprint ?? summaryProofMode.pgpFingerprint,
-        c2paManifestId: fullEventProofMode.c2paManifestId ?? summaryProofMode.c2paManifestId,
-      }
-    : (fullEventProofMode ?? summaryProofMode);
 
   // Thin list payloads can omit the top-level d_tag while still carrying the
   // event's tags, so read those before giving up on the coordinate.
@@ -191,6 +119,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     // Validated before it wins: a truthy but malformed backend hash would
     // otherwise shadow the URL-derived one, and downstream moderation lookups
     // silently no-op on anything that is not 64 hex.
+    ...(raw.mediaHashConflict && { mediaHashConflict: true }),
     sha256: normalizeSha256(raw.sha256) ?? extractSha256FromVideoUrl(raw.video_url),
     ageRestricted: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
     hashtags,
@@ -226,7 +155,8 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     } : undefined,
 
     // Subtitle / text track fields from API
-    textTrackRef: raw.text_track_ref,
+    textTrackRef: raw.text_track_ref ?? track?.ref,
+    textTrackLanguage: track?.language,
     textTrackContent: raw.text_track_content,
 
     // Clickable stickers and the video a reply answers, from the event's tags
@@ -236,8 +166,8 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     ...getVideoStickerFields(fullEvent?.tags),
     ...getContentWarningFields(fullEvent?.tags),
 
-    // ProofMode data - merge parsed event tags with compact proof summary fallbacks
-    proofMode: mergedProofMode,
+    // ProofMode data - the backend's answer in `raw.proof` outranks the event tags
+    ...resolveVideoProof(fullEventProofMode, raw.proof),
 
     // Empty reposts array (Funnelcake doesn't return individual reposts)
     reposts: [],
@@ -250,30 +180,102 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 }
 
 /**
- * Merge moderation restrictions from a duplicate row onto the surviving video
- * without changing object identity when nothing stricter is added.
+ * Merge moderation restrictions, and a rejected proof of the same event, from a
+ * duplicate row onto the surviving video without changing object identity when
+ * nothing stricter is added.
  */
 export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
   base: T,
   incoming: ParsedVideoData,
 ): T {
-  const mergedAgeRestricted = Boolean(base.ageRestricted || incoming.ageRestricted);
+  // Inherit the viewer gate across revisions, never media authentication.
+  const sameMedia = incoming.ageRestricted && !!base.videoUrl && mediaAuthKey(base) === mediaAuthKey(incoming);
+  const mergedAgeRestricted = Boolean(base.ageRestricted || sameMedia);
+  const inheritGate = !mergedAgeRestricted && !base.inheritedAgeRestriction
+    && (incoming.inheritedAgeRestriction || incoming.ageRestricted);
   const mergedWarnings = incoming.contentWarnings?.length
     ? Array.from(new Set([...(base.contentWarnings ?? []), ...incoming.contentWarnings]))
     : base.contentWarnings;
   const warningsChanged = (mergedWarnings?.length ?? 0) !== (base.contentWarnings?.length ?? 0);
-  if (Boolean(base.ageRestricted) === mergedAgeRestricted && !warningsChanged) return base;
+  const proofRejected = incoming.id === base.id
+    && incoming.proofVerdict === 'rejected'
+    && base.proofVerdict !== 'rejected';
+  if (Boolean(base.ageRestricted) === mergedAgeRestricted && !inheritGate && !warningsChanged && !proofRejected) return base;
   return {
     ...base,
+    ...(proofRejected ? { proofVerdict: incoming.proofVerdict, proofMode: undefined } : {}),
     ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(inheritGate ? { inheritedAgeRestriction: true } : {}),
     ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
   };
+}
+
+// The list owns the combined archive and current counts. A direct response
+// can correct media but omit those totals and captions for the same event.
+export function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
+  // A projection may omit the backend verdict. Only reuse verified proof
+  // for the exact event and playable sources it described.
+  const keepProof = !direct.proofVerdict && row.proofVerdict === 'verified'
+    && !direct.mediaHashConflict && !row.mediaHashConflict
+    && direct.pubkey === row.pubkey && direct.kind === row.kind && !!direct.videoUrl
+    && mediaAuthKey({ ...direct, thumbnailUrl: undefined, textTrackRef: undefined })
+      === mediaAuthKey({ ...row, thumbnailUrl: undefined, textTrackRef: undefined });
+  return mergeDuplicateRestrictions({
+    ...direct,
+    ...(keepProof ? { proofVerdict: row.proofVerdict, proofMode: row.proofMode } : {}),
+    navigationIndex: row.navigationIndex ?? direct.navigationIndex,
+    originalVineTimestamp: direct.originalVineTimestamp ?? row.originalVineTimestamp,
+    originalEvent: direct.originalEvent ?? row.originalEvent,
+    duration: direct.duration ?? row.duration,
+    dimensions: direct.dimensions ?? row.dimensions,
+    authorName: direct.authorName ?? row.authorName,
+    authorAvatar: direct.authorAvatar ?? row.authorAvatar,
+    title: direct.title ?? row.title,
+    reposts: row.reposts?.length ? row.reposts : direct.reposts,
+    isVineMigrated: direct.isVineMigrated || row.isVineMigrated,
+    origin: direct.origin ?? row.origin,
+    likeCount: row.likeCount ?? direct.likeCount,
+    commentCount: row.commentCount ?? direct.commentCount,
+    repostCount: row.repostCount ?? direct.repostCount,
+    loopCount: row.loopCount ?? direct.loopCount,
+    divineViewCount: row.divineViewCount ?? direct.divineViewCount,
+    seriesCoordinate: direct.seriesCoordinate ?? row.seriesCoordinate,
+    textTrackContent: direct.textTrackContent ?? row.textTrackContent,
+    textTrackRef: direct.textTrackRef ?? row.textTrackRef,
+    textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,
+  }, row);
+}
+
+/**
+ * Deduplicate videos by key, preserving stricter moderation flags and any
+ * rejected proof verdict for the same event ID from later duplicate rows.
+ */
+export function dedupeVideos<T extends ParsedVideoData>(
+  videos: T[],
+  getKey: (video: T) => string = videoAddress,
+): T[] {
+  const indexByKey = new Map<string, number>();
+  const deduped: T[] = [];
+  for (const video of videos) {
+    const key = getKey(video);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex !== undefined) {
+      deduped[existingIndex] = mergeDuplicateRestrictions(deduped[existingIndex], video);
+      continue;
+    }
+    indexByKey.set(key, deduped.length);
+    deduped.push(video);
+  }
+  return deduped;
 }
 
 /**
  * Transform a Funnelcake API response to an array of ParsedVideoData
  */
-export function transformFunnelcakeResponse(response: FunnelcakeResponse | FunnelcakeVideoRaw[]): ParsedVideoData[] {
+export function transformFunnelcakeResponse(
+  response: FunnelcakeResponse | FunnelcakeVideoRaw[],
+  navigationOffset?: number,
+): ParsedVideoData[] {
   const rawVideos = Array.isArray(response) ? response : response.videos;
 
   if (!Array.isArray(rawVideos)) {
@@ -282,9 +284,12 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
   }
 
   const transformed = rawVideos
-    .map(raw => {
+    .map((raw, index) => {
       try {
-        return transformFunnelcakeVideo(raw);
+        const video = transformFunnelcakeVideo(raw);
+        // Shared links reopen a window in the raw API order, before deduplication.
+        if (video && navigationOffset !== undefined) video.navigationIndex = navigationOffset + index;
+        return video;
       } catch (err) {
         debugLog('[FunnelcakeTransform] Failed to transform video:', err, raw);
         return null;
@@ -295,18 +300,7 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
   // Deduplicate by pubkey:kind:d-tag (addressable event key per NIP-33)
   // The API may return duplicate rows for the same video; preserve stricter
   // moderation flags before dropping duplicates.
-  const indexByKey = new Map<string, number>();
-  const videos: ParsedVideoData[] = [];
-  for (const v of transformed) {
-    const key = videoAddress(v);
-    const existingIndex = indexByKey.get(key);
-    if (existingIndex !== undefined) {
-      videos[existingIndex] = mergeDuplicateRestrictions(videos[existingIndex], v);
-      continue;
-    }
-    indexByKey.set(key, videos.length);
-    videos.push(v);
-  }
+  const videos = dedupeVideos(transformed);
 
   if (videos.length < transformed.length) {
     debugLog(`[FunnelcakeTransform] Deduplicated ${transformed.length} → ${videos.length} videos`);
@@ -321,7 +315,8 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
  */
 export function transformToVideoPage(
   response: FunnelcakeResponse | FunnelcakeVideoRaw[],
-  cursorType: 'timestamp' | 'offset' | 'cursor' = 'timestamp'
+  cursorType: 'timestamp' | 'offset' | 'cursor' = 'timestamp',
+  navigationOffset?: number,
 ): {
   videos: ParsedVideoData[];
   /**
@@ -338,7 +333,7 @@ export function transformToVideoPage(
   rawCursor?: string;
   hasMore: boolean;
 } {
-  const videos = transformFunnelcakeResponse(response);
+  const videos = transformFunnelcakeResponse(response, navigationOffset);
   const rawRows = Array.isArray(response) ? response : response.videos;
   const fetchedRows = Array.isArray(rawRows) ? rawRows.length : 0;
 

@@ -18,6 +18,8 @@ export interface AppConfig {
 export interface AppContextType {
   /** Current application configuration */
   config: AppConfig;
+  /** Reads the latest configuration, even from callbacks whose hook has unmounted. */
+  getConfig?: () => AppConfig;
   /** Update configuration using a callback that receives current config and returns new config */
   updateConfig: (updater: (currentConfig: AppConfig) => AppConfig) => void;
   /** Optional list of preset relays to display in the RelaySelector */

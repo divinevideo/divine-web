@@ -43,8 +43,46 @@ describe('ShortLinkClient', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('uses full links across controls for 30 seconds after a 503, retaining cached links', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { ShortLinkClient } = await import('@/lib/shortLinkClient');
+    const other = 'https://divine.video/video/other';
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(mapping())
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(mapping(other));
+    const first = new ShortLinkClient({ enabled: true, fetcher });
+    expect(await first.prepare(target)).toBe(short);
+    expect(await first.prepare(other)).toBe(other);
+    expect(await first.prepare(target)).toBe(short);
+    expect(await first.prepare(other)).toBe(other);
+    first.clear();
+
+    const second = new ShortLinkClient({ enabled: true, fetcher });
+    vi.advanceTimersByTime(29_999);
+    expect(await second.prepare(target)).toBe(target);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);
+    expect(await second.prepare(other)).toBe(short);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('ignores a late 503 after the request was cancelled', async () => {
+    vi.resetModules();
+    const { ShortLinkClient } = await import('@/lib/shortLinkClient');
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(mapping());
+    const client = new ShortLinkClient({ enabled: true, fetcher });
+    const pending = client.prepare(target);
+    client.clear();
+    expect(await pending).toBe(target);
+    expect(await client.prepare(target)).toBe(short);
+  });
+
   it('falls back on quota, malformed, mismatched, oversized and offline responses without caching failures', async () => {
-    for (const response of [() => new Response('{}', { status: 401 }), () => new Response('{}', { status: 429 }), () => new Response('{}', { status: 503 }), () => new Response('', { status: 302 }), () => mapping('https://divine.video/video/other'), () => new Response('{'), () => new Response(' '.repeat(4097)), () => Promise.reject(new Error('offline')), () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('body-stream-failed')); } }))]) {
+    for (const response of [() => new Response('{}', { status: 401 }), () => new Response('{}', { status: 429 }), () => new Response('', { status: 302 }), () => mapping('https://divine.video/video/other'), () => new Response('{'), () => new Response(' '.repeat(4097)), () => Promise.reject(new Error('offline')), () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('body-stream-failed')); } }))]) {
       const fetcher = vi.fn().mockImplementationOnce(response).mockImplementationOnce(async () => mapping());
       const client = new ShortLinkClient({ enabled: true, fetcher });
       expect(await client.prepare(target)).toBe(target);

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -8,6 +9,8 @@ import type {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nip19 } from 'nostr-tools';
 import type { ParsedVideoData } from '@/types/video';
+import { markHlsUnavailable } from '@/lib/divineMediaUrls';
+import { BUNNY_PLAYBACK_HOST, selectBunnyPlaybackPaths } from '@/lib/bunnyPlayback';
 import { initializeI18n } from '@/lib/i18n';
 import { VideoCard } from './VideoCard';
 
@@ -375,10 +378,6 @@ vi.mock('@/hooks/useDirectMessages', () => ({
 
 vi.mock('@/hooks/useSubdomainNavigate', () => ({
   useSubdomainNavigate: () => playbackMocks.navigate,
-}));
-
-vi.mock('@/hooks/useBandwidthTier', () => ({
-  useBandwidthTier: () => 'default',
 }));
 
 vi.mock('@/hooks/useSubtitles', () => ({
@@ -854,6 +853,132 @@ describe('VideoCard', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('keeps restricted downloads disabled after the viewer can play the clip', () => {
+    authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    render(<VideoCard video={makeVideo({ ageRestricted: true })} />);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+  });
+
+  it.each(['<html>Missing</html>', '#EXTM3U'])('rejects an ambiguous HTTP 200 download containing %s', async body => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={baseVideo} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never uses session cookies to authorize a same-origin download', async () => {
+    const videoUrl = new URL('/clip.mp4', location.origin).href;
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) =>
+      options?.credentials === 'omit' ? new Response(null, { status: 401 })
+        : new Response('private', { headers: { 'Content-Type': 'video/mp4' } }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={{ ...baseVideo, videoUrl }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalled());
+      expect(request).toHaveBeenCalledWith(videoUrl, expect.objectContaining({ credentials: 'omit' }));
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([403, 500, 200])('saves only successful GIF downloads and keeps the file type (%i)', async status => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('data', {
+      status, headers: { 'Content-Type': status === 200 ? 'image/gif' : 'text/html' },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={{ ...baseVideo, videoUrl: 'https://media.example/clip.gif?v=2' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalled());
+      if (status === 200) {
+        expect(click.mock.instances[0]).toHaveProperty('download', 'Test Video.gif');
+      } else {
+        expect(click).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+        expect(playbackMocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+      }
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      open.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('blocks downloads when playback discovers an age gate', () => {
+    render(<VideoCard video={baseVideo} />);
+    try {
+      act(() => markAgeRestricted(baseVideo));
+      expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    } finally {
+      localStorage.removeItem('discovered-age-restricted-video-ids');
+    }
+  });
+
+  it('holds downloads until the warning is revealed', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['spoiler'] })} />);
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+
+  it('clears a playback error when only the fallback changes', () => {
+    const clip = { ...baseVideo, videoUrl: 'https://media.example/broken.mp4' };
+    const view = render(<VideoCard video={clip} />);
+    fireEvent.click(screen.getByLabelText('fail-video-' + clip.id));
+    expect(screen.queryByTestId('video-player-' + clip.id)).toBeNull();
+    view.rerender(<VideoCard video={{ ...clip, fallbackVideoUrls: ['https://media.example/new.mp4'] }} />);
+    expect(screen.getByTestId('video-player-' + clip.id)).toBeInTheDocument();
+  });
+
+  it('remounts the player when only its fallback changes', () => {
+    const view = render(<VideoCard video={baseVideo} />);
+    const player = screen.getByTestId(`video-player-${baseVideo.id}`);
+    view.rerender(<VideoCard video={{ ...baseVideo, fallbackVideoUrls: ['https://media.example/new.mp4'] }} />);
+    expect(screen.getByTestId(`video-player-${baseVideo.id}`)).not.toBe(player);
+  });
+
+  it('covers a revealed card again when its warnings expand', () => {
+    const video = makeVideo({ contentWarnings: ['spoiler'] });
+    const view = render(<VideoCard video={video} mode="thumbnail" />);
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+    view.rerender(<VideoCard video={{ ...video, contentWarnings: ['spoiler', 'flashing-lights'] }} mode="thumbnail" />);
+    expect(screen.queryByTestId('thumbnail-player')).not.toBeInTheDocument();
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    view.rerender(<VideoCard video={{ ...video, contentWarnings: ['flashing-lights', 'spoiler'] }} mode="thumbnail" />);
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+  });
+
   it('covers a flashing-lights card until the viewer chooses to view it', () => {
     render(<VideoCard video={makeVideo({ contentWarnings: ['flashing-lights'] })} mode="thumbnail" />);
 
@@ -941,6 +1066,42 @@ describe('VideoCard', () => {
     expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', video.videoUrl);
   });
 
+  it('falls back to HLS when the MP4 fails, unless that stream is known to be missing', async () => {
+    const videoUrl = `https://media.divine.video/${'5e'.repeat(32)}`;
+    const hlsUrl = `${videoUrl}/hls/master.m3u8`;
+    const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
+    const fail = () => fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
+
+    const first = render(<VideoCard video={video} />);
+    fail();
+    expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', hlsUrl);
+    first.unmount();
+
+    markHlsUnavailable(hlsUrl);
+    await selectBunnyPlaybackPaths('5e'.repeat(32), {
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [] }))),
+    });
+    render(<VideoCard video={video} />);
+    fail();
+    expect(screen.queryByTestId(`video-player-${video.id}`)).not.toBeInTheDocument();
+  });
+
+  it.each([['approved', 'ae'], ['unknown', 'bf']])('allows an HLS fallback when the Bunny selection is %s despite a cached canonical refusal', async (selection, hashByte) => {
+    const hash = hashByte.repeat(32);
+    const videoUrl = `https://media.divine.video/${hash}`;
+    const hlsUrl = `${videoUrl}/hls/master.m3u8`;
+    markHlsUnavailable(hlsUrl);
+    if (selection === 'approved') {
+      await selectBunnyPlaybackPaths(hash, {
+        fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [`/${hash}/hls/master.m3u8`] }))),
+      });
+    }
+    const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
+    render(<VideoCard video={video} />);
+    fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
+    expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', hlsUrl);
+  });
+
   it('renders the native playback total instead of raw loop count', () => {
     render(
       <VideoCard
@@ -989,7 +1150,9 @@ describe('VideoCard', () => {
   });
 
   it('lets failed playback be retried without remounting the card', () => {
-    const video = makeVideo();
+    const video = makeVideo({
+      hlsUrl: `${baseVideo.videoUrl}/hls/master.m3u8`,
+    });
     render(<VideoCard video={video} />);
 
     fireEvent.click(screen.getByLabelText(`fail-video-${video.id}`));
@@ -1002,6 +1165,17 @@ describe('VideoCard', () => {
 
     expect(screen.getByTestId(`video-player-${video.id}`)).toBeInTheDocument();
     expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+  });
+
+  it('shows error directly without speculative HLS retry when no HLS stream was advertised', () => {
+    const video = makeVideo();
+    render(<VideoCard video={video} />);
+
+    fireEvent.click(screen.getByLabelText(`fail-video-${video.id}`));
+    expect(screen.getByText('Failed to load video')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(screen.getByTestId(`video-player-${video.id}`)).toBeInTheDocument();
   });
 
   describe('self-moderation affordances', () => {

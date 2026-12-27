@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Divine'ı oturma odanızda izleyin — Google TV, Fire TV, LG webOS ve daha fazlası.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -166,7 +167,7 @@
   },
   "vineBadge": {
     "archived": "Arşivlendi",
-    "tooltip": "Internet Archive'dan korunan orijinal Vine arşivi"
+    "tooltip": "Orijinal Vine arşivi"
   },
   "videoCard": {
     "ariaHideSubtitles": "Altyazıları gizle",
@@ -795,11 +796,11 @@
     "updateAccountButton": "Hesabı Güncelle",
     "linkAccountButton": "Hesap Bağla",
     "proofInstructions": {
-      "github": "Aşağıdaki metni içeren herkese açık bir GitHub Gist oluştur, sonra Gist ID'sini yapıştır.",
-      "twitter": "Aşağıdaki metni içeren bir tweet at, sonra URL'deki Tweet ID'sini yapıştır.",
-      "mastodon": "Aşağıdaki metni içeren bir toot paylaş, sonra URL'deki Post ID'sini yapıştır.",
+      "github": "Aşağıdaki metni içeren herkese açık bir GitHub Gist oluştur, sonra Gist linkini yapıştır.",
+      "twitter": "Aşağıdaki metni içeren bir tweet at, sonra tweet linkini yapıştır.",
+      "mastodon": "Aşağıdaki metni içeren bir toot paylaş, sonra gönderi linkini yapıştır.",
       "telegram": "Herkese açık bir kanal/grupta aşağıdaki metni içeren bir mesaj gönder, sonra mesaj yolunu yapıştır (örn. kanaladi/123).",
-      "bluesky": "Bluesky'da aşağıdaki metni içeren bir paylaşım yap, sonra gönderi URL'sinden record key'i (rkey) yapıştır.",
+      "bluesky": "Bluesky'da aşağıdaki metni içeren bir paylaşım yap, sonra gönderi linkini yapıştır.",
       "discord": "Aşağıdaki metni içeren bir mesaj gönder, sonra mesaja sağ tıklayıp “Mesaj Bağlantısını Kopyala” seçeneğini seç. Bir sunucu daveti, bir hesabın kime ait olduğunu kanıtlayamaz. Discord kullanıcı adını gir — profilindeki kullanıcı adını, görünen adını değil."
     },
     "toastErrorTitle": "Hata",
@@ -811,6 +812,7 @@
     "youtubeChannelPlaceholder": "@kanalin",
     "toastInvalidYouTubeChannel": "Kanalının @kullanıcı adını veya kanal kimliğini (UC ve ardından 22 karakter) gir.",
     "toastCannotDetermineUsername": "URL'den kullanıcı adı belirlenemedi",
+    "toastProofRejected": "Bu doğrulanamadı. Linki ve hesap adını kontrol et, sonra tekrar dene.",
     "toastVerifiedTitle": "Doğrulandı!",
     "toastLinkedTitle": "Bağlandı",
     "toastUpdatedTitle": "Güncellendi",
@@ -1004,6 +1006,7 @@
     "searchPrefix": "Arama: {{query}}",
     "searchResults": "Arama sonuçları",
     "authorVideos": "{{name}} kullanıcısının videoları",
+    "moreFromCreator": "{{name}} kullanıcısından daha fazlası",
     "featuredVideos": "Öne çıkan videolar",
     "featuredTabWrappedDescription": "O öne çıkan sekme sona erdi. İşte Gundemdekiler.",
     "featuredNavigationEndedDescription": "Bu video hâlâ burada ama artık sekmenin yüklenen bölümünde değil.",
@@ -1562,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1734,9 +1739,9 @@
     "saveError": "Görünürlük tercihini kaydedemedik. Tekrar dene.",
     "purchaseInstructions": "Divine mobil uygulamasında destekçi ol: aynı hesapla giriş yap, ardından Ayarlarda destekçi bölümünü aç. Zaten satın aldın mı? Satın almanı orada geri yükle, ardından durumunu burada kontrol et.",
     "getApp": "Destekçi olmak için uygulamayı indir",
-    "verificationPrerequisite": "Doğrulamaya başvurmak için destekçi ol",
-    "verificationNext": "Sonraki adımın: doğrulama",
-    "verificationDetail": "Doğrulamaya başvurmak için destekçi üyeliği gerekir. Üyelik kimliğini doğrulamaz veya onay garantisi vermez. Kimlik kanıtlarını paylaşmak için mevcut hesaplarını bağlayabilirsin.",
+    "confirmationTitle": "Divine Confirmation üyeliğe dahildir",
+    "confirmationDetail": "Destekçi üyeliğinize Divine Confirmation ek ücret olmadan dahildir. Bluesky hesabınızı oturum açarak bağlamak için Divine uygulamasında Ayarlar → Hesap → Doğrulanmış hesaplar bölümüne gidin. Herkes bir kanıt gönderisiyle ücretsiz hesap bağlayabilir. Divine Confirmation kullanıma sunulurken herkes oturum açarak Bluesky hesabını da bağlayabilir.",
+    "confirmationGuide": "Hesap nasıl bağlanır?",
     "linkAccounts": "Bağlı hesaplara devam et"
   },
   "secretKeySearchWarning": {

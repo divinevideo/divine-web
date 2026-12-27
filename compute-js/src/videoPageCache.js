@@ -1,6 +1,7 @@
 // ABOUTME: KV stale-while-revalidate handler for edge-rendered video pages
 // ABOUTME: Purges cached entries on definite 404/410 takedowns while serving stale only on transient errors
 
+import { needsVideoPageCheck } from './videoMetadata.js';
 import { getStaticAssetCacheKey } from './staticContent.js';
 
 const VIDEO_PAGE_CACHE_TTL_SECONDS = 300;
@@ -17,6 +18,7 @@ const VIDEO_PAGE_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=30
 export async function resolveCachedVideoPage({
   videoId,
   isLegacyAlias = false,
+  author = null,
   staticAssets,
   contentStore,
   fetchVideoMetadataWithStatus,
@@ -26,7 +28,13 @@ export async function resolveCachedVideoPage({
   waitUntil,
   nowSeconds = () => Math.floor(Date.now() / 1000),
 }) {
-  const CACHE_KEY = `page:${isLegacyAlias ? 'v' : 'video'}:${videoId}`;
+  // An author-held page has its own prefix, so no plain video ID can be spelled
+  // to read or overwrite it.
+  // The previous template could start media before a fresh removal check.
+  const bareHex = needsVideoPageCheck(videoId, isLegacyAlias, author);
+  const CACHE_KEY = author
+    ? `page:video-by:${author}:${videoId}`
+    : `page:${isLegacyAlias ? 'v' : bareHex ? 'video-deferred' : 'video'}:${videoId}`;
   const assetKey = getStaticAssetCacheKey(staticAssets);
 
   let staleEntry = null;
@@ -86,7 +94,7 @@ export async function resolveCachedVideoPage({
     }
 
     const ageRestricted = Boolean(lookup.meta.age_restricted);
-    const html = renderVideoPage({ video: lookup.meta, videoId, isLegacyAlias, staticAssets });
+    const html = renderVideoPage({ video: lookup.meta, videoId, isLegacyAlias, author, staticAssets });
 
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,

@@ -8,6 +8,7 @@ import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { mergeDuplicateRestrictions } from '@/lib/funnelcakeTransform';
 import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
+import { releaseSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 import { videoAddress } from '@/lib/videoAddress';
 import { parseVideoRouteId } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
@@ -25,6 +26,7 @@ function hasSameArchiveVideo(a: ParsedVideoData | undefined, b: ParsedVideoData 
   if (a === b) return true;
   if (!a || !b || a.id !== b.id) return false;
   if (Boolean(a.ageRestricted) !== Boolean(b.ageRestricted)) return false;
+  if (Boolean(a.inheritedAgeRestriction) !== Boolean(b.inheritedAgeRestriction)) return false;
   const warningsA = a.contentWarnings ?? [];
   const warningsB = b.contentWarnings ?? [];
   return warningsA.length === warningsB.length && warningsA.every((label, index) => label === warningsB[index]);
@@ -85,6 +87,12 @@ export function LegacyVineVideoPage() {
   }, [archiveEventId, isDefinitiveNotFound]);
 
   const { state: fullscreenState, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
+  useEffect(() => {
+    if (isDefinitiveNotFound || isLookupFailed) {
+      releaseSsrVideoHandoff();
+    }
+  }, [isDefinitiveNotFound, isLookupFailed]);
+
   useEffect(() => {
     if (!isDefinitiveNotFound) return;
     const removedEventId = lastHeldEventIdRef.current;

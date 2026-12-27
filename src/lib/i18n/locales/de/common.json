@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Schau Divine im Wohnzimmer — Google TV, Fire TV, LG webOS und mehr.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -166,7 +167,7 @@
   },
   "vineBadge": {
     "archived": "Archiviert",
-    "tooltip": "Originales Vine-Archiv, bewahrt vom Internet Archive"
+    "tooltip": "Originales Vine-Archiv"
   },
   "videoCard": {
     "ariaHideSubtitles": "Untertitel ausblenden",
@@ -795,11 +796,11 @@
     "updateAccountButton": "Account aktualisieren",
     "linkAccountButton": "Account verknüpfen",
     "proofInstructions": {
-      "github": "Erstelle einen öffentlichen GitHub-Gist mit dem Text unten und füge dann die Gist-ID ein.",
-      "twitter": "Poste einen Tweet mit dem Text unten und füge dann die Tweet-ID aus der URL ein.",
-      "mastodon": "Poste einen Toot mit dem Text unten und füge dann die Post-ID aus der URL ein.",
+      "github": "Erstelle einen öffentlichen GitHub-Gist mit dem Text unten und füge dann den Link zum Gist ein.",
+      "twitter": "Poste einen Tweet mit dem Text unten und füge dann den Link zum Tweet ein.",
+      "mastodon": "Poste einen Toot mit dem Text unten und füge dann den Link zum Post ein.",
       "telegram": "Sende eine Nachricht in einem öffentlichen Kanal/einer Gruppe mit dem Text unten und füge dann den Nachrichtenpfad ein (z. B. kanalname/123).",
-      "bluesky": "Poste auf Bluesky mit dem Text unten und füge dann den Record Key (rkey) aus der Post-URL ein.",
+      "bluesky": "Poste auf Bluesky mit dem Text unten und füge dann den Link zum Post ein.",
       "discord": "Poste eine Nachricht mit dem Text unten, klicke sie dann mit der rechten Maustaste an und wähle „Nachrichtenlink kopieren“. Eine Servereinladung kann nicht beweisen, wem ein Konto gehört. Gib deinen Discord-Benutzernamen ein — den in deinem Profil, nicht deinen Anzeigenamen."
     },
     "toastErrorTitle": "Fehler",
@@ -811,6 +812,7 @@
     "youtubeChannelPlaceholder": "@deinkanal",
     "toastInvalidYouTubeChannel": "Gib das @Handle deines Kanals ein oder seine Kanal-ID (UC gefolgt von 22 Zeichen).",
     "toastCannotDetermineUsername": "Nutzername konnte nicht aus der URL ermittelt werden",
+    "toastProofRejected": "Das passt nicht. Prüfe den Link und den Accountnamen und versuch es dann noch mal.",
     "toastVerifiedTitle": "Verifiziert!",
     "toastLinkedTitle": "Verknüpft",
     "toastUpdatedTitle": "Aktualisiert",
@@ -1004,6 +1006,7 @@
     "searchPrefix": "Suche: {{query}}",
     "searchResults": "Suchergebnisse",
     "authorVideos": "Videos von {{name}}",
+    "moreFromCreator": "Mehr von {{name}}",
     "featuredVideos": "Featured-Videos",
     "featuredTabWrappedDescription": "Dieser Featured-Tab ist durch. Hier ist Im Trend.",
     "featuredNavigationEndedDescription": "Dieses Video gibt es noch, aber es liegt nicht mehr im geladenen Ausschnitt des Tabs.",
@@ -1562,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1734,9 +1739,9 @@
     "saveError": "Deine Anzeigeeinstellung konnte nicht gespeichert werden. Versuch es erneut.",
     "purchaseInstructions": "Werde Unterstützer in der mobilen Divine-App: Melde dich mit demselben Konto an und öffne den Unterstützerbereich in den Einstellungen. Schon gekauft? Stelle den Kauf dort wieder her und prüfe deinen Status hier.",
     "getApp": "App holen und Unterstützer werden",
-    "verificationPrerequisite": "Werde Unterstützer, um eine Verifizierung zu beantragen",
-    "verificationNext": "Dein nächster Schritt: Verifizierung",
-    "verificationDetail": "Eine Unterstützer-Mitgliedschaft ist Voraussetzung für einen Verifizierungsantrag. Sie bestätigt weder deine Identität noch garantiert sie eine Genehmigung. Du kannst bestehende Konten verknüpfen, um Identitätsnachweise zu teilen.",
+    "confirmationTitle": "Divine Confirmation ist enthalten",
+    "confirmationDetail": "Deine Supporter-Mitgliedschaft enthält Divine Confirmation ohne Aufpreis. Gehe in der Divine-App zu Einstellungen → Konto → Verifizierte Konten, um Bluesky durch Anmeldung zu verknüpfen. Alle können ein Konto kostenlos mit einem Nachweis-Post verknüpfen. Während der Einführung von Divine Confirmation können alle Bluesky auch durch Anmeldung verknüpfen.",
+    "confirmationGuide": "So verknüpfst du ein Konto",
     "linkAccounts": "Weiter zu verknüpften Konten"
   },
   "secretKeySearchWarning": {

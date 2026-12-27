@@ -18,11 +18,30 @@ import {
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
 import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../src/lib/archiveMedia';
+import { revisionEmbed } from '../src/lib/revisionEmbed';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
 
 const FUNNELCAKE_API_URL = 'https://relay.divine.video';
+
+const HEX_PUBKEY = /^[0-9a-f]{64}$/i;
+
+/** The author a plain `/video/{id}?author={hex}` link names, or null (#778). */
+function authorParam(url: URL): string | null {
+  const author = url.searchParams.get('author') ?? '';
+  return HEX_PUBKEY.test(author) && !url.pathname.startsWith('/v/') ? author.toLowerCase() : null;
+}
+
+/**
+ * Whether the returned event is the named author's. A plain ID is an event ID
+ * or a d tag, which another author's video can share, so this follows the
+ * app's `matchesVideoTarget`.
+ */
+function isAuthorsVideo(event: VideoApiResponse['event'], identifier: string, author: string): boolean {
+  return event.pubkey?.toLowerCase() === author
+    && (event.id === identifier || event.tags?.find(tag => tag[0] === 'd')?.[1] === identifier);
+}
 
 /**
  * An author-named video route (`kind:pubkey:d`, written for an naddr1).
@@ -93,7 +112,8 @@ function removeMetaTag(html: string, attribute: 'name' | 'property', key: string
   return html.replace(new RegExp(`\\s*<meta[^>]+${attribute}="${escapedKey}"[^>]*>\\s*`, 'ig'), '');
 }
 
-function injectMetaTags(html: string, meta: PageMeta, path: string): string {
+function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
+  const path = url.pathname;
   let updatedHtml = replaceTitle(html, meta.title);
 
   updatedHtml = upsertMetaTag(updatedHtml, 'name', 'description', meta.description);
@@ -142,7 +162,14 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
   const videoId = extractVideoId(path);
   if (path.startsWith('/v/') && meta.ogType === 'video.other') {
     updatedHtml = upsertLinkTag(updatedHtml, 'canonical', meta.url);
-  } else if (videoId && path.startsWith('/video/') && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
+  } else if (
+    videoId
+    && path.startsWith('/video/')
+    && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))
+    && (!HEX_PUBKEY.test(safeDecodeURIComponent(videoId)) || meta.ogType === 'video.other')
+    // The oEmbed API ignores author hints and can resolve another account's d tag.
+    && !authorParam(url)
+  ) {
     const videoUrl = `https://divine.video/video/${videoId}`;
     const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
     updatedHtml = upsertLinkTag(updatedHtml, 'alternate', oembedUrl, 'application/json+oembed');
@@ -151,12 +178,13 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
   return updatedHtml;
 }
 
-async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
+async function fetchVideoMeta(url: URL, encodedId: string): Promise<(PageMeta & { revisionId?: string }) | null> {
   const identifier = safeDecodeURIComponent(encodedId);
   const isLegacyAlias = url.pathname.startsWith('/v/');
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
+  const author = authorParam(url);
 
   try {
     const lookupId = encodeURIComponent(identifier);
@@ -168,6 +196,16 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     let payload = await response.json() as VideoApiResponse;
     if (!payload.event) {
       return null;
+    }
+    if (author && !isAuthorsVideo(payload.event, identifier, author)) {
+      return null;
+    }
+
+    // The SPA must check the original event's labels before showing a revision.
+    if (!isLegacyAlias && HEX_PUBKEY.test(identifier)
+      && payload.event.id?.toLowerCase() !== identifier.toLowerCase()
+      && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier) {
+      return url.pathname.startsWith('/embed/') ? { ...getDefaultPageMeta(url), revisionId: identifier } : null;
     }
 
     // Reconcile archive aliases against the resolved exact-event endpoint so
@@ -210,7 +248,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     // app and Fastly do, whichever host served this request.
     const pageUrl = isLegacyAlias
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
-      : new URL(`/video/${lookupId}`, url);
+      : new URL(`/video/${lookupId}${author ? `?author=${author}` : ''}`, url);
     const meta = buildVideoPageMeta(pageUrl, payload);
     if (!checkMedia) return meta;
     const requestModeration = (endpoint: string) => fetch(endpoint, { signal: AbortSignal.timeout(5000) });
@@ -430,6 +468,7 @@ export async function onRequest(context: {
   const embedMatch = path.match(/^\/embed\/([^/]+)$/);
   if (embedMatch) {
     const meta = await fetchVideoMeta(url, embedMatch[1]);
+    if (meta?.revisionId) return revisionEmbed(meta.revisionId);
     if (!meta?.videoUrl) {
       return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
@@ -450,7 +489,7 @@ export async function onRequest(context: {
   const meta = await fetchRouteMeta(url);
 
   if (meta && response.ok && response.headers.get('content-type')?.includes('text/html')) {
-    const html = injectMetaTags(await response.text(), meta, path);
+    const html = injectMetaTags(await response.text(), meta, url);
     const headers = new Headers(response.headers);
     headers.set('content-type', 'text/html; charset=UTF-8');
 
@@ -474,7 +513,7 @@ export async function onRequest(context: {
       const html = injectMetaTags(
         await indexResponse.text(),
         meta || getDefaultPageMeta(url),
-        path
+        url
       );
       const headers = new Headers(indexResponse.headers);
       headers.set('content-type', 'text/html; charset=UTF-8');

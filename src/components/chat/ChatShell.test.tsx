@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { eventTimeMs, type Rumor } from '@/lib/chat/protocol';
+import { eventTimeMs, messageRumor, type Rumor } from '@/lib/chat/protocol';
 import { ChatShell } from './ChatShell';
 
 afterEach(() => {
@@ -33,6 +33,16 @@ describe('ChatShell', () => {
     expect(rumor.tags).toContainEqual(['channel', channelId]);
     expect(rumor.tags).toContainEqual(['epoch', '1']);
     expect(reads).toContain(eventTimeMs(rumor));
+  });
+});
+
+describe('author labels', () => {
+  it('keeps a very long name on one line', () => {
+    const name = 'N'.repeat(5000);
+    const message = messageRumor({ author: 'a'.repeat(64), channelId: 'general', epoch: 0, body: 'Hello', createdAt: 1, ms: 0 });
+    render(<MemoryRouter><ChatShell channelId="general" authorName={() => name} liveMessages={[message]} /></MemoryRouter>);
+    // jsdom has no layout, so check the class that keeps the label to one line.
+    expect(screen.getByText(`${name}:`)).toHaveClass('truncate');
   });
 });
 

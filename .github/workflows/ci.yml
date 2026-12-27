@@ -1,13 +1,16 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  # Pushes to main run these tests through deploy.yml, which calls this workflow
+  # and deploys only if it passes.
+  workflow_call:
 
 jobs:
   test:
     runs-on: ubuntu-24.04
+    # A hung run would otherwise hold the production deploy lock for six hours.
+    timeout-minutes: 20
     strategy:
       matrix:
         node-version: [20.x]

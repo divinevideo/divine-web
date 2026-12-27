@@ -209,10 +209,15 @@ export function useNWCInternal() {
    * Rejects with `NwcPaymentError`. Its `outcome` says whether the invoice is
    * known not to have been paid; a caller must not pay it another way unless
    * the outcome is `failed`.
+   *
+   * `mayPay` is asked right before the request goes out, after the wallet
+   * tools have loaded, which can take seconds the first time. Unless it answers
+   * true, nothing is sent and the payment fails with outcome `failed`.
    */
   const sendPayment = useCallback(async (
     connection: NWCConnection,
-    invoice: string
+    invoice: string,
+    options: { mayPay?: () => Promise<boolean> } = {},
   ): Promise<{ preimage: string }> => {
     // Everything up to the payment request fails before anything is sent.
     if (!connection.connectionString) {
@@ -250,6 +255,10 @@ export function useNWCInternal() {
         `Failed to create NWC client: ${error instanceof Error ? error.message : 'Unknown error'}`,
         'failed',
       );
+    }
+
+    if (options.mayPay && !(await options.mayPay().catch(() => false))) {
+      throw new NwcPaymentError('Payment stopped before it was sent', 'failed');
     }
 
     let timeoutId: ReturnType<typeof setTimeout> | undefined;

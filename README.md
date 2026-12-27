@@ -60,7 +60,7 @@ Relay endpoints are defined in [`src/config/relays.ts`](src/config/relays.ts) an
 
 ## Deployment
 
-Pushing to `main` triggers the `Deploy to Production` GitHub Actions workflow ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)), which builds the bundle once and then deploys it to two targets:
+Pushing to `main` triggers the `Deploy to Production` GitHub Actions workflow ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)), which builds the bundle once, runs the full CI test suite, and deploys only if both pass. It deploys to two targets:
 
 1. **Fastly Compute (primary)** — publishes the edge worker from `compute-js/`, uploads the static bundle to the Fastly KV store, purges the cache, and verifies that the live `.well-known` endpoints and frontend bundle match the build before finishing.
 2. **Cloudflare Pages (backup)** — deploys `dist/` to the `divine-web-direct-deploy` project via Wrangler.

@@ -16,6 +16,10 @@ const { videos, mounts } = vi.hoisted(() => ({
   })),
   mounts: [] as string[],
 }));
+vi.mock('@/hooks/useModeration', () => {
+  const checkContent = () => ({ shouldFilter: false });
+  return { useContentModeration: () => ({ checkContent }) };
+});
 vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useDivineSession', () => ({ useDivineSession: () => ({ session: { token: 'test-hosted-session' } }) }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => vi.fn() }));
@@ -36,9 +40,14 @@ vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteracti
 vi.mock('@/hooks/useNostrPublish', () => ({ useNostrPublish: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock('@/hooks/usePublishVideo', () => ({ useRepostVideo: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: { pubkey: 'b'.repeat(64) } }) }));
-vi.mock('@/hooks/useVideoSocialMetrics', () => ({ useVideoSocialMetrics: () => ({ data: null }) }));
+vi.mock('@/hooks/useVideoSocialMetrics', () => ({
+  useVideoSocialMetrics: () => ({ data: null }),
+  useVideoUserInteractions: () => ({ data: undefined }),
+}));
+vi.mock('@/hooks/useOptimisticLike', () => ({ useOptimisticLike: () => ({ toggleLike: vi.fn() }) }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
+vi.mock('@/components/MoreFromCreator', () => ({ MoreFromCreator: () => null }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: function VideoCard({ video }: { video: { id: string } }) {
     useProtectedMinorStatus();

@@ -14,6 +14,9 @@ export const VIDEO_REFERENCE_KINDS = [21, 22, NORMAL_VIDEO_KIND, SHORT_VIDEO_KIN
 
 export const REPOST_KIND = 6;
 
+/** Kind 22236 - Ephemeral video view event (NIP-71 extension) */
+export const VIEW_EVENT_KIND = 22236;
+
 export interface VideoMetadata {
   url: string;
   fallbackUrls?: string[];  // Alternative URLs to try if primary fails
@@ -45,10 +48,16 @@ export interface RepostEvent extends NostrEvent {
 
 export type ProofModeLevel = 'verified_mobile' | 'verified_web' | 'basic_proof' | 'unverified';
 
+/**
+ * What the backend found out about a video's proof. `undecided`: it noted the
+ * parts of the proof but has not judged them.
+ */
+export type ProofVerdict = 'verified' | 'rejected' | 'undecided';
+
 export interface ProofModeData {
   level: ProofModeLevel;
   // CAUTION: when this data is built from a compact Funnelcake proof summary
-  // (proofSummaryToProofMode in funnelcakeTransform.ts), the string fields
+  // (resolveVideoProof in src/lib/proofVerdict.ts), the string fields
   // below hold the sentinel 'summary:present' instead of real values. Treat
   // them as presence flags — never render them verbatim in UI.
   manifest?: string; // Raw JSON string (or 'summary:present' sentinel)
@@ -132,6 +141,10 @@ export interface VideoSticker {
 }
 
 export interface ParsedVideoData {
+  /** Detail queue only. A verified replacement reopens via the original event. */
+  compilationAnchorId?: string;
+  /** Position in the unfiltered source, independent of the fullscreen queue index. */
+  navigationIndex?: number;
   id: string;                // Original video event ID
   pubkey: string;            // Original author pubkey
   authorName?: string;       // Cached author name from Funnelcake API
@@ -148,8 +161,11 @@ export interface ParsedVideoData {
   title?: string;
   duration?: number;
   dimensions?: string; // Video dimensions from imeta dim tag (e.g., "1080x1920")
+  mediaHashConflict?: boolean; // Conflicting evidence cannot support a copied proof verdict.
   sha256?: string; // Content hash from imeta x or Divine-hosted media URL
   ageRestricted?: boolean;
+  // A different revision needs an adult viewer. It cannot authorize this media.
+  inheritedAgeRestriction?: boolean;
   // The creator's own content-warning labels (absent when none); see src/lib/contentWarnings.ts
   contentWarnings?: ContentWarningLabel[];
   hashtags: string[];
@@ -160,7 +176,8 @@ export interface ParsedVideoData {
   likeCount?: number;
   repostCount?: number;
   commentCount?: number;
-  proofMode?: ProofModeData; // ProofMode verification data
+  proofMode?: ProofModeData; // ProofMode verification data; read it through src/lib/proofVerdict.ts
+  proofVerdict?: ProofVerdict; // Backend's verdict on the proof (absent when it sent no answer)
   origin?: OriginData;        // Import source platform info (if imported content)
   isVineMigrated: boolean;    // True only if origin platform is 'vine'
 

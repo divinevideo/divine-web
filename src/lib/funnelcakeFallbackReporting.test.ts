@@ -122,6 +122,39 @@ describe('reportFunnelcakeFallback', () => {
     expect(sentry.captureNonFatalError).not.toHaveBeenCalled();
   });
 
+  it('keeps breadcrumbs and analytics on client network errors while skipping Sentry capture (#823)', async () => {
+    const { reportFunnelcakeFallback } = await import('./funnelcakeFallbackReporting');
+    const analytics = await import('@/lib/analytics');
+    const sentry = await import('@/lib/sentry');
+
+    const chromeNetworkError = Object.assign(new Error('Failed to fetch'), {
+      name: 'FunnelcakeApiError',
+      statusCode: null,
+    });
+
+    reportFunnelcakeFallback({
+      source: 'useAuthor',
+      apiUrl: 'https://api.divine.video',
+      reason: 'Failed to fetch',
+      error: chromeNetworkError,
+    });
+    reportFunnelcakeFallback({
+      source: 'useAuthor',
+      apiUrl: 'https://api.divine.video',
+      reason: 'Load failed',
+      error: new TypeError('Load failed'),
+    });
+    reportFunnelcakeFallback({
+      source: 'useSearchUsers',
+      apiUrl: 'https://api.divine.video',
+      reason: 'NetworkError when attempting to fetch resource.',
+    });
+
+    expect(sentry.addBreadcrumb).toHaveBeenCalledTimes(3);
+    expect(analytics.trackNonFatalError).toHaveBeenCalledTimes(3);
+    expect(sentry.captureNonFatalError).not.toHaveBeenCalled();
+  });
+
   it('still reports genuine errors with coarse reason buckets in the fingerprint', async () => {
     const { reportFunnelcakeFallback } = await import('./funnelcakeFallbackReporting');
     const sentry = await import('@/lib/sentry');
@@ -241,5 +274,40 @@ describe('isTimeoutError', () => {
     const { isTimeoutError } = await import('./funnelcakeFallbackReporting');
     expect(isTimeoutError(new Error('Funnelcake API error: 500'))).toBe(false);
     expect(isTimeoutError(undefined)).toBe(false);
+  });
+});
+
+describe('isClientNetworkError', () => {
+  it.each([
+    'Failed to fetch',
+    'Load failed',
+    'NetworkError when attempting to fetch resource.',
+    'Network request failed',
+  ])('detects client network error "%s" on error.message and reason', async (message) => {
+    const { isClientNetworkError } = await import('./funnelcakeFallbackReporting');
+    expect(isClientNetworkError(new TypeError(message))).toBe(true);
+    expect(isClientNetworkError(Object.assign(new Error(message), { statusCode: null }))).toBe(true);
+    expect(isClientNetworkError(undefined, message)).toBe(true);
+  });
+
+  it('does not suppress HTTP status responses or invalid JSON responses', async () => {
+    const { isClientNetworkError } = await import('./funnelcakeFallbackReporting');
+    expect(
+      isClientNetworkError(
+        Object.assign(new Error('Funnelcake API error: 500 Internal Server Error'), { statusCode: 500 }),
+        'Funnelcake API error: 500 Internal Server Error',
+      ),
+    ).toBe(false);
+    expect(
+      isClientNetworkError(
+        Object.assign(new Error('Load failed'), { statusCode: 502 }),
+        'Load failed',
+      ),
+    ).toBe(false);
+    expect(
+      isClientNetworkError(
+        Object.assign(new Error('Unexpected token'), { statusCode: 200, isInvalidJson: true }),
+      ),
+    ).toBe(false);
   });
 });

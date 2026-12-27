@@ -23,6 +23,18 @@ describe('resolveDisplayName', () => {
     expect(resolveDisplayName({ name: '   ' }, PUBKEY)).toBe(genUserName(PUBKEY));
   });
 
+  it.each(['\u200B', '\u3164', '\u2800', '\u200D\uFE0F', '\u0007'])('generates a name when nothing in it is visible: %j', (name) => {
+    expect(resolveDisplayName({ display_name: name, name }, PUBKEY)).toBe(genUserName(PUBKEY));
+  });
+
+  it('uses name when display_name shows nothing', () => {
+    expect(resolveDisplayName({ display_name: '\u200B', name: 'handle' }, PUBKEY)).toBe('handle');
+  });
+
+  it.each(['\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u200F\u05E9\u05DC\u05D5\u05DD', '.'])('keeps a visible name with invisible parts: %s', (name) => {
+    expect(resolveDisplayName({ name }, PUBKEY)).toBe(name);
+  });
+
   it('uses display_name when name is empty', () => {
     expect(resolveDisplayName({ display_name: 'Visible Name', name: '' }, PUBKEY))
       .toBe('Visible Name');

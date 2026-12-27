@@ -1,7 +1,7 @@
 // ABOUTME: React Query hook exposing the non-blocking protected-minor (13-15)
 // ABOUTME: state from keycast's verified_minor flag, for #175/#176 web parity.
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useDivineSession } from '@/hooks/useDivineSession';
 import { decodeJWT } from '@/lib/jwtDecode';
@@ -26,6 +26,9 @@ const PROTECTED_STICKY: ProtectedMinorStatus = Object.freeze({
   verifiedMinorAt: null,
 });
 
+/** The longest delay setTimeout takes; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 /** Stable per-account id (JWT `sub`) for keying the sticky store; null when the
  *  token isn't a decodable JWT. */
 function accountIdFromToken(token: string | null): string | null {
@@ -44,28 +47,58 @@ function accountIdFromToken(token: string | null): string | null {
  * with loading or failed checks resolve to {@link UNKNOWN_PROTECTED_MINOR_STATUS}
  * so protections in #175/#176 can fail closed while this detection-only PR stays
  * non-blocking. Keyed on the session token, so it refetches when the account
- * changes; invalidate `['protected-minor']` if fresh state is needed mid-session.
+ * changes; reset `['protected-minor']` if fresh state is needed mid-session.
  */
 export function useProtectedMinorStatus(): ProtectedMinorStatus {
   const { session } = useDivineSession();
   const token = session?.token ?? null;
   const accountId = accountIdFromToken(token);
+  const expiresAt = session?.expiresAt ?? Infinity;
+  const isExpired = Date.now() >= expiresAt;
+
+  // Nothing else redraws an open page when its token expires. Timers can stop
+  // while the computer sleeps, so also look when someone comes back to the page.
+  const [, noteExpired] = useState<number | null>(null);
+  useEffect(() => {
+    if (expiresAt === Infinity) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      const msLeft = expiresAt - Date.now();
+      if (msLeft <= 0) noteExpired(expiresAt);
+      else timer = setTimeout(check, Math.min(msLeft, MAX_TIMEOUT_MS));
+    };
+    check();
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [expiresAt]);
 
   // queryFn never throws, so a transient failure resolves to an explicit unknown
   // state. staleTime 0 + refetch-on-focus keep the LIVE value fresh; the sticky
   // store below (not React Query) provides the fail-safe persistence.
-  const { data, isPending } = useQuery({
+  const { data, isPending } = useQuery<ProtectedMinorStatus>({
     queryKey: ['protected-minor', token],
-    enabled: !!token,
+    // Stop asking once the token has expired or been refused; a renewed token is
+    // a new key and checks again (#818). The verdict below still fails closed.
+    enabled: (query) =>
+      !!token && Date.now() < expiresAt && !query.state.data?.tokenRejected,
     staleTime: 0,
     refetchOnWindowFocus: true,
     queryFn: ({ signal }) =>
       fetchProtectedMinorStatus(token ?? '', fetch, signal),
   });
 
+  // With an expired token the answer can no longer be checked. Keep a protected
+  // one, but don't go on trusting one that lifts the protections.
+  const answer = isExpired && data?.state !== 'protected' ? undefined : data;
   const live: ProtectedMinorStatus = !token
     ? NOT_PROTECTED
-    : (data ?? UNKNOWN_PROTECTED_MINOR_STATUS);
+    : (answer ?? UNKNOWN_PROTECTED_MINOR_STATUS);
 
   // #180: persist a definitive verdict so a later `unknown` can fall back to it
   // instead of failing open. A focus-refetch that resolves to `unknown` is
@@ -91,5 +124,5 @@ export function useProtectedMinorStatus(): ProtectedMinorStatus {
     if (lastKnown === 'protected') return PROTECTED_STICKY;
     if (lastKnown === 'not_protected') return NOT_PROTECTED;
   }
-  return { ...UNKNOWN_PROTECTED_MINOR_STATUS, isChecking: isPending };
+  return { ...UNKNOWN_PROTECTED_MINOR_STATUS, isChecking: isPending && !isExpired };
 }

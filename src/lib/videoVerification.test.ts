@@ -5,6 +5,9 @@ import {
   extractSha256FromVideoUrl,
   getAIDetectionResultForEventId,
   getAIDetectionResultForHash,
+  getProofChecklist,
+  getVerificationDescription,
+  getVerificationIntroText,
   parseModerationLabelEvent,
   resolveVideoVerificationBadge,
 } from './videoVerification';
@@ -107,6 +110,52 @@ describe('resolveVideoVerificationBadge', () => {
     const badge = resolveVideoVerificationBadge(makeVideo(), null);
 
     expect(badge).toEqual({ kind: 'not_divine_hosted' });
+  });
+});
+
+describe('a proof the backend rejected', () => {
+  const divineUrl = `https://media.divine.video/${'0123456789abcdef'.repeat(4)}.mp4`;
+  const likelyHuman = { score: 0.1, isVerified: false };
+  const likelyAI = { score: 0.9, isVerified: false };
+  // Proof data must not count even if some path attached it again.
+  const rejected = (overrides: Partial<ParsedVideoData> = {}) => makeVideo({
+    proofVerdict: 'rejected',
+    proofMode: { level: 'verified_mobile', deviceAttestation: 'attest-token' },
+    ...overrides,
+  });
+
+  it('never earns Human Made, not even from an AI scan', () => {
+    expect(resolveVideoVerificationBadge(rejected(), null)).toEqual({ kind: 'not_divine_hosted' });
+    expect(resolveVideoVerificationBadge(rejected(), likelyHuman)).toEqual({ kind: 'not_divine_hosted' });
+    expect(resolveVideoVerificationBadge(rejected({ videoUrl: divineUrl }), null)).toEqual({ kind: 'unverified' });
+    expect(resolveVideoVerificationBadge(rejected({ videoUrl: divineUrl }), likelyHuman)).toEqual({ kind: 'unverified' });
+  });
+
+  it('still shows an AI warning', () => {
+    expect(resolveVideoVerificationBadge(rejected(), likelyAI)).toEqual({ kind: 'possibly_ai_generated' });
+  });
+
+  it('leaves the badge of an archived Vine alone', () => {
+    expect(resolveVideoVerificationBadge(rejected({ isVineMigrated: true }), likelyHuman)).toEqual({ kind: 'original_vine' });
+  });
+
+  it('describes the video as unverified and checks nothing off', () => {
+    const video = rejected({ videoUrl: divineUrl });
+
+    expect(getVerificationIntroText(video, likelyHuman)).toMatch(/^This video is unverified\./);
+    expect(getVerificationDescription(video, likelyHuman).tone).toBe('muted');
+    expect(getProofChecklist(video).some((item) => item.passed)).toBe(false);
+  });
+});
+
+describe('getProofChecklist', () => {
+  it('checks off the parts of a proof that counts', () => {
+    const passed = getProofChecklist(makeVideo({
+      proofVerdict: 'verified',
+      proofMode: { level: 'verified_mobile', deviceAttestation: 'summary:present', manifest: 'summary:present' },
+    })).filter((item) => item.passed).map((item) => item.label);
+
+    expect(passed).toEqual(['Device attestation', 'Proof manifest']);
   });
 });
 

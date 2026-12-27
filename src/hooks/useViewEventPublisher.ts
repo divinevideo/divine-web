@@ -2,14 +2,18 @@
 // ABOUTME: Tracks video watch time and publishes ephemeral analytics events
 
 import { useCallback } from 'react';
-import { useNostrPublish } from '@/hooks/useNostrPublish';
-import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useAppContext } from '@/hooks/useAppContext';
-import { debugLog } from '@/lib/debug';
-import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/video';
 
-/** Kind 22236 - Ephemeral video view event (NIP-71 extension) */
-export const VIEW_EVENT_KIND = 22236;
+import { useAppContext } from '@/hooks/useAppContext';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { publishQueuedViewEvent } from '@/hooks/useViewEventQueueOwner';
+import { debugLog } from '@/lib/debug';
+import { viewEventPublishQueue } from '@/lib/viewEventQueue';
+import {
+  SHORT_VIDEO_KIND,
+  supportsDivineVideoInteractions,
+  VIEW_EVENT_KIND,
+  type ParsedVideoData,
+} from '@/types/video';
 
 /** Traffic source for video views */
 export type ViewTrafficSource =
@@ -48,7 +52,7 @@ interface UseViewEventPublisherResult {
 export function useViewEventPublisher(): UseViewEventPublisherResult {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const { mutateAsync: publishEvent } = useNostrPublish();
+  const pubkey = user?.pubkey;
 
   const publishViewEvent = useCallback(async ({
     video,
@@ -62,7 +66,7 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
     }
 
     // Check authentication
-    if (!user) {
+    if (!pubkey) {
       debugLog('[ViewEventPublisher] Skipping: user not authenticated');
       return false;
     }
@@ -75,28 +79,30 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
       return false;
     }
 
-    try {
-      // Build the addressable coordinate (a tag)
-      // Format: "34236:author_pubkey:d_tag"
-      const aTag = `${SHORT_VIDEO_KIND}:${video.pubkey}:${video.vineId}`;
+    // Build the addressable coordinate (a tag)
+    // Format: "34236:author_pubkey:d_tag"
+    const aTag = `${SHORT_VIDEO_KIND}:${video.pubkey}:${video.vineId}`;
 
-      // Get relay hint from config
-      const relayHint = config.relayUrl || 'wss://relay.divine.video';
+    // Get relay hint from config
+    const relayHint = config.relayUrl || 'wss://relay.divine.video';
 
-      // Build tags
-      const tags: string[][] = [
-        // Addressable reference (required)
-        ['a', aTag, relayHint],
-        // Event ID reference (required)
-        ['e', video.id, relayHint],
-        // Watched segment (required)
-        ['viewed', startSeconds.toString(), endSeconds.toString()],
-        // Traffic source (optional but recommended)
-        ['source', source],
-        // Client identifier (optional)
-        ['client', CLIENT_ID],
-      ];
+    // Build tags
+    const tags: string[][] = [
+      // Addressable reference (required)
+      ['a', aTag, relayHint],
+      // Event ID reference (required)
+      ['e', video.id, relayHint],
+      // Watched segment (required)
+      ['viewed', startSeconds.toString(), endSeconds.toString()],
+      // Traffic source (optional but recommended)
+      ['source', source],
+      // Client identifier (optional)
+      ['client', CLIENT_ID],
+      // Equal segments can flush together. Each send needs its own relay acknowledgement.
+      ['view_id', crypto.randomUUID()],
+    ];
 
+    return viewEventPublishQueue.enqueue(async (signal) => {
       debugLog('[ViewEventPublisher] Publishing view event', {
         videoId: video.id,
         watchedSeconds: endSeconds - startSeconds,
@@ -104,22 +110,21 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
       });
 
       // Create and publish the ephemeral event
-      await publishEvent({
+      await publishQueuedViewEvent({
         kind: VIEW_EVENT_KIND,
         content: '',
         tags,
+        // Queued events can outlive an account switch; never sign them as someone else.
+        expectedPubkey: pubkey,
+        signal,
       });
 
       debugLog('[ViewEventPublisher] View event published successfully');
-      return true;
-    } catch (error) {
-      debugLog('[ViewEventPublisher] Failed to publish view event:', error);
-      return false;
-    }
-  }, [user, config.relayUrl, publishEvent]);
+    }, pubkey);
+  }, [pubkey, config.relayUrl]);
 
   return {
     publishViewEvent,
-    isAuthenticated: !!user,
+    isAuthenticated: !!pubkey,
   };
 }

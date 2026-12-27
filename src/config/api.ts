@@ -167,12 +167,14 @@ export const API_CONFIG = {
     // Endpoints
     endpoints: {
       videos: '/api/videos',
+      videoById: '/api/videos/{id}',
       videosV2: '/api/v2/videos',
       search: '/api/search',
       searchProfiles: '/api/search/profiles',
       userProfile: '/api/users/{pubkey}',
       userNutzapInfo: '/api/users/{pubkey}/events/10019',
       userVideos: '/api/users/{pubkey}/videos',
+      userCollabs: '/api/users/{pubkey}/collabs',
       userFeed: '/api/users/{pubkey}/feed',
       userSocial: '/api/users/{pubkey}/social',
       userFollowers: '/api/users/{pubkey}/followers',

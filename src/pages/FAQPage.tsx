@@ -133,12 +133,12 @@ export function FAQPage() {
                     <a href="https://wiki.archiveteam.org/index.php/Vine" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                       ArchiveTeam
                     </a>{' '}
-                    preserved many videos through Internet Archive efforts before they disappeared forever.
+                    preserved part of Vine through Internet Archive efforts.
                   </p>
                   <p>
-                    Divine (an independent app with no affiliation to Vine or Twitter/X) has imported these
-                    archived videos, giving them a permanent home on the decentralized web. These videos are
-                    marked with a special badge to indicate they're from the Internet Archive.
+                    Divine (an independent app with no affiliation to Vine or Twitter/X) has restored archived
+                    Vines, giving them a permanent home on the decentralized web. These videos are marked with
+                    a special badge to show they're original Vines.
                   </p>
                 </div>
               </FAQQuestion>
@@ -146,8 +146,8 @@ export function FAQPage() {
               <FAQQuestion value="classic-vines" question="How many archived videos have been restored?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>{' '}
-                    from the preservation work of ArchiveTeam and the Internet Archive. Read more on{' '}
+                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>.
+                    Read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>
@@ -158,8 +158,7 @@ export function FAQPage() {
                     Why isn't every single Vine ever made in the archive?
                   </p>
                   <p>
-                    ArchiveTeam and the Internet Archive rescued a huge share of Vine before the 2017 shutdown,
-                    but not every video ever posted was reachable before the servers went dark.
+                    Not every video ever posted survived long enough to be restored.
                   </p>
 
                   <p className="font-semibold mt-4">
@@ -242,8 +241,8 @@ export function FAQPage() {
               <FAQQuestion value="missing-vine" question="Where is a specific video I'm looking for?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We've finished importing our preserved Vine archive—restoring 125 million classic Vines—but
-                    unfortunately volunteer archivists could only save what was reachable before Vine shut down.
+                    We've finished restoring 125 million classic Vines, but not every Vine ever posted
+                    survived.
                   </p>
                   <p>
                     <strong>Many videos are lost to history.</strong> Some may only exist on Twitter's
@@ -251,8 +250,8 @@ export function FAQPage() {
                     not all content was archived, and much of it disappeared permanently.
                   </p>
                   <p>
-                    If you're looking for a specific video that isn't on Divine, it was likely never
-                    preserved in the public archives. You can read more on{' '}
+                    If you're looking for a specific video that isn't on Divine, it may not have
+                    survived the shutdown, or it may not be part of what we restored. You can read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>
@@ -502,6 +501,38 @@ export function FAQPage() {
                     The username registration system is currently in beta testing. If you're interested in
                     claiming a username@divine.video address, stay tuned for announcements about when
                     registration opens to all users.
+                  </p>
+                </div>
+              </FAQQuestion>
+
+              <FAQQuestion value="divine-confirmation" question="Is Divine Confirmation included if I'm a Divine Supporter?">
+                <div className="text-muted-foreground space-y-2">
+                  <p>
+                    Yes. Divine Confirmation comes with your Supporter membership, monthly or annual, at no extra cost. You don't need to apply, and there's nothing else to buy.
+                  </p>
+                  <p>
+                    Divine Confirmation is a way to show that your Divine profile and your accounts on other platforms belong to the same person. You sign in to the other account, and we check that it's yours. Nothing gets posted.
+                  </p>
+                  <p><strong>How to link an account in the Divine app:</strong></p>
+                  <ol className="list-decimal list-inside space-y-1 ml-4">
+                    <li>Open Settings, then Account, then Verified accounts.</li>
+                    <li>Choose Bluesky, marked One tap. It's the only account you can link by signing in right now.</li>
+                    <li>Enter your Bluesky handle, tap “Continue with Bluesky”, and sign in.</li>
+                    <li>Back in Divine, tap “Link to my Divine account”.</li>
+                  </ol>
+                  <p>
+                    Use the same Divine account you support us with, because your membership belongs to that account. Not a Supporter yet? You can join in the app under Settings, then Account, then Become a supporter.
+                  </p>
+                  <p><strong>Do I need to be a Supporter to link accounts?</strong></p>
+                  <p>
+                    No. Anyone can link an account for free with a proof post: a public post on your other account that contains your Divine public key (npub). Choose a platform in Verified accounts to see your npub and what to post. We're still rolling out Divine Confirmation, so for now signing in to link Bluesky is open to everyone too. When that changes, your Supporter membership covers it.
+                  </p>
+                  <p><strong>What if my membership ends?</strong></p>
+                  <p>
+                    Proof-post links stay free. If you linked Bluesky for free before Divine Confirmation became required, you can keep that link without a subscription for as long as it remains valid. Once Divine Confirmation is required, links you make using it count as verified while you have access through a Supporter membership or a separate Divine Confirmation subscription. If your access ends, an existing link counts again when your access resumes, as long as it is still valid.
+                  </p>
+                  <p>
+                    Supporting Divine doesn't link anything for you, and a Supporter badge isn't identity verification. Divine Confirmation shows that accounts belong together. It doesn't check your legal name.
                   </p>
                 </div>
               </FAQQuestion>

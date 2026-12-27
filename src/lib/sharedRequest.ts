@@ -40,10 +40,8 @@ export function shareRequest<T>(key: string, request: (signal: AbortSignal) => P
     const controller = new AbortController();
     const entry: PendingRequest<T> = {
       controller, consumers: 0, settled: false,
-      promise: Promise.resolve().then(() => {
-        controller.signal.throwIfAborted();
-        return request(controller.signal);
-      }).finally(() => {
+      // Runs even if everyone has left by now: the request sees the aborted signal and cleans up.
+      promise: Promise.resolve().then(() => request(controller.signal)).finally(() => {
         entry.settled = true;
         if (pendingRequests.get(key) === entry) pendingRequests.delete(key);
       }),

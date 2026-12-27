@@ -21,9 +21,9 @@ export interface ZapProviderInfo {
 
 function decodeLnurlBech32(lud06: string): string | null {
   try {
-    const { prefix, words } = bech32.decode(lud06, 2048);
-    if (prefix !== 'lnurl') return null;
-    return new TextDecoder('utf-8', { fatal: true }).decode(bech32.fromWords(words));
+    const decoded = bech32.decodeUnsafe(lud06, 2048);
+    if (!decoded || decoded.prefix !== 'lnurl') return null;
+    return new TextDecoder('utf-8', { fatal: true }).decode(bech32.fromWords(decoded.words));
   } catch {
     return null;
   }

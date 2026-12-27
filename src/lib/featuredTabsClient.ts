@@ -1,5 +1,5 @@
 import { API_CONFIG } from '@/config/api';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { canAttemptFunnelcake } from '@/lib/funnelcakeHealth';
 import { transformFeaturedTabVideosResponse } from '@/lib/featuredTabsTransform';
 import type { FunnelcakeResponse } from '@/types/funnelcake';
 import type { FeaturedTabsResponse, FeaturedTabVideosResponseRaw } from '@/types/featuredTabs';
@@ -17,13 +17,13 @@ function buildUrl(baseUrl: string, endpoint: string, params: Record<string, stri
 }
 
 /**
- * Featured tabs read the shared Funnelcake circuit breaker but never write to
- * it. The breaker is keyed by API host and is what the core feeds — classics,
- * hot, trending, hashtag, profile — use to decide between REST and the relay.
- * Featured is an optional editorial surface with its own last-good grace
- * window, so letting its polls count toward the shared failure threshold would
- * let one non-critical route push every core feed onto the relay. Reading the
- * breaker still keeps featured off a host that is already known to be down.
+ * Featured tabs read the Funnelcake `feeds` circuit breaker but never write to
+ * it. That breaker is keyed by API host and endpoint class and is what the core
+ * feeds — classics, hot, trending — report to. Featured is an optional
+ * editorial surface with its own last-good grace window, so letting its polls
+ * count toward the feeds failure threshold would let one non-critical route
+ * push every core feed onto the relay. Reading the breaker still keeps featured
+ * off a host whose feeds, or the host itself, are already known to be down.
  */
 async function featuredTabsRequest<T>(
   apiUrl: string,
@@ -31,7 +31,7 @@ async function featuredTabsRequest<T>(
   params: Record<string, string | number | undefined>,
   signal?: AbortSignal
 ): Promise<T> {
-  if (!isFunnelcakeAvailable(apiUrl)) {
+  if (!canAttemptFunnelcake(apiUrl, 'feeds')) {
     throw new Error('Funnelcake circuit open');
   }
 

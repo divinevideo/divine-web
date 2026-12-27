@@ -14,8 +14,10 @@ import { AnalyticsPageTracker } from "./components/AnalyticsPageTracker";
 import { AnalyticsUserTracker } from "./components/AnalyticsUserTracker";
 import { getSubdomainUser } from "./hooks/useSubdomainUser";
 import { useCurrentUser } from "./hooks/useCurrentUser";
+import { useViewEventQueueOwner } from "./hooks/useViewEventQueueOwner";
 import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
+import { SsrVideoHandoffFallback, SsrVideoHandoffWatcher } from "@/components/SsrVideoHandoffFallback";
 
 import Index from "./pages/Index";
 import DiscoveryPage from "./pages/DiscoveryPage";
@@ -133,7 +135,9 @@ function RedirectKeepingQuery({ to }: { to: string }) {
 }
 
 export function AppRouter() {
-  const { user, isAuthPending, isRenewingSession } = useCurrentUser();
+  const account = useCurrentUser();
+  const { user, isAuthPending, isRenewingSession } = account;
+  useViewEventQueueOwner(account);
 
   // Treat sign-in that is still loading (a hosted session resolving, or a saved
   // extension login waiting for the extension) as "still determining auth",
@@ -233,6 +237,7 @@ export function AppRouter() {
 
   return (
     <ChatInviteProvider account={user?.pubkey}><BrowserRouter>
+      <SsrVideoHandoffWatcher />
       <ScrollToTop />
       <PageSeoForRoute />
       {/* AnalyticsUserTracker first: it configures the analytics identity that
@@ -240,7 +245,7 @@ export function AppRouter() {
       <AnalyticsUserTracker />
       <AnalyticsPageTracker />
       <PagePerformanceProvider>
-      <Suspense fallback={null}>
+      <Suspense fallback={<SsrVideoHandoffFallback />}>
       <SentryRoutes>
         {/* Marketing/informational pages - no app layout */}
         {/* /about redirects to about.divine.video via _redirects (301) */}

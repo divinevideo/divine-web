@@ -38,7 +38,7 @@ export function useFunnelcakeProfile(
         : timeoutSignal;
 
       const profile = await fetchUserProfile(getFunnelcakeBaseUrl(), pubkey, combinedSignal);
-      if (!profile) throw new Error('Profile fetch failed');
+      if (!profile) return null;
 
       debugLog(`[useFunnelcakeProfile] Got profile:`, profile.name || profile.display_name);
       return profile;

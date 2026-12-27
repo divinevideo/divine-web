@@ -106,8 +106,8 @@ export function parseVideoListFromEvent(event: NostrEvent): VideoList | null {
     .map(tag => tag[1]!);
 
   const thumbnailEventId =
-    event.tags.find(tag => tag[0] === 'thumbnail')?.[1] ??
-    event.tags.find(tag => tag[0] === 'thumbnail-event')?.[1];
+    (event.tags.find(tag => tag[0] === 'thumbnail')?.[1] ||
+    event.tags.find(tag => tag[0] === 'thumbnail-event')?.[1]) || undefined;
 
   const playOrderTag =
     event.tags.find(tag => tag[0] === 'playorder')?.[1] ??

@@ -1,8 +1,14 @@
+import { useEffect } from "react";
 import { useSeoMeta } from "@unhead/react";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { releaseSsrVideoHandoff } from "@/lib/ssrVideoHandoff";
 
 const NotFound = () => {
+  useEffect(() => {
+    releaseSsrVideoHandoff();
+  }, []);
+
   useSeoMeta({
     title: "404 - Page Not Found",
     description: "The page you are looking for could not be found. Return to the home page to continue browsing.",

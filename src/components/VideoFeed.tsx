@@ -17,6 +17,8 @@ import { useContentModeration } from '@/hooks/useModeration';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useFeedPerformanceInstrumentation } from '@/hooks/useFeedPerformanceInstrumentation';
 import { useProofModeEnrichment } from '@/hooks/useProofModeEnrichment';
+import { dedupeVideos } from '@/lib/funnelcakeTransform';
+import { hasAcceptedProof } from '@/lib/proofVerdict';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import InfiniteScroll from 'react-infinite-scroll-component';
@@ -34,6 +36,7 @@ import type { PopularPeriod, PopularSource } from '@/hooks/useInfiniteVideosFunn
 import { trackEvent } from '@/lib/analytics';
 import { readWatchedVideos } from '@/lib/watchHistory';
 import { videoAddress } from '@/lib/videoAddress';
+import { requiresAgeVerification } from '@/lib/contentWarnings';
 
 type ViewMode = 'feed' | 'grid';
 
@@ -134,22 +137,20 @@ export function VideoFeed({
   }, [dataSource, feedType]);
 
   // Flatten all pages into single array, deduplicating by pubkey:kind:d-tag
-  // (addressable event key per NIP-33, not just event ID)
+  // (addressable event key per NIP-33, not just event ID) while preserving
+  // stricter moderation flags and rejected proof verdicts from later pages.
   const dedupedVideos = useMemo(() => {
     const videos = data?.pages.flatMap(page => page.videos) ?? [];
-    const seen = new Set<string>();
-    return videos.filter(video => {
-      const key = `${video.pubkey}:${video.kind}:${video.vineId || video.id}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return dedupeVideos(videos, video => `${video.pubkey}:${video.kind}:${video.vineId || video.id}`);
   }, [data]);
 
   // Enrich Funnelcake feed videos with ProofMode data via WebSocket
   // Feed videos from REST API don't have event tags, so proofMode is always undefined
   const allVideos = useProofModeEnrichment(dedupedVideos);
-  const navigationIndices = useMemo(() => new Map(allVideos.map((video, index) => [video.id, index])), [allVideos]);
+  const navigationIndices = useMemo(
+    () => new Map(allVideos.map((video, index) => [video.id, video.navigationIndex ?? index])),
+    [allVideos],
+  );
 
   // Filter videos based on mute list and verification status
   const moderationVideos = useMemo(() => {
@@ -171,10 +172,7 @@ export function VideoFeed({
 
       // Filter for verified-only if enabled
       if (verifiedOnly) {
-        return video.proofMode &&
-               (video.proofMode.level === 'verified_mobile' ||
-                video.proofMode.level === 'verified_web' ||
-                video.proofMode.level === 'basic_proof');
+        return hasAcceptedProof(video);
       }
 
       return true;
@@ -602,6 +600,16 @@ export function VideoFeed({
     );
   }
 
+  // Match Fastly edge preview eligibility (`canPreviewFeedVideo`): when top
+  // card(s) carry a content warning or age gate, grant priority to the first
+  // immediately playable clip so it adopts `#divine-ssr-video`.
+  const firstPlayableIndex = Math.max(
+    0,
+    filteredVideos.findIndex(
+      (v) => !requiresAgeVerification(v) && !(v.contentWarnings?.length),
+    ),
+  );
+
   // Feed mode uses full VideoCard components
   return (
     <div
@@ -641,7 +649,7 @@ export function VideoFeed({
                 index={index}
                 navigationIndex={navigationIndices.get(video.id)}
                 mode={mode}
-                isPriority={index === 0}
+                isPriority={index === firstPlayableIndex}
                 skipStatsFetch={dataSource === 'funnelcake' && feedType !== 'profile'}
                 showComments={showCommentsForVideo === video.id}
                 onOpenComments={() => handleOpenComments(video)}

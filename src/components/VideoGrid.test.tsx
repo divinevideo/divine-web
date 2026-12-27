@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { VideoGrid } from './VideoGrid';
@@ -83,6 +83,18 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getAllByText(/^Ep \d+$/).map((badge) => badge.textContent)).toEqual(['Ep 3']);
   });
 
+  it('requests metadata preload for every video thumbnail', () => {
+    renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
+      makeVideo({ id: 'first', thumbnailUrl: undefined }),
+      makeVideo({ id: 'no-image', thumbnailUrl: undefined }),
+      makeVideo({ id: 'video-thumb', thumbnailUrl: 'https://media.divine.video/video-thumb.mp4' }),
+    ]} />);
+
+    expect(screen.getByTestId('video-player-first')).toHaveAttribute('preload', 'metadata');
+    expect(screen.getByTestId('video-player-no-image')).toHaveAttribute('preload', 'metadata');
+    expect(screen.getByTestId('video-thumbnail-video-thumb')).toHaveAttribute('preload', 'metadata');
+  });
+
   it('prioritizes the first accessible profile thumbnail and leaves later images lazy', () => {
     renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
       makeVideo({ id: 'restricted', ageRestricted: true }),
@@ -90,20 +102,22 @@ describe('VideoGrid age-restricted gating', () => {
       makeVideo({ id: 'later' }),
     ]} />);
     expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('loading', 'eager');
+    expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('fetchpriority', 'high');
     expect(screen.getByTestId('video-thumbnail-later')).toHaveAttribute('loading', 'lazy');
+    expect(screen.getByTestId('video-thumbnail-later')).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('video-thumbnail-later')).not.toHaveAttribute('fetchpriority', 'high');
     expect(screen.queryByTestId('video-thumbnail-restricted')).not.toBeInTheDocument();
   });
 
-  it('renders a logged-out gated tile without mounting restricted media elements', () => {
+  it.each(['ageRestricted', 'inheritedAgeRestriction'])('keeps a logged-out %s tile covered without mounting media', flag => {
     renderGrid(
       <VideoGrid
         videos={[
           makeVideo({
             id: 'restricted-video',
             title: 'Constructive criticism',
-            ageRestricted: true,
+            [flag]: true,
           }),
         ]}
       />
@@ -227,6 +241,46 @@ describe('VideoGrid age-restricted gating', () => {
     expect(confirmAdult).not.toHaveBeenCalled();
   });
 
+  it('keeps player actions available after an external poster failure', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    const { usePlayerAgeGate } = await import('@/hooks/useAgeRestrictedPreference');
+    vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+    const clip = makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' });
+    renderGrid(<VideoGrid videos={[clip]} />);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    expect(renderHook(() => usePlayerAgeGate(clip)).result.current.discoveredAgeGate).toBe(false);
+  });
+
+  it.each(['https://media.divine.video:8443', 'http://media.divine.video'])('leaves a poster on %s unsigned', origin => {
+    const getAuthHeader = vi.fn();
+    mockUseAdultVerification.mockReturnValue({ isVerified: true, getAuthHeader });
+    const thumbnailUrl = origin + '/poster.jpg';
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl, ageRestricted: true })]} />);
+    expect(getAuthHeader).not.toHaveBeenCalled();
+  });
+
+  it('keeps a discovered gate across revisions but signs only the refused poster', async () => {
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    vi.mocked(checkMediaAuth).mockResolvedValueOnce({ authorized: false, status: 401 });
+    const clip = makeVideo();
+    const view = renderGrid(<VideoGrid videos={[clip]} />);
+    fireEvent.error(screen.getByTestId('video-thumbnail-video-1'));
+    await screen.findByText('Log in to view');
+    view.rerender(<MemoryRouter><VideoGrid videos={[{ ...clip, id: 'revision' }]} /></MemoryRouter>);
+    expect(screen.getByText('Log in to view')).toBeInTheDocument();
+
+    const getAuthHeader = vi.fn().mockResolvedValue('Nostr grid-auth-header');
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    mockUseAdultVerification.mockReturnValue({ isVerified: true, getAuthHeader });
+    const changed = { ...clip, thumbnailUrl: 'https://media.divine.video/public.jpg' };
+    view.rerender(<MemoryRouter><VideoGrid videos={[changed]} /></MemoryRouter>);
+    expect(getAuthHeader).not.toHaveBeenCalled();
+    expect(screen.getByTestId('video-thumbnail-video-1')).toHaveAttribute('src', changed.thumbnailUrl);
+    view.rerender(<MemoryRouter><VideoGrid videos={[clip]} /></MemoryRouter>);
+    await waitFor(() => expect(getAuthHeader).toHaveBeenCalledWith(clip.thumbnailUrl));
+  });
+
   it('shows the age-restricted gate when a thumbnail media error probes as 401', async () => {
     const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
     (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -272,6 +326,65 @@ describe('VideoGrid age-restricted gating', () => {
 
     expect(screen.getByTestId('video-thumbnail-public-video')).toBeInTheDocument();
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
+  });
+
+  // A card skipped by content-visibility must keep its real square size, so a
+  // remounted grid (Back from a video) restores scroll to the same tile at any column width.
+  it('sizes every skipped grid card as a square from its column width, not a fixed height', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'tile-a' }), makeVideo({ id: 'tile-b' })]} />);
+
+    for (const card of screen.getAllByTestId('video-grid-item')) {
+      expect(card).toHaveClass('[content-visibility:auto]', 'aspect-square');
+      expect(card.className).not.toMatch(/contain-intrinsic-size/);
+    }
+  });
+
+  it('skips rendering an unchanged sibling when another tile is hovered or loses its thumbnail', async () => {
+    const sibling = makeVideo({ id: 'sibling' });
+    const readCount = vi.fn(() => 10);
+    Object.defineProperty(sibling, 'divineViewCount', { get: readCount });
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' }), sibling]} />);
+    expect(readCount).toHaveBeenCalled();
+    readCount.mockClear();
+    fireEvent.mouseEnter(screen.getAllByTestId('video-grid-item')[0]);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    expect(screen.getByTestId('video-player-video-1')).toBeInTheDocument();
+    expect(readCount).not.toHaveBeenCalled();
+  });
+
+  it('plays a failed thumbnail’s fallback on hover and rewinds it on leave', async () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl: 'https://example.com/expired.jpg' })]} />);
+    await act(async () => { fireEvent.error(screen.getByTestId('video-thumbnail-video-1')); });
+    const player = screen.getByTestId<HTMLVideoElement>('video-player-video-1');
+    const play = vi.spyOn(player, 'play').mockResolvedValue(undefined);
+    const pause = vi.spyOn(player, 'pause').mockImplementation(() => {});
+    const tile = screen.getByTestId('video-grid-item');
+    fireEvent.mouseEnter(tile);
+    expect(play).toHaveBeenCalledOnce();
+    player.currentTime = 1;
+    fireEvent.mouseLeave(tile);
+    expect(pause).toHaveBeenCalledOnce();
+    expect(player.currentTime).toBe(0);
+  });
+
+  it('shows a tile’s metadata only while it is hovered, even if its media was covered during the hover', () => {
+    const tileA = makeVideo({ id: 'tile-a', content: 'Tile A caption' });
+    const tileB = makeVideo({ id: 'tile-b', content: 'Tile B caption' });
+    const { rerender } = renderGrid(<VideoGrid videos={[tileA, tileB]} />);
+    const [cardA, cardB] = screen.getAllByTestId('video-grid-item');
+
+    fireEvent.mouseEnter(cardA);
+    expect(screen.getByTestId('metadata-overlay-tile-a')).toBeInTheDocument();
+
+    rerender(<MemoryRouter><VideoGrid videos={[{ ...tileA, contentWarnings: ['flashing-lights'] }, tileB]} /></MemoryRouter>);
+    fireEvent.mouseLeave(cardA);
+    fireEvent.mouseEnter(cardB);
+    rerender(<MemoryRouter><VideoGrid videos={[tileA, tileB]} /></MemoryRouter>);
+
+    expect(screen.queryByTestId('metadata-overlay-tile-a')).not.toBeInTheDocument();
+    expect(screen.getByTestId('metadata-overlay-tile-b')).toBeInTheDocument();
+    fireEvent.mouseLeave(cardB);
+    expect(screen.queryByTestId('metadata-overlay-tile-b')).not.toBeInTheDocument();
   });
 
   it('names a tile’s content warning instead of loading its media, and still links to the video', () => {

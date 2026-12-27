@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ParsedVideoData } from '@/types/video';
 import type { ProofModeData } from '@/types/video';
 import { getProofModeData } from '@/lib/videoParser';
+import { needsProofFromTags } from '@/lib/proofVerdict';
 import { debugLog } from '@/lib/debug';
 
 const BATCH_SIZE = 20;
@@ -19,14 +20,15 @@ const STALE_TIME = 5 * 60 * 1000; // 5 minutes
  * so ProofMode data is always undefined. This hook fetches the full
  * events via WebSocket to extract verification tags.
  *
- * Returns the same videos array with proofMode populated where available.
+ * Returns the same videos array with proofMode populated where available. A
+ * video whose proof the backend rejected keeps no proofMode, whatever its tags say.
  */
 export function useProofModeEnrichment(videos: ParsedVideoData[]): ParsedVideoData[] {
   const { nostr } = useNostr();
 
-  // Find videos that need enrichment (no proofMode and have an ID)
+  // Find videos that need enrichment (no proofMode, not rejected, and have an ID)
   const videosNeedingEnrichment = useMemo(
-    () => videos.filter(v => !v.isVineMigrated && !v.proofMode && v.id).slice(0, BATCH_SIZE),
+    () => videos.filter(v => !v.isVineMigrated && needsProofFromTags(v) && v.id).slice(0, BATCH_SIZE),
     [videos]
   );
 
@@ -71,7 +73,7 @@ export function useProofModeEnrichment(videos: ParsedVideoData[]): ParsedVideoDa
     if (!proofModeMap || proofModeMap.size === 0) return videos;
 
     return videos.map(video => {
-      if (video.proofMode) return video; // Already has data
+      if (!needsProofFromTags(video)) return video; // Already has data, or was rejected
       const proofMode = proofModeMap.get(video.id);
       if (!proofMode) return video;
       return { ...video, proofMode };

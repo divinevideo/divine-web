@@ -5,19 +5,23 @@ import * as Sentry from '@sentry/react';
 import { useEffect } from 'react';
 import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType } from 'react-router-dom';
 
+import { getLightningAddressApiUrl } from '@/config/wallet';
+import { isModuleLoadFailure, getRecoveryOutcome, RECOVERY_PROBE_PATH } from '@/lib/moduleLoadRecovery';
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
   getHttpClientEventFingerprint,
+  getLightningAddressRemovalHttpClientDetails,
   isAllowedProductionSentryHostname,
   shouldDropHandledKeyExportHttpClientEvent,
   shouldDropHandledServiceHttpClientEvent,
   shouldDropKeyExportBreadcrumb,
+  shouldDropLightningAddressRemovalBreadcrumb,
   shouldDropKeyExportReplayEvent,
   shouldDropFunnelcakeHttpClientEvent,
   shouldDropHandledMediaHttpClientEvent,
   shouldDropThirdPartyNip05HttpClientEvent,
 } from '@/lib/sentryHttpClientFilter';
-import { makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
+import { deferModuleReport, makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
 
 export { isAllowedProductionSentryHostname };
 
@@ -248,7 +252,9 @@ export function initializeSentry() {
     return;
   }
   const sendPerformance = isDev || ['divine.video', 'www.divine.video'].includes(window.location.hostname);
+  const recordReplay = isDev && !getLightningAddressApiUrl();
 
+  const lightningRemovalReports = new WeakSet<object>();
   Sentry.init({
     dsn,
     transport: options => makeSentryPerformanceTransport(options, sendPerformance),
@@ -267,7 +273,7 @@ export function initializeSentry() {
     // (DMs, settings, age review) have explicit unmasking policies, and default to
     // masking all text and blocking all media whenever replay is enabled.
     replaysSessionSampleRate: 0, // Don't record normal sessions
-    replaysOnErrorSampleRate: isDev ? 1.0 : 0,
+    replaysOnErrorSampleRate: recordReplay ? 1.0 : 0,
 
     // Integrations
     integrations: [
@@ -277,7 +283,7 @@ export function initializeSentry() {
           return { ...options, name: getPerformanceRoute(options.name ?? window.location.pathname) };
         },
       }),
-      ...(import.meta.env.DEV
+      ...(recordReplay
         ? [
             Sentry.replayIntegration({
               maskAllText: true,
@@ -293,8 +299,10 @@ export function initializeSentry() {
       Sentry.captureConsoleIntegration({ levels: ['error', 'warn'] }),
     ],
 
-    beforeBreadcrumb(breadcrumb) {
+    beforeBreadcrumb(breadcrumb, hint) {
       if (shouldDropKeyExportBreadcrumb(breadcrumb)) return null;
+      if (shouldDropLightningAddressRemovalBreadcrumb(breadcrumb)) return null;
+      if (breadcrumb.category === 'sentry.event' && lightningRemovalReports.has(hint?.event)) return null;
       const data = breadcrumb.data ? { ...breadcrumb.data } : undefined;
       if (data) {
         for (const key of ['url', 'from', 'to']) {
@@ -379,13 +387,39 @@ export function initializeSentry() {
     ],
 
     // Don't send PII
-    beforeSend(event) {
+    beforeSend(event, hint) {
+      // The original import error records the outcome of these handled probes.
+      if (event.request?.method === 'GET'
+        && (event.request.url === RECOVERY_PROBE_PATH || event.request.url === window.location.origin + RECOVERY_PROBE_PATH)
+        && event.exception?.values?.some(value => value.mechanism?.type === 'auto.http.client.fetch')) {
+        return null;
+      }
       if (shouldDropHandledKeyExportHttpClientEvent(event)) {
         return null;
       }
 
       if (shouldDropHandledServiceHttpClientEvent(event)) {
         return null;
+      }
+
+      const removal = getLightningAddressRemovalHttpClientDetails(event);
+      if (removal) {
+        const { request, statusCode } = removal;
+        const report = {
+          type: event.type,
+          event_id: event.event_id,
+          timestamp: event.timestamp,
+          environment: event.environment,
+          release: event.release,
+          platform: event.platform,
+          level: 'error' as const,
+          message: statusCode === null ? 'Lightning address removal failed' : `HTTP Client Error with status code: ${statusCode}`,
+          request,
+          contexts: statusCode === null ? undefined : { response: { status_code: statusCode } },
+          fingerprint: getHttpClientEventFingerprint(event) ?? undefined,
+        };
+        lightningRemovalReports.add(report);
+        return report;
       }
 
       if (shouldDropHandledMediaHttpClientEvent(event)) {
@@ -423,6 +457,10 @@ export function initializeSentry() {
         // Only keep anonymized user ID (pubkey is already pseudonymous)
         delete event.user.email;
         delete event.user.ip_address;
+      }
+      const original = hint?.originalException;
+      if (isModuleLoadFailure(original)) {
+        deferModuleReport(event, getRecoveryOutcome(original));
       }
       return scrubSignInCode(event);
     },

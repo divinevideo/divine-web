@@ -65,11 +65,12 @@ export function useBatchedAuthors(pubkeys: string[]) {
         return {};
       }
 
-      const reportFallback = (reason: string) => {
+      const reportFallback = (reason: string, error?: unknown) => {
         reportFunnelcakeFallback({
           source: 'useBatchedAuthors',
           apiUrl,
           reason,
+          error,
           dedupeKey: `useBatchedAuthors:${uniquePubkeys.join(',')}:${reason}`,
           context: {
             pubkeyCount: uniquePubkeys.length,
@@ -79,7 +80,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
 
       const batchPromise = (async (): Promise<Record<string, AuthorData>> => {
         // Try Funnelcake REST API first (faster than WebSocket)
-        if (isFunnelcakeAvailable(apiUrl)) {
+        if (isFunnelcakeAvailable(apiUrl, 'users')) {
           try {
             debugLog(`[useBatchedAuthors] Using Funnelcake REST API for ${uniquePubkeys.length} authors`);
             const response = await fetchBulkUsers(apiUrl, uniquePubkeys, signal);
@@ -112,7 +113,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
               throw err;
             }
             debugLog(`[useBatchedAuthors] REST API failed, falling back to WebSocket:`, err);
-            reportFallback(err instanceof Error ? err.message : String(err));
+            reportFallback(err instanceof Error ? err.message : String(err), err);
             // Fall through to WebSocket fallback
           }
         } else {

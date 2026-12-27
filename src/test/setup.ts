@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 // blocked every real-crypto round trip in this suite. Re-wrap the output in a
 // same-realm Uint8Array so nostr-tools' signing and NIP-44 paths are testable.
 class TextEncoder extends NodeTextEncoder {
-  encode(input?: string): Uint8Array {
+  encode(input?: string) {
     return Uint8Array.from(super.encode(input));
   }
 }

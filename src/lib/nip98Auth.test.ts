@@ -14,6 +14,25 @@ function decodeHeader(header: string) {
 }
 
 describe('createNip98AuthHeader', () => {
+  it('does not log the route when signing a DELETE request', async () => {
+    const signer = {
+      signEvent: vi.fn(async (event) => ({
+        ...event,
+        pubkey: TEST_PUBKEY,
+        id: TEST_ID,
+        sig: TEST_SIG,
+      })),
+    } as unknown as NostrSigner;
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const url = 'https://names.example/api/lightning/wallet';
+      await expect(createNip98AuthHeader(signer, url, 'DELETE')).resolves.toBeTruthy();
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('omits the payload tag for GET requests without a body', async () => {
     const signer = {
       signEvent: vi.fn(async (event) => ({

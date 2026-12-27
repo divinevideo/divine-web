@@ -39,11 +39,12 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
         debugLog(`[useProfileStats] Classic Viner detected with ${originalLoopCount} original loops`);
       }
 
-      const reportFallback = (reason: string) => {
+      const reportFallback = (reason: string, error?: unknown) => {
         reportFunnelcakeFallback({
           source: 'useProfileStats',
           apiUrl,
           reason,
+          error,
           dedupeKey: `useProfileStats:${pubkey}:${reason}`,
           context: {
             pubkey,
@@ -54,14 +55,17 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
       };
 
       // Try Funnelcake REST API first (much faster than WebSocket)
-      if (isFunnelcakeAvailable(apiUrl)) {
+      if (isFunnelcakeAvailable(apiUrl, 'users')) {
         try {
           debugLog(`[useProfileStats] Using Funnelcake REST API for ${pubkey}`);
 
-          // Fetch profile and loop stats in parallel
+          // Fetch profile and loop stats in parallel. Loop stats come from the
+          // leaderboard, which answers to the feeds breaker.
           const [profile, loopStats] = await Promise.all([
             fetchUserProfile(apiUrl, pubkey, signal),
-            fetchUserLoopStats(apiUrl, pubkey, signal),
+            isFunnelcakeAvailable(apiUrl, 'feeds')
+              ? fetchUserLoopStats(apiUrl, pubkey, signal)
+              : Promise.resolve(null),
           ]);
 
           if (profile) {
@@ -90,7 +94,10 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
             return stats;
           }
 
-          reportFallback('REST returned no profile');
+          // HTTP 404. Funnelcake itself answers 200 with `profile: null` for a
+          // pubkey it has no profile for, so that case returned above.
+          // Check WebSocket without reporting a Sentry warning (#823).
+          debugLog(`[useProfileStats] REST returned 404 (no profile) for ${pubkey}, checking WebSocket`);
         } catch (err) {
           // Cancelled queries are not failures — surface the abort to
           // React Query without reporting or falling back (#459)
@@ -98,7 +105,7 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
             throw err;
           }
           debugLog(`[useProfileStats] REST API failed, falling back to WebSocket:`, err);
-          reportFallback(err instanceof Error ? err.message : String(err));
+          reportFallback(err instanceof Error ? err.message : String(err), err);
           // Fall through to WebSocket fallback
         }
       } else {

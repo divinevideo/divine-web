@@ -2,7 +2,7 @@
 // ABOUTME: Verifies JWT-based window.nostr hook behavior and lifecycle
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useWindowNostrJWT } from './useWindowNostrJWT';
 import { removeWindowNostr } from '@/lib/bunkerToWindowNostr';
 
@@ -161,6 +161,38 @@ describe('useWindowNostrJWT', () => {
 
     unmount();
 
+    expect(window.nostr).toBeUndefined();
+  });
+
+  it.each(['success', 'failure'])('ignores late %s from the previous account', async outcome => {
+    let settle!: () => void;
+    const pending = new Promise<string>((resolve, reject) => {
+      settle = () => outcome === 'success' ? resolve('b'.repeat(64)) : reject(new Error('stale'));
+    });
+    mockDivineJWTSigner.mockImplementationOnce(() => ({ getPublicKey: () => pending }));
+    const { result, rerender } = renderHook(({ token }) => useWindowNostrJWT({ token }), {
+      initialProps: { token: 'previous' },
+    });
+    rerender({ token: 'current' });
+    await waitFor(() => expect(result.current.isInjected).toBe(true));
+    const signer = result.current.signer;
+    const injected = window.nostr;
+    await act(async () => { settle(); });
+    expect(result.current.signer).toBe(signer);
+    expect(window.nostr).toBe(injected);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('ignores a delayed key lookup after logout', async () => {
+    let finish!: (key: string) => void;
+    const pending = new Promise<string>(resolve => { finish = resolve; });
+    mockDivineJWTSigner.mockImplementationOnce(() => ({ getPublicKey: () => pending }));
+    const { result, rerender } = renderHook(({ token }: { token: string | null }) => useWindowNostrJWT({ token }), {
+      initialProps: { token: mockToken as string | null },
+    });
+    rerender({ token: null });
+    await act(async () => { finish('a'.repeat(64)); });
+    expect(result.current.signer).toBeNull();
     expect(window.nostr).toBeUndefined();
   });
 

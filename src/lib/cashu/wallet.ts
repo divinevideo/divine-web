@@ -4,7 +4,8 @@
 import type { NostrEvent, NostrFilter, NostrSigner } from '@nostrify/nostrify';
 
 import { generateWalletPrivkey, walletPubkeyXOnly } from './keys';
-import type { LightningAddressApi, LightningQuote, LightningQuoteRef } from './lightningAddress';
+import { LightningRequestNotWanted } from './lightningAddress';
+import type { LightningAddressApi, LightningQuote, LightningQuoteRef, RegisterOutcome } from './lightningAddress';
 import {
   MintRefusedError,
   isAlreadySpentRefusal,
@@ -51,6 +52,7 @@ import {
 } from './walletStore';
 
 const RELAY_TIMEOUT_MS = 8000;
+const AUTOMATIC_CREATION_CANCELLED = Symbol('Automatic wallet creation cancelled');
 const KIND_RELAY_LIST = 10002;
 const NUTZAP_PAGE_SIZE = 100;
 const NUTZAP_MAX_PAGES = 20;
@@ -247,6 +249,22 @@ export interface CashuWalletDeps {
    */
   paused?: () => boolean;
   /**
+   * True once the app has let go of this wallet and will open another when
+   * one is needed: the account signed out, another signed in, or the sign-in
+   * mode changed. Nothing tells a released wallet whether the account may
+   * receive, so it registers no Lightning address and cannot start saving
+   * an automatically created wallet. A write already submitted may finish.
+   */
+  released?: () => boolean;
+  /**
+   * Called when a request to register the Lightning address has ended, with
+   * an answer or without one: the server may now hold a registration. The wallet
+   * never removes one. Whoever removes the registration of an account that may
+   * not have one must do it again after this, because a removal sent while the
+   * request was on its way can have reached the server first.
+   */
+  lightningRegistrationSettled?: () => void;
+  /**
    * The accounts this one has blocked or muted. Nutzaps from them are not collected
    * unasked; they stay claimable, and the person can collect them by hand.
    * Must throw when the list cannot be established: a list that failed to load
@@ -265,6 +283,7 @@ export interface CashuWalletDeps {
    * locked to this wallet's key. Absent means the wallet has no Lightning address.
    */
   lightningAddress?: LightningAddressApi;
+  lightningSyncAllowed?: () => boolean;
   mintUrlOptions?: NormalizeMintUrlOptions;
   now?: () => number;
 }
@@ -565,8 +584,12 @@ export class CashuWallet {
         return;
       }
       try {
-        meta = await this.createWallet(mints);
+        meta = await this.createWallet(mints, true);
       } catch (error) {
+        if (error === AUTOMATIC_CREATION_CANCELLED) {
+          this.setStatus('idle');
+          return;
+        }
         console.warn('[cashu] Wallet could not be created', error);
         this.setStatus('error');
         return;
@@ -765,15 +788,25 @@ export class CashuWallet {
    * Saved before publishing so that whatever happens to the publish, this
    * browser never signs a second, different wallet for the account.
    */
-  private async publishWalletEvent(meta: WalletMeta, deferRelayFailure = false): Promise<void> {
+  private async publishWalletEvent(
+    meta: WalletMeta,
+    { deferRelayFailure = false, automaticCreation = false }: { deferRelayFailure?: boolean; automaticCreation?: boolean } = {},
+  ): Promise<void> {
+    const checkCreationAllowed = () => {
+      if (automaticCreation && this.deps.released?.()) throw AUTOMATIC_CREATION_CANCELLED;
+    };
+    checkCreationAllowed();
     const previous = (await this.readState()).walletEvent;
+    const content = await this.encryptToSelf(encodeWalletContent(meta));
+    checkCreationAllowed();
     const event = await this.deps.signer.signEvent({
       kind: KIND_WALLET,
-      content: await this.encryptToSelf(encodeWalletContent(meta)),
+      content,
       tags: [],
       created_at: Math.max(this.now(), (previous?.created_at ?? 0) + 1),
     });
     await this.update((state) => {
+      checkCreationAllowed();
       state.walletEvent = event;
       state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
     });
@@ -789,9 +822,9 @@ export class CashuWallet {
     }
   }
 
-  private async createWallet(mints: string[]): Promise<WalletMeta> {
+  private async createWallet(mints: string[], automaticCreation = false): Promise<WalletMeta> {
     const meta = { privkey: generateWalletPrivkey(), mints };
-    await this.publishWalletEvent(meta);
+    await this.publishWalletEvent(meta, { automaticCreation });
     return meta;
   }
 
@@ -908,7 +941,7 @@ export class CashuWallet {
       }
 
       const meta = { privkey: current.privkey, mints: Array.from(new Set([...current.mints, mint])) };
-      if (!current.mints.includes(mint)) await this.publishWalletEvent(meta, true);
+      if (!current.mints.includes(mint)) await this.publishWalletEvent(meta, { deferRelayFailure: true });
       if (needsMint) {
         await this.finishLoad(meta);
       } else {
@@ -2121,10 +2154,14 @@ export class CashuWallet {
    * The server hands a payer an invoice from one of the wallet's mints, locked
    * to the wallet key, and remembers the quote. Only this wallet can turn a
    * paid quote into ecash. Each run handles a bounded number of pages of the
-   * server's list and the next run resumes after them.
+   * server's list and the next run resumes after them. When an address was
+   * removed during a sync, afterCurrent ensures registration is checked again.
    */
-  syncLightningAddress(): Promise<number> {
-    if (this.paused) return Promise.resolve(0);
+  syncLightningAddress(options: { afterCurrent?: boolean } = {}): Promise<number> {
+    if (this.paused || this.deps.lightningSyncAllowed?.() === false) return Promise.resolve(0);
+    if (options.afterCurrent && this.lightningSync) {
+      return this.lightningSync.catch(() => 0).then(() => this.syncLightningAddress());
+    }
     this.lightningSync ??= this.runLightningSync().finally(() => {
       this.lightningSync = null;
     });
@@ -2382,14 +2419,51 @@ export class CashuWallet {
       }
       if (!fresh.mints.includes(mint)) continue;
 
-      const outcome = await api.register(mint, walletPubkey);
-      // Any other answer is the same for every mint.
-      if (outcome.status !== 'mint-not-allowed') return;
+      const outcome = await this.registerWhileAllowed(api, mint, walletPubkey);
+      // Nothing sent, or an answer that is the same for every mint.
+      if (outcome?.status !== 'mint-not-allowed') return;
     }
     // When the registered mint loses capability and no replacement qualifies,
     // leave teardown to a future conditional DELETE (matching mint/key) rather
     // than sending an unconditional DELETE that could erase another device's
     // concurrent migration to a healthy mint.
+  }
+
+  /** Whether this wallet may still put a Lightning address registration on the server. */
+  private get mayRegister(): boolean {
+    return !this.paused && !this.deps.released?.();
+  }
+
+  /**
+   * Send one registration request, unless the account stops being allowed to
+   * receive first. Resolves null when nothing was sent.
+   */
+  private async registerWhileAllowed(
+    api: LightningAddressApi,
+    mint: string,
+    walletPubkey: string,
+  ): Promise<RegisterOutcome | null> {
+    // The account may have lost the right to receive while the caller's checks
+    // were waiting. Registering now would put back an address that was just
+    // removed for that reason. The same is asked again once the request is signed.
+    if (!this.mayRegister) return null;
+    let sent = true;
+    try {
+      return await api.register(mint, walletPubkey, {
+        pubkey: this.deps.pubkey,
+        stillWanted: () => this.mayRegister,
+      });
+    } catch (error) {
+      if (!(error instanceof LightningRequestNotWanted)) throw error;
+      sent = false;
+      return null;
+    } finally {
+      // A removal sent while this request was on its way can have reached the
+      // server first, leaving this registration behind it. Only the app can
+      // remove it: it holds the current signer and knows the account's mark.
+      // A failure is reported too, since it may have come after the request left.
+      if (sent) this.deps.lightningRegistrationSettled?.();
+    }
   }
 
   private async collectLightningPayments(

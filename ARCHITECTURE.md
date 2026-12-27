@@ -27,6 +27,37 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+If the full page fails while offline, that same recovery runs on reconnect
+only while the failed page is still open. Dialogs never schedule a later reload.
+The offline page disables reload controls and checks the same-origin app
+manifest on reconnect, up to three times, two and then four seconds
+apart. Checks cut short by another disconnect resume on the next reconnect,
+and three failed checks in total leave manual retry available without
+spending the automatic attempt. Forward preserves this limit for the same failed import.
+Going Back to another URL clears the failed page and remounts the router
+without reloading. Going Forward to the same rejection reuses the pending
+Sentry report. Analytics records the failure once under the original account
+and consent, before any wait for reconnect. React can log the error
+before the boundary catches it, so the transport holds the scrubbed event
+until the boundary decides how to recover. This lets the SDK finish a
+background flush while offline. After a network failure or a 5xx response,
+the transport retries the envelope once if another online event arrives
+within ten minutes. A reconnect during the original send also counts.
+Both sends respect Sentry’s backoff and share a deadline ten minutes
+after the boundary decides the recovery outcome.
+Each send refreshes the envelope send time and keeps the original event
+timestamp so offline time is not counted as device clock skew.
+Handled manifest probes use a dedicated query parameter so only the
+original import error reports the outcome. Delivery is best effort within
+the original document. A successful reconnect can trigger a reload before
+a Sentry backoff expires or a retry runs. Reloading or closing the page
+discards the pending report. Recovery never waits for telemetry.
+Try again waits while offline and requests a fresh page when online
+because React remembers the rejected import. Other errors still reset the component tree in place.
+Only a failure that reaches a boundary reloads the page. Background prefetches
+and code that handles a failed `import()` itself do not, because a reload would
+discard what the person is typing; that is why there is no global
+`vite:preloadError` listener.
 Lazily loaded video card dialogs show a loading dialog while their chunks
 arrive. Their error boundaries run the same recovery and offer a dismissible
 reload prompt if the dialog cannot open. The fullscreen feed's error boundary
@@ -88,7 +119,19 @@ A hosted session renewing its token is pending too, for the account already on
 screen, and also sets `isRenewingSession`; the routes keep the page mounted
 through that so it keeps what it holds. A new token counts as a renewal only
 when it names the same account as the last one (the audience of keycast's UCAN
-access token). The extension check
+access token). An expired hosted session is kept, so the account's minor status
+still fails closed (a "not protected" answer stops counting once the token
+expires), but its token is no longer sent: the status check and the hosted signer
+both stop until a renewal brings a new one. The hosted signer checks the token
+before every RPC request, including retries after a rate limit. One timeout
+covers the whole RPC, including backoff and reading the response. A stale
+lookup cannot install a signer after logout or an account switch.
+While that renewal runs, the account stays pending; only when it fails, or takes over ten seconds, does the page act
+signed out or use another saved login. A refresh token the login server refuses
+is forgotten, and one that could not be checked is kept and tried again, after a
+minute at first and at most ten. Tabs renew one after another where the browser
+has Web Locks, because a refresh token works once; a tab kept waiting for ten
+seconds goes ahead. The extension check
 (`useNip07Availability`) is shared by the whole app and looks again on focus, on
 tab switch, and when a component mounts, so a slow extension still signs the
 page in. It ignores the app's own hosted signer, which is also installed as
@@ -104,6 +147,12 @@ handle surfaces deliberately keep their separate `name`-only fallback.
 pause. A paused active video stays paused through overlays, rerenders, and mute
 changes; moving another video into the active position clears the pause so feed
 autoplay resumes when the user scrolls back.
+
+Per-video view and loop counters respect host and video cooldowns without claiming
+a recovery probe or changing circuit health. When the circuit breaker counts a failed
+core read, its breadcrumb records the configured operation name, failure category
+and elapsed milliseconds. Dynamic identifiers and query values stay out of the
+operation name.
 
 ### Notifications
 
@@ -167,8 +216,8 @@ The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
 The sidebar recovered-Vines count links to `/archive`, a dedicated page documenting
-the completed restoration of 125 million classic Vines preserved by ArchiveTeam and
-the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
+the completed restoration of 125 million classic Vines. The legacy
+`/discovery/classics/restored` feed remains behind
 `VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
 restorations" links in the sidebar and Classics tab have been removed now that
 importing has stopped. The archive publisher ranks the last completed import hour
@@ -290,7 +339,119 @@ renders, instead of looping at 6.3 seconds. `VideoPage` rejects a REST answer
 by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
-resolves by event id or `d` tag. The mobile app accepts the same coordinate as
+resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
+API can also return a current kind 34236 revision by the old event’s author,
+kind and `d` tag. Only non-archive revisions with a tagged HTTPS video source
+qualify. Caption links and image fields cannot establish a match. Feed, relay
+and direct results contribute moderation flags to the query cache by full
+video address, even before the requested address is known. Regular events
+use the event ID. These flags follow the same identity across ordinary video
+routes until cache eviction.
+Only the direct bare-ID lookup may substitute a revision. A cached navigation
+row waits for that initial lookup. A 410 from the profile list does not
+remove a video. A profile fallback
+can recover a matching ID or d tag beyond the navigation window until a 410
+has been recorded. It cannot clear that removal. Before displaying a replacement, check the
+raw or wrapped event at `/api/event/{id}` and retain the original warnings,
+including warnings that still apply after age verification. On a 404, ask
+the Divine video relay for the exact ID unless the viewer disabled it.
+Retry a skipped relay check on the next visit. Viewer gates discovered by the
+player or grid follow the address and update inline and fullscreen controls
+during playback. Only addressable kinds share new discoveries across event IDs.
+Older regular-event tag entries stay gated until a player can check that
+individual event. Only contact Divine media for this check and leave the
+gate in place on uncertain results. A public HLS manifest does not establish
+that its segments are public. This includes fallback playlists derived from
+the primary media URL. A probe redirected to another origin leaves
+the decision unchanged. Store decisions by event ID.
+A checked exact event takes precedence over a tag-only match. A profile
+fallback can add restrictions without displacing a previously checked
+source. When the profile is the only source, a refresh can update its URL.
+Keep archive metadata from an exact list row. If a direct lookup omits the proof verdict, keep a verified verdict only for the same event and unchanged playable sources. Conflicting hash declarations block proof reuse even when the filename resembles a hash. An incomplete refresh of
+the same event or a newer revision at
+the same address can add warnings without replacing checked media.
+When a checked event leaves the source window, an exact Play all link
+can still open a single-clip queue. On a shared bare-ID Play all link, the
+event anchor follows the selected clip even when the path still names the
+first video. Share the selected row’s position before deduplication to load
+its neighbours. Featured, Classics and For You links use the page number and raw
+slot within the page so an opaque cursor can be replayed within the five-page
+limit. Cache recommendations by viewer. Retain the original page position on
+grid and feed links even when the visible list has fewer rows.
+Popular and Category links lack the original feed settings. Play the
+selected clip alone instead of attaching unrelated relay results.
+Check that selected event before restoring the queue. Keep its declared MP4
+mirrors and retain checked sources across a temporary miss. A direct 410
+still removes the clip. Reload
+the relay feed for neighbours when a shared compilation opens cold. A verified revision takes precedence over a stale feed match. The replaced
+row still contributes warnings. A player can retry with authentication
+after verification only for the refused event and source combination.
+Playback refusals do not turn on poster authentication. Protected posters
+and GIFs use the same HTTPS origin check as video playback. A failed
+public GIF can trigger a check and one authenticated load after verification.
+Defer GIF loading and signing until the same preparation threshold as video.
+Route previews and the shared feed prefetcher respect pending legacy gates.
+An exact event without its address can still restrict the same feed or
+relay event. Never authorize a media request from that partial response.
+Inline and fullscreen downloads share [downloadVideo](./src/lib/downloadVideo.ts).
+Playback verification does not grant a download. Omit credentials and save only complete public
+media files with a recognized response type. A generic file type is
+inconclusive even when the request URL ends in a video extension.
+Keep a validated series coordinate from the same event when a detail
+response omits it. Use its text-track tag when no caption field is projected. With hls.js a verified
+viewer gets one automatic authenticated retry after a refused unsigned
+Divine manifest. Native HLS cannot attach these headers. A refusal records
+the viewer gate in either player layout, even for a verified viewer, only
+when the final response after redirects belongs to Divine media. Other hosts can retry
+without setting an age gate. The hls.js loader checks the HTTPS media
+origin separately for each request. Progressive retries resume at the refused
+URL and check the same origin before authentication. A restored exact
+event uses its direct media URLs and keeps captions, engagement totals
+and stricter warnings from its original slot. A failed external thumbnail
+does not record a viewer gate.
+An exact row without usable media contributes warnings only. A cached
+removal is checked again on revisit. Fullscreen hides the tap layer
+and stickers while Retry is visible so the action takes pointer input.
+A matching cached feed slot keeps its neighbours when replaced. Play all
+keeps checked rows on the detail queue. The original event anchor follows
+its verified revision in history, autoplay and compilation shares. The
+player still uses the current event ID. When the original leaves the feed,
+reuse the replacement slot or open just the checked clip. Other anchors
+remain exact. With only a relay
+result and no direct restrictions, Play all uses the paginated source. Removal
+releases the registered fullscreen queue and closes the replacement.
+Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
+suppresses the stale event and its relay fallback through later misses
+until an authoritative match or verified revision restores playback.
+Only an original at the same address permits substitution. Otherwise a miss or conflict keeps
+the exact relay fallback, including an ID query when an ordinary feed or
+people list misses the clip. Cached relay rows wait for a confirmed target
+but still contribute stricter flags. An empty relay response never authorizes
+a replacement.
+A temporary failure skips automatic retries and offers manual retry when no exact clip loads.
+If verification fails, a matching relay clip still inherits the current flags.
+A restriction from another revision keeps the adult viewer gate in place
+without enabling authenticated requests for the replacement’s media.
+The grid, player, series thumbnails and prefetch checks respect that gate.
+Remember media authentication only for matching event IDs and media
+sources, including the HLS manifest, fallback URLs, poster and text track.
+Inline and fullscreen reveals apply to the same event and warning set.
+A newly discovered warning covers the player again. Covered players block
+downloads and subtitle loads. Changed media sources remount the player
+so it cannot reuse authentication state from an earlier source.
+Fastly and Cloudflare omit media from HTML, previews and
+embeds for bare hex responses matching neither the event ID nor the d tag.
+Those embeds show a Watch on Divine link to the player that checks the
+original. They never autoplay a replacement or expose its metadata.
+Fastly uses a new cache key for bare hex video pages so older cached HTML
+cannot autoplay before the removal and viewer checks. A revision
+without a matching feed row opens on its own, even if fallback rows for a
+removed featured tab are cached. Feed rows,
+relay results, named authors, exact references and pinned archive clips
+keep their existing playback matching rules.
+Exact event redirects and re-shares preserve the event ID and admitted relay
+hints. If a hint exceeds the NIP-19 byte limit, a note link carries the
+hints in its query string. The mobile app accepts the same coordinate as
 a `/video/:id` route id. The Cloudflare function skips its per-video metadata
 lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
 the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to
@@ -303,6 +464,16 @@ author or kind hint the `nevent` carries. It does not
 scan the author's videos as `VideoPage` does, so when another account's video
 answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
 the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.
+Links of the older form `/video/<id>?author=<hex>` are held to that author on
+both edges and in the app: the video the API returns for the event ID or `d`
+tag is used only when the named author published it. Otherwise Fastly sends
+social crawlers the "Video on Divine" card and browsers and search crawlers the
+SPA shell, Cloudflare serves the shell, and `/embed/<id>?author=<hex>` is a 404.
+Fastly caches these pages under their own key, apart from the plain
+`/video/<id>` page. Cloudflare
+omits the oEmbed alternate for author-held links because the oEmbed API cannot
+hold the lookup to an author. Any other `author` value is ignored, as is the
+parameter on `/v/` and on routes that already name their author.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
@@ -385,6 +556,15 @@ identifiable by the `x-divine-edge: template` response header — and that shell
 boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
 `/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
+On the apex and creator subdomains, `GET /api/auth/time` returns an uncached
+edge timestamp in milliseconds. Notification, account status and supporter
+reads share this time for up to five minutes when signing NIP-98 requests.
+The same sample timestamps the POST that marks notifications read and the
+PATCH that changes supporter recognition. Other writes use device time.
+A device clock change or sleep that separates wall time from elapsed time
+invalidates the sample. If the clock request fails, or its answer is more than
+an hour from device time, signing uses device time.
+
 Feed HTML is cached by path so the homepage and discovery pages keep
 their own titles and canonical URLs (`/` and `/discovery/classics` inject the
 classics feed matching the anonymous default without redirecting `/`, while
@@ -407,11 +587,49 @@ once scrolled past (or if pre-burn data is absent). Stale KV entries are served 
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
+Whether a video's proof counts is decided once, in
+[`src/lib/proofVerdict.ts`](./src/lib/proofVerdict.ts): the backend's verdict outranks the
+video's tags, and the transform, relay enrichment, badge, details dialog, and verified-only
+filter all read that decision.
+Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mirror the
+real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
+Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
+`max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
+and direct `/video/:id` routes except bare 64-hex IDs, the edge renders an instant autoplaying
+`#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
+aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
+`#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
+`HTMLVideoElement` outside `#root` at its captured viewport box (muted while parked, using
+`moveBefore` when available) and holds it across lazy route downloads via `AppRouter` and
+`AppLayout`'s nested `Suspense` fallbacks so [`VideoPlayer`](./src/components/VideoPlayer.tsx)
+adopts the exact playing DOM element without reloading `src`, losing buffered frames, or re-muting
+a viewer who already unmuted.
+[`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
+single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
+eligible `/video/:id` loads so `VideoCard` mounts while revalidating in the background.
+Bare 64-hex links defer both the poster and video in the browser body until the
+client checks the current record. Strict `/v/` archive lookups with
+`distinguishNotFound` also withhold playback until client verification completes. Unclaimed parked videos are paused and disposed immediately
+when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
+non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
-preview bots continue to receive compact OG responses, with the hot route's own
-canonical URL. When the hot route's feed page can't render, search crawlers get
-its OG response too, rather than the SPA shell's homepage metadata.
+`/discovery/classics`, `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD),
+`/category`, `/category/:name`, `/profile/:npub` and `/@username`; social link
+preview bots continue to receive compact OG responses, with the discovery routes'
+own canonical URLs. `/discovery` gives search crawlers the Classics page and its
+canonical URL, because the app sends visitors there. When a discovery feed,
+category or creator page can't render, search crawlers get its OG response too,
+rather than the SPA shell's homepage metadata.
+Category pages live in KV for 30 minutes, and an empty or failed result for five,
+so crawlers do not keep repeating a failing query. Only names that
+`/api/categories` lists reach the video query. That query asks for
+`include=sticker_tags`, because category rows carry content warnings only then.
+Creator pages are not kept in KV, so removed profiles and videos drop out when
+the edge copy expires. Their canonical URL is
+the creator's own subdomain when `divine-names` ties that name to the same
+pubkey, and `/profile/:npub` otherwise. Creators with no public videos, and
+accounts with a vanish request, are `noindex`. Browsers still get the SPA shell
+on category and `/profile/` routes.
 When edge video page rendering returns no page at an original Vine URL (for
 example, if the asset index or upstream lookup fails), search crawlers fall back
 to its compact preview card with the `/v/` canonical URL.
@@ -419,25 +637,57 @@ On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that
 its rendition is ready.
-The feed player and its prefetch try the faststart 480p MP4 first for migrated
-Vine archive clips (720p for modern Divine uploads), falling back to the
-original blob and remembering unavailable renditions for ten minutes.
+The feed player and its prefetch never derive a rendition or HLS playlist from
+a blob hash alone: they play the original blob unless the video's metadata
+advertises a progressive rendition or the Bunny playback lookup approves one.
+In that case they try the faststart 480p MP4 first for migrated Vine archive
+clips (720p for modern Divine uploads), falling back to the original blob and
+remembering unavailable renditions for ten minutes. A priority player that
+adopts the edge-rendered video keeps the rendition the edge chose. A long video
+streams HLS only when its metadata advertises a playlist.
+An HLS playlist the media server refuses with a 422 cannot be made, so players
+skip it for ten minutes too, unless the video has no other source or an approved
+CDN mirror of the playlist can play instead. When the MP4 fails, a video card
+still offers the stream while that mirror lookup is pending. The cache is
+checked when preparing media. A child playlist or segment error from hls.js
+does not mark the main playlist as unavailable. Any other playlist failure falls
+back to the MP4 without being remembered, except an age-check refusal (401 or
+403), which shows the age gate, and a failing CDN mirror, which falls back to
+the canonical playlist first. The browser's built-in HLS player falls back on
+its first error. hls.js falls back when it reports a fatal error and can
+recover from nonfatal ones. A media error while hls.js is attached moves to
+the next MP4 URL and retries the stream. On the last URL, an element error
+gets one second to recover or receive a fatal callback before the player
+tries the MP4. Protected media gets three seconds so the authorization
+check can return an age refusal. If the stream is the primary URL,
+progressive alternatives are tried directly. A video with only the stream
+shows its playback error instead: at the built-in player's first error, when
+the hls.js deadline runs out, or after a fatal hls.js error in a browser that
+cannot play HLS itself.
+`checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
+media itself (401, 403, 404, 410, 422) for ten minutes, and every other answer,
+including successes and server errors, for one, so an age gate behind them is
+soon noticed. Network errors are not kept.
 The feed warms upcoming progressive videos one request at a time once its active
 player has started, paused, or reached a playback error or age gate. The warmer
 tracks the active playback ID so inline and fullscreen players cannot release each
 other’s requests. Clips that start with HLS only receive an image hint. Video
-warming stops during buffering and respects Save-Data.
+warming stops during buffering and respects Save-Data. When a canonical MP4
+or original returns 404 or 410, the warmer skips that exact URL for up to ten
+minutes, retaining at most 40 misses. A preload miss never changes playback
+order. The rendition may be ready by the time the viewer reaches the card.
 Fullscreen mounts only the active clip and its immediate neighbors and
 defers media setup for neighbors until they first become active. With Auto-play
 on, the next clip buffers early so the advance is instant: in fullscreen once
 the active clip has loaded or started, and in the video page's scrolling feed
 as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
-`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
-from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.
-On Fastly, the homepage and hot-route copy comes from
+`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles and
+descriptions come from `src/lib/discoveryMeta.ts`, which Cloudflare's function
+and Fastly's crawler responses and feed template share.
+On Fastly, the homepage copy comes from
 [`compute-js/src/siteCopy.js`](./compute-js/src/siteCopy.js), which the feed
-templates, the shell defaults, and the crawler responses in
+templates, the shell defaults, and the apex crawler response in
 `compute-js/src/crawlerHandlers.js` share. The SPA fallback `index.html` repeats
 it, and Cloudflare's `functions/[[path]].ts` uses `getDefaultPageMeta` in
 `src/lib/serverSocialMeta.ts` for the homepage and generic fallback; tests keep
@@ -449,13 +699,17 @@ five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
 divine-router sends the apex and every vanity subdomain to this worker under
 one backend `Host`, passing the visitor's host in `X-Original-Host` and
-`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
-adds both headers to `Vary` on every response
+`X-Forwarded-Host`. `/sw.js`, `/api/auth/time`, `/api/report` and
+`/api/auth/persist-cookie` are answered before the subdomain branch, so they
+work the same on every host. The subdomain branch then answers every other
+path, so `index.js` adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
 never serves it at `/` on the apex. `.well-known` misses on any host and
-errors that escape a handler get the same `no-store` 404 or 500.
+errors that escape a handler get the same `no-store` 404 or 500. So does a
+missing file under `/assets/`, which must never fall back to the app's HTML: a
+tab left open across a deploy would load that HTML as a script.
 `compute-js/src/index.test.js` sends
 requests through the worker entry point to pin both rules.
 Templates with distinct crawler responses vary by host, user agent and the
@@ -618,7 +872,8 @@ ESLint 9 with TypeScript, React Hooks, HTML, and three custom rules in
 
 Unit tests use Vitest with `@testing-library/react` on jsdom. Setup lives in
 [`src/test/setup.ts`](./src/test/setup.ts), and [`vite.config.ts`](./vite.config.ts)
-declares the root Vitest project. Tests colocate with source as
+declares the root Vitest project. Test setup copies Node TextEncoder output
+into a same-realm Uint8Array for real cryptographic round trips. Tests colocate with source as
 `*.test.ts` or `*.test.tsx`. Visual regression uses Playwright with snapshot
 assertions via `npm run test:visual`. The CI gate runs `npm run test`, which
 executes type-check, lint, unit tests, then build.
@@ -645,13 +900,16 @@ sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
 engine, the Cashu library and the zap button are not in the production build,
 and no wallet code loads at startup: the wallet panel and the zap dialog are
 emitted as their own chunks, which nothing requests. Keep it that way. The
-account menu loads the panel with `lazy()`, and video cards take their zap
-target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
-holds no Lightning or network code.
+account menu loads the panel with `lazy()` and, for a signed-in user, fetches
+its code once the page is idle. The desktop sidebar's wallet entry
+([`src/components/SidebarWalletEntry.tsx`](./src/components/SidebarWalletEntry.tsx))
+fetches it on the first click if that has not happened yet, and video cards
+take their zap target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts),
+which holds no Lightning or network code.
 
 | Build variable | Effect |
 |---|---|
-| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
+| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu, a wallet entry in the desktop sidebar's navigation, and the zap button on video cards. |
 | `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, a hosted account gets a wallet with these mints at sign-in, but only once every relay that might hold a wallet for it has answered that it holds none (see below); otherwise, and for any other account, the first mint is prefilled in the add-mint form. |
 | `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
 | `VITE_CASHU_LIGHTNING_ADDRESS_API` | Origin of the name server's Lightning address API, over https (or loopback http in Vite dev). Unset by default, and then the wallet never contacts that server. When set, a loaded wallet registers its key there and collects what was paid to the account's Lightning address. Keep unset for real funds until `divine-name-server` enables Lightning addresses and adds conditional registration writes (`PUT`/`DELETE` preconditions). |
@@ -698,7 +956,9 @@ holds no Lightning or network code.
   invoice is not paid twice. The invoice a creator's Lightning service returns
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
-  wallet is given that amount as a ceiling.
+  wallet is given that amount as a ceiling. LNURL bech32 addresses must have a
+  valid checksum, the LNURL prefix, and at most 2048 characters before an
+  HTTPS metadata lookup.
 - [`src/hooks/useVideoZaps.ts`](./src/hooks/useVideoZaps.ts) and
   [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
   keyset-paginated raw kind-9321 and kind-9735 receipts from
@@ -738,10 +998,15 @@ holds no Lightning or network code.
   build drops it from the zap dialog's chunk. The build still emits the `mint`
   and `cashu-ts` chunks for the wallet's own lazy import.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
-  is the client for the name server's Lightning address API (4 endpoints:
-  `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
+  is the client for the name server's Lightning address API (5 endpoints:
+  `GET`/`PUT`/`DELETE /api/lightning/wallet`, `GET /api/lightning/quotes`,
   `POST /api/lightning/quotes/collected`), and
-  `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
+  `CashuWallet.syncLightningAddress()` uses it. For this wallet endpoint the
+  Sentry HTTP integration defers GET 404 and PUT 409 classification to the
+  client. Only the name server's explicit missing registration and inactive
+  username responses are routine. Unexpected answers throw and the wallet
+  reports the failed step through its existing warning.
+  The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
   and lists the quote to the account; it never holds the money. The wallet
   registers only durable mints persisted in kind 17375 (never ephemeral
@@ -783,6 +1048,68 @@ holds no Lightning or network code.
   Extension and bunker accounts are left out for now: every run signs at least
   two requests, and those signers would ask the user to approve each one.
   Nothing shows the address in the app yet.
+- [`src/hooks/useLightningAddressRetraction.ts`](./src/hooks/useLightningAddressRetraction.ts)
+  removes the registration of an account Keycast marks as a minor. The name
+  server also removes registrations and rejects subsequent writes when it
+  receives the mark through its own registry. The web hook covers an account
+  whose hosted session learns of the mark before the name server does. The
+  hook runs at the app root, needs no wallet, and sends one signed `DELETE`
+  when it sees the mark, repeating every two minutes only while that fails.
+  It acts only when the current account is the hosted account the mark
+  belongs to: with an expired hosted session the app falls back to another
+  stored login while the mark is still remembered, and that login's
+  registration must not be touched. The signed request must also match the
+  marked account, and a mark lifted during signing cancels the removal.
+  The hook is the web client's only sender of removal requests. It removes
+  again whenever something changes: the mark, the account, its signer, or a
+  wallet reporting (through
+  [`lightningRegistrationSignal.ts`](./src/lib/cashu/lightningRegistrationSignal.ts))
+  that a registration request for that account was answered or lost. The
+  last case is a registration already on its way when the mark arrived: the
+  removal can reach the server first, and the registration then lands behind
+  it. The wallet does not remove it itself, because the wallet may be out of
+  date by then: the app drops a wallet, without pausing it, when its account
+  signs out or another signs in. A dropped wallet is told so and registers
+  nothing more. A wallet is kept while a sign-in is still being looked up,
+  which is how a zap dialog or wallet panel starts each time it opens under a
+  hosted session, and how a session renewal looks: the account keeps the one
+  wallet, so a restriction that arrives with the renewal pauses it. A
+  registration signed and sent inside the renewal itself, before the renewed
+  session is known, is removed by the hook like any other.
+  The wallet also checks it is not paused before preparing and again after
+  signing a registration request. A registration request whose answer never
+  reaches the browser, or one sent by another client, can still leave a
+  registration until the hook next runs or the name server receives the mark.
+  If the mark is lifted while a
+  removal is on its way, the wallet registers again after a successful or
+  unanswered removal if the same hosted account is still current and allowed
+  to receive. Recovery waits for the same hosted account's wallet to become
+  available without opening a wallet or initiating a standing check of its
+  own. Switching between a manual and hosted login replaces the wallet
+  instance so it uses the current login's wallet creation policy. A hosted
+  session renewal for the same key keeps its wallet. A released instance
+  cannot start saving an automatically created wallet. A wallet write already
+  submitted may finish. When Lightning is
+  configured, changing whether the signer prompts replaces the wallet
+  instance so background work cannot invoke the prompting signer. Resuming
+  a paused hosted wallet queues a fresh registration sync after any sync already running,
+  in case the removal finished while the wallet was paused.
+  If the account context changes while a zap is opening the wallet, the zap
+  stops before falling back to an outside wallet without checking earlier
+  nutzap payments.
+  Sentry drops expected 401 and 429 responses and omits breadcrumbs for the
+  removal request and its error report. Development builds with the
+  Lightning API configured also disable Sentry Replay to prevent the
+  recording from linking to the removal report.
+  Unexpected removal responses retain the HTTP diagnostic without account
+  identifiers or session context.
+  The hook is mounted only where the wallet is switched on
+  (`VITE_CASHU_WALLET_ENABLED`), so switching the web wallet off also stops
+  the removal.
+  It applies to the mark alone: a suspended or banned account keeps its
+  registration, which the server refuses to resolve while the restriction
+  lasts. The web hook takes effect when the account opens the wallet-enabled
+  web app. Name-server enforcement is independent of web usage.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account
@@ -895,9 +1222,23 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   plus the time the server's own answer may lag.
 - **Sending.** `useZaps` checks the account's standing before it tries any way
   of paying, so a restricted account cannot zap through Nostr Wallet Connect,
-  WebLN or a QR invoice either. It asks once more before an outside wallet
-  pays, since only the built-in wallet asks for itself, and a built-in wallet
-  that answers "paused" ends the zap. The zap is marked as in progress before
+  WebLN or a QR invoice either. It asks again just before the built-in wallet
+  sends a nutzap or pays an invoice: fetching the routing or the invoice can
+  take seconds, and the wallet stops by itself only when it is paused, which a
+  new signer or another account signing in does not do. It asks once more
+  before an outside wallet pays. Nostr Wallet Connect asks again right before
+  it sends, because the first payment after a page load has to fetch its
+  wallet tools first. The zap asks again before WebLN when Nostr Wallet Connect
+  was tried and failed, and before it shows the invoice to pay by hand when an
+  outside wallet was tried and failed. A refusal at any of these, or a check
+  that cannot answer, ends the zap, with no other way of paying instead. A
+  built-in wallet that answers "paused" ends the zap too. Each check reads the minor verdict as it is
+  at that moment, not as it was when the zap began. A check made after the zap
+  dialog has unmounted (closing it does not unmount it; the zap button hiding,
+  or leaving the page, does), or after the account or its signer changed (a
+  hosted session renewal replaces the signer), answers that the account could
+  not be checked, so the zap is refused rather than paid on an old verdict. The zap
+  is marked as in progress before
   the first check, so a second tap on that button cannot start a second
   payment. The zap then opens the wallet as it is now; it waits only for a
   wallet's first load, for four seconds at most, and never looks again for a
@@ -984,8 +1325,8 @@ Limits, on web:
   cannot be reached, nobody can zap or open a wallet on web, including people
   it had already cleared, from the first failed check on.
 - The route accepts a signed request dated from 60 seconds in the past to 10
-  seconds in the future, as every signed API route does. A device whose clock
-  is further off than that always fails the check.
+  seconds in the future, as every signed API route does. When signing falls
+  back to device time, a device clock outside that range fails the check.
 - Nothing here knows whether the person being zapped is a minor. That is for
   the servers that publish a creator's Lightning address and receive record.
 - A second tab, or a browser just loaded, that has not yet learned of the
@@ -1093,8 +1434,23 @@ include enabled primary, configured, custom, and profile relays. Author-less
 discovery keeps the existing ranked configured-relay scope, so public-relay
 lists do not enter Trending or membership badges through this change.
 Membership badges share one recent-lists query across video cards.
-Disabled relays are excluded from list reads and writes. Non-list reads retain
-their existing last-resort primary fallback, matching non-list publication.
+Publication routes exclude disabled relays, including equivalent URL spellings.
+List reads also exclude disabled relays. Non-list reads retain their last-resort
+primary fallback.
+Video view events (kind 22236) go to at most one enabled relay. A Divine main
+relay takes priority, followed by the Divine preset and then a custom main
+relay. The publisher checks for an enabled destination before signing and
+the router checks again before sending. Views pass through
+[`src/lib/viewEventQueue.ts`](./src/lib/viewEventQueue.ts), which sends at most
+one every two seconds, keeps the ten newest waiting, pauses when the relay
+throttles, and sends up to five of the newest at once when the page is hidden. `AppRouter`
+drops waiting and in-flight views as soon as a different sign-in starts.
+A same-account token renewal preserves them. Each observation carries a unique
+`view_id` tag so equal segments sent in one burst receive separate relay
+acknowledgements.
+While the relay is disconnected, a view waits for the connection
+([`src/lib/relaySocket.ts`](./src/lib/relaySocket.ts)) instead of going into the socket's
+buffer, which would send every view already given up on at once.
 [`src/lib/cachedNostr.ts`](./src/lib/cachedNostr.ts) checks matching list
 addresses and event IDs for owner-authored kind-5 deletion requests before
 returning list events. Deletion queries target only returned list addresses
@@ -1149,6 +1505,43 @@ requests whose `k` tag targets one of those list kinds. Other writes use
 `{primary} ∪ PROFILE_RELAYS`** so the write set is aligned with the
 read set and a user's populated list on a public relay is not
 clobbered by a web-side write that the web read path would never see.
+
+The viewer's own likes and reposts are read differently, because an empty heart
+shown after a failed read invites a second like.
+[`src/lib/videoUserInteractions.ts`](./src/lib/videoUserInteractions.ts) needs
+the main relay (or, with that turned off, the next enabled one) to
+finish its answer and otherwise reports an error. With no enabled relay,
+interaction reads and like changes stop. Every empty-heart tap checks the
+configured relays before publishing, even when the cached answer says the
+video has no like. A kind 7 reaction with empty
+content counts as a like. The final event reference identifies its target,
+and a video coordinate still matches across edits when there are no competing
+event references. Reactions targeting other kinds are ignored. The router skips
+disabled destinations for reactions and their deletions, which carry a kind 7
+target tag. When a relay sends a full page,
+it reads on until it has the oldest match. The other relays a person configured can
+add likes and deletions to that answer but hold up each of its two reads for at
+most a second. Cancelled reads cannot write partial answers into the cache. Enabled built-in
+relays can fill unused slots within the five-destination limit. The check before
+publishing asks only those extra presets that can receive the reaction. While a
+configured relay is on, feeds don't ask those, so they are not told what is on
+screen; a tap on an empty heart does, just before the like goes out.
+A page-wide read also updates the like in each video's own record. Like writes
+preserve the age of that record so stale reposts can be refreshed. Every like button goes through
+[`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which
+reads first when the state is unknown, publishes nothing if that read fails, and
+allows one change per account and video at a time. Versions of an edited video
+count as one video, by coordinate. For older likes that name only an event ID, a
+coordinate on the cached query lets the button check the original record for as
+long as it remains cached. The button checks those reaction IDs for deletions
+on the relays before restoring a heart.
+After a relay acknowledges a reaction or its deletion, a local cache write failure
+cannot undo it. A rapid relike waits for the next second to avoid recreating
+the deleted event ID.
+[`src/lib/recentLikeActions.ts`](./src/lib/recentLikeActions.ts) keeps likes and
+unlikes made in the tab ahead of relay reads for ten minutes, since the relay
+serves a new event minutes after accepting it. Like counts use signed optimistic
+deltas on top of embedded totals, with the displayed total floored at zero.
 
 ## Moderation Provenance
 
@@ -1278,7 +1671,9 @@ unsupported targets keep their full URLs.
 
 ShortLinkClient bounds HTTP work to two seconds, deduplicates work
 per target, validates the complete mapping and keeps at most 100 successful
-mappings in memory. Timeout, quota, offline and malformed
+mappings in memory. A 503 pauses new requests across the page for 30 seconds.
+Existing mappings stay available and uncached shares use the full URL.
+Timeout, quota, offline and malformed
 responses leave the canonical URL available. No server bearer is present in the
 browser. Unmounting the sharing hook clears pending work and cached mappings.
 
@@ -1375,6 +1770,41 @@ when that read fails. The bell is unavailable if the viewer disables that relay.
 the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
 The creator gets no bell on their own series.
+
+A creator's chosen cover is the series list's `thumbnail` tag holding one of
+the series' own episode addresses (`34236:<creator>:<d-tag>`); the app
+publishes no `image` for it. `getSeriesCoverCoordinate` in
+[`series.ts`](./src/lib/series.ts) accepts only such an address as a choice,
+and [`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws
+the cover from that episode on list cards and the series page, ahead of any
+`image` tag. A series without a chosen cover draws its first episode the same
+way. If it has an `image` tag, that image is drawn in place of the episode's
+thumbnail (`getSeriesCoverListImage`), but as in the app only once the episode
+is found and not covered, since a creator's image may show it. Two places draw
+that `image` without waiting: a series with no episodes of its own, which has no
+cover episode, and the preview in the owner's edit dialog.
+[`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
+from Funnelcake, falling back to the relay on lookup misses or outages. A
+permanently removed or denied episode has no cover. It shows no thumbnail for an
+episode that is age-restricted or carries a content warning, the same rule as
+the episode strip. An episode read from the relay must also receive a public
+media moderation result for its recognized Divine video blob before its cover
+can be drawn, even one with no thumbnail, since it can clear the series' own
+image. A missing hash, an invalid result, or restricted or
+removed media leaves the fallback in place; a moderation check that fails or
+times out fails the lookup, so it is retried and not remembered as a series
+without a cover. A cover lookup reads the shared circuit breaker but never
+writes to it or claims its recovery probe, like the featured tabs, so a card's
+decoration cannot push the core feeds onto the relay. A relay timeout without a
+matching episode is retryable. The hook,
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts), draws nothing while
+a stale episode is being looked up again or after that lookup fails, since the
+cached answer may predate a warning or restriction. The edit dialog
+hides the image URL field when an episode is chosen
+(`getSeriesChosenCoverCoordinate`), keeps the `thumbnail` tag on save and
+drops any stale `image` tag, as the app does; a first episode that merely
+stands in leaves the field in place. Every other list keeps drawing its
+`image` tag.
 
 ## Unwatched Classics
 

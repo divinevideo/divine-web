@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Kijk Divine in je woonkamer — Google TV, Fire TV, LG webOS en meer.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -166,7 +167,7 @@
   },
   "vineBadge": {
     "archived": "Gearchiveerd",
-    "tooltip": "Origineel Vine-archief bewaard via het Internet Archive"
+    "tooltip": "Origineel Vine-archief"
   },
   "videoCard": {
     "ariaHideSubtitles": "Ondertiteling verbergen",
@@ -795,11 +796,11 @@
     "updateAccountButton": "Account bijwerken",
     "linkAccountButton": "Account koppelen",
     "proofInstructions": {
-      "github": "Maak een openbare GitHub Gist met de onderstaande tekst en plak vervolgens de Gist-ID.",
-      "twitter": "Plaats een tweet met de onderstaande tekst en plak vervolgens de Tweet-ID uit de URL.",
-      "mastodon": "Plaats een toot met de onderstaande tekst en plak vervolgens de Post-ID uit de URL.",
+      "github": "Maak een openbare GitHub Gist met de onderstaande tekst en plak vervolgens de link naar de Gist.",
+      "twitter": "Plaats een tweet met de onderstaande tekst en plak vervolgens de link naar de tweet.",
+      "mastodon": "Plaats een toot met de onderstaande tekst en plak vervolgens de link naar de post.",
       "telegram": "Stuur een bericht in een openbaar kanaal/groep met de onderstaande tekst en plak vervolgens het berichtpad (bijv. channelname/123).",
-      "bluesky": "Post op Bluesky met de onderstaande tekst en plak vervolgens de record key (rkey) uit de post-URL.",
+      "bluesky": "Post op Bluesky met de onderstaande tekst en plak vervolgens de link naar de post.",
       "discord": "Plaats een bericht met de onderstaande tekst, klik er dan met de rechtermuisknop op en kies ‘Kopieer berichtenlink’. Een serveruitnodiging kan niet bewijzen van wie een account is. Vul je Discord-gebruikersnaam in — die op je profiel, niet je weergavenaam."
     },
     "toastErrorTitle": "Fout",
@@ -811,6 +812,7 @@
     "youtubeChannelPlaceholder": "@jekanaal",
     "toastInvalidYouTubeChannel": "Vul de @handle van je kanaal in, of de kanaal-ID (UC gevolgd door 22 tekens).",
     "toastCannotDetermineUsername": "Kon de gebruikersnaam niet uit de URL bepalen",
+    "toastProofRejected": "Dat klopt niet. Controleer de link en de accountnaam en probeer het opnieuw.",
     "toastVerifiedTitle": "Geverifieerd!",
     "toastLinkedTitle": "Gekoppeld",
     "toastUpdatedTitle": "Bijgewerkt",
@@ -1004,6 +1006,7 @@
     "searchPrefix": "Zoeken: {{query}}",
     "searchResults": "Zoekresultaten",
     "authorVideos": "Video's van {{name}}",
+    "moreFromCreator": "Meer van {{name}}",
     "featuredVideos": "Uitgelichte video's",
     "featuredTabWrappedDescription": "Dat uitgelichte tabblad is voorbij. Hier is Trending.",
     "featuredNavigationEndedDescription": "Deze video staat er nog, maar zit niet meer in het geladen deel van het tabblad.",
@@ -1562,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1734,9 +1739,9 @@
     "saveError": "We konden je zichtbaarheidskeuze niet opslaan. Probeer het opnieuw.",
     "purchaseInstructions": "Word supporter in de mobiele Divine-app: meld je aan met hetzelfde account en open het supportergedeelte in de instellingen. Al gekocht? Herstel je aankoop daar en controleer je status hier.",
     "getApp": "Download de app om supporter te worden",
-    "verificationPrerequisite": "Word supporter om verificatie aan te vragen",
-    "verificationNext": "Je volgende stap: verificatie",
-    "verificationDetail": "Een supporterlidmaatschap is vereist om verificatie aan te vragen. Het verifieert je identiteit niet en garandeert geen goedkeuring. Je kunt bestaande accounts koppelen om identiteitsbewijzen te delen.",
+    "confirmationTitle": "Divine Confirmation is inbegrepen",
+    "confirmationDetail": "Je Supporter-lidmaatschap omvat Divine Confirmation zonder extra kosten. Ga in de Divine-app naar Instellingen → Account → Geverifieerde accounts om Bluesky te koppelen door in te loggen. Iedereen kan gratis een account koppelen met een bewijsbericht. Tijdens de uitrol van Divine Confirmation kan iedereen Bluesky ook koppelen door in te loggen.",
+    "confirmationGuide": "Een account koppelen",
     "linkAccounts": "Ga naar gekoppelde accounts"
   },
   "secretKeySearchWarning": {

@@ -382,9 +382,9 @@ export function OpenSourcePage() {
           </CardHeader>
           <CardContent>
             <p className="text-muted-foreground">
-              Gratitude to ArchiveTeam and the Internet Archive for preserving the Vines that let us
-              restore 125 million classic videos after Twitter's platform shutdown. Their dedication
-              to digital preservation ensures these creative moments live on.
+              Gratitude to ArchiveTeam and the Internet Archive for preserving part of Vine before
+              Twitter's platform shutdown. Their dedication
+              to digital preservation helps internet culture live on.
             </p>
           </CardContent>
         </Card>

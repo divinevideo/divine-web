@@ -1,4 +1,5 @@
 import { API_CONFIG } from '@/config/api';
+import { getLightningAddressApiUrl } from '@/config/wallet';
 import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 
 type SentryExceptionValue = {
@@ -58,6 +59,7 @@ const OPTIONAL_PREVIEW_PATH_SEGMENT_RE = /\/(?:poster|preview|thumbnail|thumb)(?
 const SUBTITLE_PATH_RE = /(?:\/vtt(?:\/|$)|\.vtt$)/i;
 const HLS_MANIFEST_PATH_RE = /\/hls\/[^/]+\.m3u8$/i;
 const NIP05_WELL_KNOWN_PATH = '/.well-known/nostr.json';
+const LIGHTNING_WALLET_PATH = '/api/lightning/wallet';
 
 /**
  * Returns true only for Divine-owned public production hostnames
@@ -93,7 +95,7 @@ function safeOrigin(url: string): string | null {
   }
 }
 
-function normalizePathname(pathname: string): string {
+export function normalizePathname(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
@@ -249,7 +251,11 @@ function isFunnelcakeHost(parsedUrl: URL): boolean {
     && parsedUrl.pathname.startsWith('/api/');
 }
 
-function normalizeHttpClientPathSegment(segment: string): string {
+/**
+ * Replaces a hash, Nostr identifier or numeric path segment with a placeholder;
+ * any other segment is returned unchanged.
+ */
+export function normalizeHttpClientPathSegment(segment: string): string {
   const hexMatch = segment.match(HEX_64_WITH_EXT_RE);
   if (hexMatch) {
     return hexMatch[1] ? `:sha256${hexMatch[1].toLowerCase()}` : ':sha256';
@@ -374,6 +380,27 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
     return true;
   }
 
+  const method = toSafeString(event.request?.method)?.toUpperCase();
+  if (((method === 'GET' && statusCode === 404) || (method === 'PUT' && statusCode === 409))
+    && hasAutoHttpClientMechanism(event)
+    && parsedUrl.origin === getLightningAddressApiUrl()
+    && parsedUrl.pathname === LIGHTNING_WALLET_PATH
+    && !parsedUrl.search) {
+    return true;
+  }
+
+  // The app removes the Lightning address registration of an account marked
+  // as a minor and tries again every two minutes until the name server takes
+  // it. Two refusals are expected and handled: 401 from a device whose clock
+  // is wrong, and 429. Reported, they could repeat for as long as the tab
+  // stays open. Keep unexpected responses visible for diagnosis.
+  if (
+    isLightningAddressRemoval(parsedUrl, toSafeString(event.request?.method))
+    && (statusCode === 401 || statusCode === 429)
+  ) {
+    return true;
+  }
+
   return false;
 }
 
@@ -413,6 +440,43 @@ export function shouldDropHandledKeyExportHttpClientEvent(event: SentryEventLike
     || statusCode === 429;
 }
 
+/** The request that removes an account's Lightning address registration. */
+function isLightningAddressRemoval(url: URL, method: string | null): boolean {
+  const lightningOrigin = getLightningAddressApiUrl();
+  return !!lightningOrigin
+    && url.origin === lightningOrigin
+    && normalizePathname(url.pathname) === LIGHTNING_WALLET_PATH
+    && method?.toUpperCase() === 'DELETE';
+}
+
+export function getLightningAddressRemovalHttpClientDetails(event: SentryEventLike) {
+  const url = parseHttpClientEventUrl(event);
+  if (!url || !isLightningAddressRemoval(url, toSafeString(event.request?.method))) {
+    return null;
+  }
+  return {
+    request: { url: url.origin + LIGHTNING_WALLET_PATH, method: 'DELETE' },
+    statusCode: extractStatusCode(event),
+  };
+}
+
+/**
+ * Only an account marked as a minor sends the removal, so a breadcrumb for it
+ * says whose session this is on every later event from the tab, each of which
+ * carries the account. Dropped whatever the answer was.
+ */
+export function shouldDropLightningAddressRemovalBreadcrumb(breadcrumb: BreadcrumbLike): boolean {
+  const requestUrl = toSafeString(breadcrumb.data?.url);
+  if (!requestUrl) return false;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(requestUrl);
+  } catch {
+    return false;
+  }
+  return isLightningAddressRemoval(parsedUrl, toSafeString(breadcrumb.data?.method));
+}
+
 export function shouldDropKeyExportBreadcrumb(breadcrumb: BreadcrumbLike): boolean {
   const requestUrl = toSafeString(breadcrumb.data?.url);
   return requestUrl ? isKeyExportUrl(requestUrl) : false;
@@ -442,8 +506,7 @@ export function shouldDropKeyExportReplayEvent(event: ReplayRecordingEventLike):
  * Keep narrow allowlists to avoid hiding actionable production failures:
  * - 401/403 on gated media assets
  * - 404/422 on optional subtitles and preview/poster images
- * - 404 on GET/HEAD HLS manifest probes (falling back to progressive MP4)
- * - 422 on HLS manifest HEAD probes
+ * - 404/422 on GET/HEAD HLS manifest requests (falling back to progressive MP4)
  *
  * Non-HLS HEAD/GET 404s (e.g. post-playback-failure checkMediaAuth probes for
  * missing originals), 416s, and 5xx remain visible and group by normalized path.
@@ -471,11 +534,9 @@ export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): b
     return true;
   }
 
+  // Not every video has an HLS copy (404) or can be converted to one (422).
+  // The player then uses the MP4. A video with only a stream has no MP4, so
+  // its failure is not reported either.
   const method = toSafeString(event.request?.method)?.toUpperCase();
-
-  if (statusCode === 404) {
-    return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
-  }
-
-  return method === 'HEAD' && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
+  return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
 }

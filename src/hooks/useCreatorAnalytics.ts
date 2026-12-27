@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { API_CONFIG } from '@/config/api';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
-import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
+import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import {
   fetchUserProfile,
   fetchCreatorAnalytics,
@@ -27,6 +27,8 @@ const DEFAULT_WINDOW: CreatorAnalyticsWindow = '30d';
  *   1. `GET /api/users/{pubkey}/analytics` (NIP-98) - totals, timeseries, top-N IDs
  *   2. `POST /api/videos/bulk` - metadata for just the top-N IDs (≤10 by default)
  * Plus an unauthenticated profile fetch for the absolute follower count.
+ * Without the metadata or profile, the totals still render with placeholder
+ * top-post rows and zero follower counts.
  *
  * Caller must be authenticated as `pubkey` (the analytics endpoint refuses
  * cross-account access); the dashboard page already gates on that.
@@ -44,38 +46,49 @@ export function useCreatorAnalytics(
       if (!pubkey) throw new Error('No pubkey provided');
       if (!signer) throw new Error('Signer not available - cannot authenticate analytics request');
 
-      if (!isFunnelcakeAvailable(apiUrl)) {
-        throw new Error('Funnelcake API is not available');
-      }
-
       debugLog(`[useCreatorAnalytics] Fetching analytics for ${pubkey} window=${window}`);
 
+      // The authenticated analytics request bypasses the breakers. The profile
+      // and top-post metadata enrich it, each gated on its own endpoint class,
+      // and the dashboard renders without them.
       const [analytics, profile] = await Promise.all([
         fetchCreatorAnalytics(apiUrl, pubkey, signer, { window, signal }),
-        fetchUserProfile(apiUrl, pubkey, signal),
+        isFunnelcakeAvailable(apiUrl, 'users') ? fetchUserProfile(apiUrl, pubkey, signal).catch((err) => {
+          if (isAbortError(err)) {
+            throw err;
+          }
+          debugLog(`[useCreatorAnalytics] Profile fetch failed for ${pubkey}:`, err);
+          // The Sentry HTTP filter drops raw /api/users/{pubkey} events; report
+          // unexpected failures here so they keep a single signal (#467, #823).
+          const reason = err instanceof Error ? err.message : String(err);
+          reportFunnelcakeFallback({
+            source: 'useCreatorAnalytics',
+            apiUrl,
+            reason,
+            error: err,
+            dedupeKey: `useCreatorAnalytics:${pubkey}:${reason}`,
+            context: { pubkey },
+          });
+          return null;
+        }) : Promise.resolve(null),
       ]);
-
-      // fetchUserProfile swallows request errors and returns null, and the
-      // Sentry filter drops the raw /api/users/{pubkey} HTTP event; report
-      // here so this failure keeps a single signal (#467)
-      if (!profile) {
-        reportFunnelcakeFallback({
-          source: 'useCreatorAnalytics',
-          apiUrl,
-          reason: 'REST returned no profile',
-          dedupeKey: `useCreatorAnalytics:${pubkey}:no-profile`,
-          context: { pubkey },
-        });
-      }
 
       debugLog(
         `[useCreatorAnalytics] Got analytics: ${analytics.summary.video_count ?? 0} videos, ${analytics.top_posts.length} top posts`,
       );
 
       const topIds = analytics.top_posts.map(p => p.id).filter(Boolean);
-      const topVideoMetadata = topIds.length > 0
-        ? (await fetchBulkVideos(apiUrl, topIds, signal)).videos
-        : [];
+      let topVideoMetadata: Awaited<ReturnType<typeof fetchBulkVideos>>['videos'] = [];
+      if (topIds.length > 0 && isFunnelcakeAvailable(apiUrl, 'videos')) {
+        try {
+          topVideoMetadata = (await fetchBulkVideos(apiUrl, topIds, signal)).videos;
+        } catch (err) {
+          if (isAbortError(err)) {
+            throw err;
+          }
+          debugLog(`[useCreatorAnalytics] Top post metadata fetch failed for ${pubkey}:`, err);
+        }
+      }
 
       return buildAnalyticsData(analytics, topVideoMetadata, profile);
     },

@@ -14,8 +14,9 @@ const mockTransformToVideoPage = vi.fn((response: {
   videos: Array<{ id: string; pubkey: string; d_tag?: string }>;
   has_more?: boolean;
   next_cursor?: string;
-}) => ({
-  videos: response.videos.map((video) => ({
+}, _cursorType?: string, navigationOffset = 0) => ({
+  videos: response.videos.map((video, index) => ({
+    navigationIndex: navigationOffset + index,
     id: video.id,
     pubkey: video.pubkey,
     kind: 34236,
@@ -43,6 +44,8 @@ const mockTransformFunnelcakeVideo = vi.fn((video: { id: string; pubkey: string;
   vineId: video.d_tag || video.id,
   reposts: [],
 }));
+
+vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { req: vi.fn() } }) }));
 
 vi.mock('@/hooks/useAppContext', () => ({
   useAppContext: () => ({
@@ -573,6 +576,36 @@ describe('useVideoByIdFunnelcake', () => {
     await waitFor(() => {
       expect(result.current.videos?.map(video => video.id)).toEqual(['target-video', 'visible-video']);
     });
+  });
+
+  it('reopens a shared clip from the third featured page with its neighbours', async () => {
+    mockUseFeaturedTab.mockReturnValue({ tab: { id: 'ft_1234abcd' }, isResolved: true });
+    mockFetchFeaturedTabVideos.mockImplementation(async (_url, _tab, cursor) => {
+      const page = Number(cursor ?? 0);
+      return {
+        videos: Array.from({ length: 12 }, (_, i) => ({
+          id: 'clip-' + (page * 12 + i), pubkey: 'a'.repeat(64), d_tag: 'tag-' + (page * 12 + i),
+        })),
+        has_more: page < 2,
+        next_cursor: page < 2 ? String(page + 1) : undefined,
+      };
+    });
+    const open = (videoId: string, currentIndex: number) => renderHook(
+      () => useVideoByIdFunnelcake({ videoId, currentIndex, featuredTabId: 'ft_1234abcd' }),
+      { wrapper: createWrapper() },
+    );
+    const first = open('clip-0', 0);
+    await waitFor(() => expect(first.result.current.videos).toHaveLength(12));
+    for (const length of [24, 36]) {
+      await act(async () => { await first.result.current.fetchNextPage(); });
+      await waitFor(() => expect(first.result.current.videos).toHaveLength(length));
+    }
+    const index = first.result.current.videos?.[27].navigationIndex;
+    first.unmount();
+    expect(index).toBe(27);
+    const fresh = open('clip-27', index ?? 0);
+    await waitFor(() => expect(fresh.result.current.videos?.slice(26, 29).map(row => row.id))
+      .toEqual(['clip-26', 'clip-27', 'clip-28']));
   });
 
   it('walks featured cursor pages up to the index-derived budget for cold links', async () => {
@@ -1202,5 +1235,126 @@ describe('useVideoByIdFunnelcake', () => {
     await waitFor(() => expect(result.current.video?.id).toBe('video-32'));
     expect(result.current.windowOffset).toBe(24);
     expect(result.current.videos?.map((video) => video.id)).not.toContain('video-0');
+  });
+
+  it('hydrates immediately from edge window.__DIVINE_FEED__ on single-video pages and consumes it once', async () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'c'.repeat(64);
+    mockFetchVideoById.mockResolvedValueOnce({
+      id: videoId,
+      pubkey,
+      d_tag: 'edge-clip',
+    });
+
+    window.__DIVINE_FEED__ = {
+      videos: [{
+        id: videoId,
+        pubkey,
+        d_tag: 'edge-clip',
+        video_url: 'https://example.com/video.mp4',
+        created_at: 1700000000,
+      }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId }),
+        { wrapper: createWrapper() },
+      );
+
+      // Available synchronously on tick 1 with no loading skeleton
+      expect(result.current.video?.id).toBe(videoId);
+      expect(result.current.isLoading).toBe(false);
+      expect(window.__DIVINE_FEED__).toBeUndefined();
+      expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
+
+  it('skips edge hydration for age-restricted or media-stripped single-video payloads', () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'e'.repeat(64);
+    mockFetchVideoById.mockReturnValue(new Promise(() => {}));
+
+    window.__DIVINE_FEED__ = {
+      videos: [{ id: videoId, pubkey, d_tag: 'gated-clip', age_restricted: true }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.video).toBeNull();
+      expect(result.current.isLoading).toBe(true);
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
+
+  it('skips edge hydration when has_content_warning is true even if warning tags were not merged', () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'f'.repeat(64);
+    mockFetchVideoById.mockReturnValue(new Promise(() => {}));
+
+    window.__DIVINE_FEED__ = {
+      videos: [{
+        id: videoId,
+        pubkey,
+        d_tag: 'warned-alias',
+        video_url: 'https://example.com/video.mp4',
+        created_at: 1700000000,
+        has_content_warning: true,
+        tags: [],
+      }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.video).toBeNull();
+      expect(result.current.isLoading).toBe(true);
+      expect(window.__DIVINE_FEED__).toBeUndefined();
+      expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
+
+  it('skips edge hydration when distinguishNotFound is set for strict archive verification', () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'legacy-vine-id';
+    mockFetchVideoById.mockReturnValue(new Promise(() => {}));
+
+    window.__DIVINE_FEED__ = {
+      videos: [{ id: 'd'.repeat(64), pubkey, d_tag: videoId }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId, distinguishNotFound: true }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.video).toBeNull();
+      expect(result.current.isInitialLookupPending).toBe(true);
+      expect(window.__DIVINE_FEED__).toBeUndefined();
+      expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
   });
 });

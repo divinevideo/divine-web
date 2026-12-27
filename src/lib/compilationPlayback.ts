@@ -119,6 +119,14 @@ export function clearCompilationPlaybackParams(params: URLSearchParams) {
   params.delete('start');
   params.delete('video');
   params.delete('event');
+  params.delete('eventIndex');
+}
+
+// Each detail link reloads a source window around the active event.
+export function setDetailNavigationIndex(params: URLSearchParams, pathname: string, index?: number) {
+  if (pathname.startsWith('/video/') && params.has('source') && params.has('event') && index !== undefined) {
+    params.set('eventIndex', String(index));
+  }
 }
 
 export function buildCompilationPlaybackUrl(
@@ -127,6 +135,7 @@ export function buildCompilationPlaybackUrl(
     start?: number;
     videoId?: string;
     exactEventId?: boolean;
+    navigationIndex?: number;
     extraParams?: Record<string, string | number | undefined>;
   } = {}
 ): string {
@@ -149,6 +158,7 @@ export function buildCompilationPlaybackUrl(
     params.set('play', 'compilation');
     if (options.videoId) {
       params.set(options.exactEventId ? 'event' : 'video', options.videoId);
+      setDetailNavigationIndex(params, url.pathname, options.navigationIndex);
     } else if (options.start !== undefined) {
       params.set('start', String(options.start));
     }

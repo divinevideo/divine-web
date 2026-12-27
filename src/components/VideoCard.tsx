@@ -2,6 +2,7 @@
 // ABOUTME: Shows video player, metadata, author info, and social interactions
 
 import { lazy, useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { downloadVideo } from '@/lib/downloadVideo';
 import { useTranslation } from 'react-i18next';
 import { Heart, Repeat as Repeat2, ChatCircle as MessageCircle, Share, Eye, DotsThreeVertical as MoreVertical, Flag, UserMinus as UserX, Trash as Trash2, SpeakerHigh as Volume2, SpeakerX as VolumeX, Code, Users, ListPlus, DownloadSimple as Download, ArrowsOutSimple as Maximize2, ClosedCaptioning as Captions, PushPin as Pin, PushPinSlash as PinOff, ArrowClockwise } from '@phosphor-icons/react';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
@@ -44,18 +45,18 @@ import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/us
 import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
-import { getInitialHlsUrl, isClassicVineVideo } from '@/lib/divineMediaUrls';
+import { getInitialHlsUrl, isClassicVineVideo, isHlsUnavailable } from '@/lib/divineMediaUrls';
+import { applyBunnyHlsUrl, extractBunnyParentHash, getCachedBunnyPlaybackPaths, isBunnySelectionCircuitOpen } from '@/lib/bunnyPlayback';
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
-import { useBandwidthTier } from '@/hooks/useBandwidthTier';
+import { usePlayerAgeGate } from '@/hooks/useAgeRestrictedPreference';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
-import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
+import { contentWarningRevealKey, getContentWarningBackdropUrl, mediaAuthKey, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 import { LazyOverlay } from '@/components/LazyOverlay';
 import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
@@ -102,6 +103,16 @@ const ViewSourceDialog = lazy(() =>
 // press scale animate: an animated padding would let the Unmute fit check measure
 // a pill that has not reached its final width.
 const PLAYER_CONTROL_CLASS = 'bg-black/75 hover:bg-black/90 text-white hover:text-white backdrop-blur-sm h-11 transition-[color,background-color,transform]';
+
+function canTryHlsFallback(url: string, ageRestricted: boolean | undefined): boolean {
+  if (!isHlsUnavailable(url)) return true;
+  const parent = ageRestricted ? null : extractBunnyParentHash(url);
+  if (!parent) return false;
+  const paths = getCachedBunnyPlaybackPaths(parent);
+  return paths === undefined
+    ? !isBunnySelectionCircuitOpen()
+    : applyBunnyHlsUrl(url, paths) !== url;
+}
 
 interface VideoCardProps {
   video: ParsedVideoData;
@@ -179,18 +190,14 @@ export function VideoCard({
     initialName: video.authorName,
     initialAvatar: video.authorAvatar,
   });
-  // Subscribe to bandwidth tier changes - triggers re-render when tier changes
-  // The tier itself is used internally by getOptimalVideoUrl
-  const _bandwidthTier = useBandwidthTier();
 
   const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
+  const sourceKey = mediaAuthKey(video);
   const [mp4Failed, setMp4Failed] = useState(false);
-  // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
-  const hlsFallbackUrl = mp4Failed && video.videoUrl?.includes('media.divine.video')
-    ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
-    : undefined;
-  const effectiveHlsUrl = getInitialHlsUrl(video) || hlsFallbackUrl;
+  // When MP4 fails, fall back to HLS only if explicitly advertised by event or API metadata
+  const hlsFallbackUrl = video.hlsUrl;
+  const effectiveHlsUrl = getInitialHlsUrl(video) || (mp4Failed ? hlsFallbackUrl : undefined);
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)
   const effectiveLayout = layout ?? 'vertical';
@@ -328,10 +335,6 @@ export function VideoCard({
   const { toast } = useToast();
   const muteUser = useMuteItem();
   const { activeVideoId, setActiveVideo, globalMuted, setGlobalMuted } = useVideoPlayback();
-  const { cues: subtitleCues, hasSubtitles } = useSubtitles(video);
-  // Subtitles default to ON when available, independent of mute state
-  const [subtitlesVisible, setSubtitlesVisible] = useState(true);
-  const showSubtitles = subtitlesVisible && hasSubtitles;
   const unmuteLabel = t('videoCard.ariaUnmute');
   const soundControlsRef = useRef<HTMLDivElement>(null);
   const unmuteLabelRef = useRef<HTMLSpanElement>(null);
@@ -387,10 +390,17 @@ export function VideoCard({
   const timestamp = video.originalVineTimestamp || video.createdAt;
 
   const date = new Date(timestamp * 1000);
-  const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
+  const { discoveredAgeGate, refusedPlaybackUrl, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
+  const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && (!currentUser || !isAdultVerified);
   // Nothing behind a content warning loads or plays until the viewer reveals it.
-  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const warningKey = contentWarningRevealKey(video);
+  const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
+  const downloadDisabled = showContentWarning || requiresAgeVerification(video) || discoveredAgeGate;
+  const { cues: subtitleCues, hasSubtitles } = useSubtitles(isMediaCovered ? null : video);
+  // Subtitles default to ON when available, independent of mute state
+  const [subtitlesVisible, setSubtitlesVisible] = useState(true);
+  const showSubtitles = subtitlesVisible && hasSubtitles;
 
   useEffect(() => {
     if (activeVideoId === video.id && (isMediaCovered || videoError)) {
@@ -522,7 +532,7 @@ export function VideoCard({
     setVideoError(false);
     setMp4Failed(false);
     setRetryAttempt(0);
-  }, [video.id, video.videoUrl]);
+  }, [sourceKey]);
 
   const handlePlaybackStarted = () => {
     setShowThumbnailDuringStartup(false);
@@ -532,7 +542,7 @@ export function VideoCard({
   const handleVideoError = () => {
     setShowThumbnailDuringStartup(false);
     // If MP4 failed and we haven't tried HLS yet, retry with HLS fallback
-    if (!mp4Failed && !effectiveHlsUrl && video.videoUrl?.includes('media.divine.video')) {
+    if (!mp4Failed && !effectiveHlsUrl && hlsFallbackUrl && canTryHlsFallback(hlsFallbackUrl, video.ageRestricted)) {
       setMp4Failed(true);
     } else {
       setVideoError(true);
@@ -604,6 +614,7 @@ export function VideoCard({
   };
 
   const handleDownload = async () => {
+    if (downloadDisabled) return;
     if (!video.videoUrl) {
       toast({
         title: t('videoCard.toast.noDownloadUrl.title'),
@@ -614,28 +625,13 @@ export function VideoCard({
     }
 
     try {
-      // Fetch the video and create a blob for download
-      const response = await fetch(video.videoUrl);
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-
-      // Create download link
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${video.title || video.id}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-
+      await downloadVideo(video);
       toast({
         title: t('videoCard.toast.downloading.title'),
         description: t('videoCard.toast.downloading.description'),
       });
-    } catch (error) {
-      console.error('Download failed:', error);
-      // Fallback: open in new tab
-      window.open(video.videoUrl, '_blank');
+    } catch {
+      toast({ title: t('videoCard.failedToLoad'), variant: 'destructive' });
     }
   };
 
@@ -741,7 +737,7 @@ export function VideoCard({
                 <ContentWarningOverlay
                   labels={video.contentWarnings ?? []}
                   thumbnailUrl={getContentWarningBackdropUrl(video)}
-                  onReveal={() => setRevealedWarningsFor(video.id)}
+                  onReveal={() => setRevealedWarningsFor(warningKey)}
                 />
               ) : !isPlaying ? (
                 <ThumbnailPlayer
@@ -762,7 +758,7 @@ export function VideoCard({
               ) : !videoError ? (
                 <>
                   <VideoPlayer
-                    key={`${video.id}-${video.videoUrl}-${retryAttempt}-${mp4Failed ? 'hls' : 'direct'}`}
+                    key={`${sourceKey}-${effectiveHlsUrl}-${retryAttempt}-${mp4Failed ? 'hls' : 'direct'}`}
                     videoId={video.id}
                     src={video.videoUrl}
                     hlsUrl={effectiveHlsUrl}
@@ -782,6 +778,8 @@ export function VideoCard({
                     onVideoDimensions={handleVideoDimensions}
                     subtitleCues={subtitleCues}
                     subtitlesVisible={showSubtitles}
+                    onAuthRequired={onAuthRequired}
+                    refusedPlaybackUrl={refusedPlaybackUrl}
                     videoData={video}
                     trafficSource={trafficSource}
                     analyticsPosition={videoIndex ?? 0}
@@ -1128,6 +1126,7 @@ export function VideoCard({
               "gap-2",
               !isHorizontal && "px-2"
             )}
+            disabled={downloadDisabled}
             onClick={handleDownload}
             aria-label={t('videoCard.ariaDownload')}
           >

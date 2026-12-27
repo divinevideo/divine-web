@@ -26,6 +26,7 @@ import {
 } from '@/lib/videoVerification';
 import { fetchVideoById } from '@/lib/funnelcakeClient';
 import { getProofModeData } from '@/lib/videoParser';
+import { needsProofFromTags, resolveVideoProof } from '@/lib/proofVerdict';
 import type { ParsedVideoData } from '@/types/video';
 import { SmartLink } from '@/components/SmartLink';
 
@@ -61,20 +62,20 @@ export function VideoVerificationDetailsDialog({
         content: raw.content || '',
         sig: '',
       };
-      return getProofModeData(fullEvent) ?? null;
+      return resolveVideoProof(getProofModeData(fullEvent), raw.proof);
     },
     enabled:
       open &&
       !isOriginalVine &&
-      !video.proofMode &&
+      needsProofFromTags(video) &&
       isDivineHostedVideo(video.videoUrl),
     staleTime: 10 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
   });
 
   const effectiveVideo = useMemo<ParsedVideoData>(() => {
-    if (video.proofMode || !proofModeFallbackQuery.data) return video;
-    return { ...video, proofMode: proofModeFallbackQuery.data };
+    if (!needsProofFromTags(video) || !proofModeFallbackQuery.data) return video;
+    return { ...video, ...proofModeFallbackQuery.data };
   }, [video, proofModeFallbackQuery.data]);
 
   const { aiResult, isFetching, refetch } = useVideoVerification(effectiveVideo, {
@@ -131,11 +132,11 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
   return (
     <div className="space-y-4 text-sm">
       <p className="font-medium">
-        This video is an original Vine recovered from the Internet Archive.
+        This video is an original Vine from the Divine archive.
       </p>
 
       <p className="text-muted-foreground">
-        Before Vine shut down in 2017, ArchiveTeam and the Internet Archive preserved millions of Vines. Divine has restored 125 million of them, and this video is part of that archive.
+        Vine shut down in 2017. Divine has since restored 125 million original Vines, and this video is part of that archive.
       </p>
 
       {typeof video.loopCount === 'number' && video.loopCount > 0 && (
@@ -170,7 +171,7 @@ function VerificationDetails({
   proofModeLoading,
 }: VerificationDetailsProps) {
   const summary = getVerificationDescription(video, aiResult);
-  const checklist = getProofChecklist(video.proofMode);
+  const checklist = getProofChecklist(video);
 
   return (
     <div className="space-y-5">

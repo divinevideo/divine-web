@@ -15,7 +15,9 @@ export interface FunnelcakeProofChecks {
 }
 
 export interface FunnelcakeProofSummary {
-  status: 'unknown' | 'present' | 'invalid' | 'partial' | 'verified';
+  // 'unknown' | 'present' | 'invalid' | 'verified'; open-ended because
+  // getProofVerdict (src/lib/proofVerdict.ts) reads any new value as a rejection
+  status: string;
   level?: string;
   checked_at?: number;
   version: number;
@@ -41,6 +43,7 @@ export interface FunnelcakeVideoRaw {
   thumbnail?: string;     // Thumbnail URL
   video_url: string;      // Primary video URL
   hls_url?: string;       // Manifest URL when present in detail metadata
+  mediaHashConflict?: boolean; // Conflicting evidence cannot support a copied proof verdict.
   sha256?: string;        // Blossom/media SHA-256 when supplied by compact endpoints
   blurhash?: string;      // Progressive loading placeholder
   dim?: string;           // Video dimensions, v1 (e.g., "1080x1920")
@@ -48,6 +51,7 @@ export interface FunnelcakeVideoRaw {
   author_name?: string;   // Cached author display name
   author_avatar?: string; // Cached author avatar URL
   age_restricted?: boolean;
+  has_content_warning?: boolean;
   moderation_status?: string;
 
   // Social metrics - main videos endpoint uses embedded_* prefix

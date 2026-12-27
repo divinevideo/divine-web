@@ -14,12 +14,25 @@ describe('bridge community interoperability', () => {
     expect(community.idHex).toBe(fixture.expected.communityId);
     expect(community.owner).toBe(fixture.expected.owner);
     const folded = foldCommunity(community, fixture.controlEvents);
-    expect(() => requireCompleteCommunity(folded)).not.toThrow();
+    expect(() => requireCompleteCommunity(folded, parseInviteLink(fixture.inviteUrl)!.linkSigner)).not.toThrow();
     expect(folded.banned.has(fixture.expected.bannedMember)).toBe(true);
     const channels = publicChannels(community, folded);
     expect(channels.map(c => ({ id: c.idHex, name: c.name, streams: c.streams.map(s => ({ pubkey: s.group.pk, epoch: Number(s.epoch) })) }))).toEqual(fixture.expected.channels);
     expect(readCommunityChat([fixture.chatEvent], channels[0], community, folded).map(m => ({ id: m.id, content: m.content }))).toEqual([{ id: fixture.expected.message.id, content: fixture.expected.message.content }]);
     expect(readCommunityChat([fixture.chatEvent], channels[1], community, folded)).toEqual([]);
+  });
+  it('loads signed public channels before the first community metadata edition only for a registered invite', () => {
+    const community = decodeCommunityInvite(fixture.inviteUrl, [fixture.bundleEvent]);
+    const invite = parseInviteLink(fixture.inviteUrl)!;
+    const groups = controlGroups(community);
+    const events = fixture.controlEvents.filter(event => openControlWraps([event], groups)[0]?.vsk !== '0');
+    const folded = foldCommunity(community, events);
+    expect(folded.metadata).toBeUndefined();
+    expect(() => requireCompleteCommunity(folded, invite.linkSigner)).not.toThrow();
+    expect(publicChannels(community, folded).map(c => c.name)).toEqual(fixture.expected.channels.map(c => c.name));
+    expect(() => requireCompleteCommunity(folded, '0'.repeat(64))).toThrow('incomplete');
+    expect(() => requireCompleteCommunity({ ...folded, channels: new Map() }, invite.linkSigner)).toThrow('incomplete');
+    expect(() => requireCompleteCommunity({ ...folded, incomplete: [community.idHex] }, invite.linkSigner)).toThrow('incomplete');
   });
   it('refuses unsigned or missing bundles rather than falling back to a demo', () => {
     expect(() => decodeCommunityInvite(fixture.inviteUrl, [{ ...fixture.bundleEvent, sig: '0'.repeat(128) }])).toThrow();
@@ -45,7 +58,7 @@ describe('cached moderation', () => {
   it('fails closed on unavailable control-chain history, independent of authority', () => {
     const community = decodeCommunityInvite(fixture.inviteUrl, [fixture.bundleEvent]);
     const control = foldCommunity(community, [...fixture.controlEvents, ...fixture.rejectedControlEvents]);
-    expect(() => requireCompleteCommunity(control)).toThrow('incomplete');
+    expect(() => requireCompleteCommunity(control, parseInviteLink(fixture.inviteUrl)!.linkSigner)).toThrow('incomplete');
   });
 });
 

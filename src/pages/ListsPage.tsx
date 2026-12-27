@@ -23,12 +23,15 @@ import { CreatePeopleListDialog } from '@/components/CreatePeopleListDialog';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import type { VideoList as VideoListModel } from '@/lib/parseVideoListFromEvent';
+import { getSeriesCoverCoordinate, getSeriesCoverListImage } from '@/lib/series';
+import { SeriesCoverImage } from '@/components/series/SeriesCoverImage';
 
 function ListCard({ list }: { list: VideoListModel }) {
   const { t } = useTranslation();
   const author = useAuthor(list.pubkey);
   const authorMetadata = author.data?.metadata;
   const authorName = resolveDisplayName(authorMetadata, list.pubkey);
+  const coverCoordinate = getSeriesCoverCoordinate(list);
 
   return (
     <Card className="hover:shadow-lg transition-shadow">
@@ -49,7 +52,15 @@ function ListCard({ list }: { list: VideoListModel }) {
               </CardDescription>
             )}
           </div>
-          {list.image && (
+          {coverCoordinate ? (
+            // A series cover follows its episode's content warnings, and so does the series' own image.
+            <SeriesCoverImage
+              coordinate={coverCoordinate}
+              listImage={getSeriesCoverListImage(list)}
+              alt={list.name}
+              className="w-16 h-16 rounded object-cover ml-4"
+            />
+          ) : list.image && (
             <img
               src={list.image}
               alt={list.name}

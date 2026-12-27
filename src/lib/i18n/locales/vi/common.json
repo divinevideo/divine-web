@@ -138,6 +138,7 @@
     "openService": "Mở {{name}}",
     "items": {
       "space": "Hồ sơ của bạn, luật của bạn. Giao diện, Top 8, nhạc hồ sơ.",
+      "tv": "Xem Divine ngay tại phòng khách — Google TV, Fire TV, LG webOS và hơn thế nữa.",
       "sounds": "Âm thanh thịnh hành và thư viện Creative Commons cho vòng lặp của bạn.",
       "badges": "Giải thưởng cho những nhà sáng tạo siêng năng xuất hiện.",
       "crossposter": "Đăng vòng lặp của bạn lên các nền tảng khác — chỉ khi bạn chọn tham gia.",
@@ -166,7 +167,7 @@
   },
   "vineBadge": {
     "archived": "Đã lưu trữ",
-    "tooltip": "Kho lưu trữ Vine nguyên bản được bảo tồn từ Internet Archive"
+    "tooltip": "Kho lưu trữ Vine nguyên bản"
   },
   "videoCard": {
     "ariaHideSubtitles": "Ẩn phụ đề",
@@ -795,11 +796,11 @@
     "updateAccountButton": "Cập nhật tài khoản",
     "linkAccountButton": "Liên kết tài khoản",
     "proofInstructions": {
-      "github": "Tạo một GitHub Gist công khai chứa đoạn văn bản bên dưới, rồi dán Gist ID.",
-      "twitter": "Đăng một tweet chứa đoạn văn bản bên dưới, rồi dán Tweet ID từ URL.",
-      "mastodon": "Đăng một toot chứa đoạn văn bản bên dưới, rồi dán Post ID từ URL.",
+      "github": "Tạo một GitHub Gist công khai chứa đoạn văn bản bên dưới, rồi dán liên kết của Gist.",
+      "twitter": "Đăng một tweet chứa đoạn văn bản bên dưới, rồi dán liên kết của tweet.",
+      "mastodon": "Đăng một toot chứa đoạn văn bản bên dưới, rồi dán liên kết của bài đăng.",
       "telegram": "Gửi một tin nhắn trong kênh/nhóm công khai chứa đoạn văn bản bên dưới, rồi dán đường dẫn tin nhắn (ví dụ: channelname/123).",
-      "bluesky": "Đăng trên Bluesky một bài chứa đoạn văn bản bên dưới, rồi dán record key (rkey) từ URL bài đăng.",
+      "bluesky": "Đăng trên Bluesky một bài chứa đoạn văn bản bên dưới, rồi dán liên kết của bài đăng.",
       "discord": "Đăng một tin nhắn chứa đoạn văn bản bên dưới, rồi nhấp chuột phải vào tin nhắn đó và chọn “Sao Chép Đường Dẫn Tin Nhắn”. Lời mời vào máy chủ không thể chứng minh ai là chủ tài khoản. Nhập tên người dùng Discord của bạn — mục “Tên đăng nhập” trên hồ sơ của bạn, không phải tên hiển thị."
     },
     "toastErrorTitle": "Lỗi",
@@ -811,6 +812,7 @@
     "youtubeChannelPlaceholder": "@kenhcuaban",
     "toastInvalidYouTubeChannel": "Nhập @handle của kênh hoặc ID kênh (UC theo sau là 22 ký tự).",
     "toastCannotDetermineUsername": "Không xác định được tên người dùng từ URL",
+    "toastProofRejected": "Không hợp lệ. Kiểm tra liên kết và tên tài khoản, rồi thử lại.",
     "toastVerifiedTitle": "Đã xác minh!",
     "toastLinkedTitle": "Đã liên kết",
     "toastUpdatedTitle": "Đã cập nhật",
@@ -1004,6 +1006,7 @@
     "searchPrefix": "Tìm kiếm: {{query}}",
     "searchResults": "Kết quả tìm kiếm",
     "authorVideos": "Video của {{name}}",
+    "moreFromCreator": "Thêm từ {{name}}",
     "featuredVideos": "Video nổi bật",
     "featuredTabWrappedDescription": "Tab nổi bật đó đã kết thúc. Đây là Thịnh hành.",
     "featuredNavigationEndedDescription": "Video này vẫn còn, nhưng không còn nằm trong phần tab đã tải nữa.",
@@ -1562,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1734,9 +1739,9 @@
     "saveError": "Không thể lưu lựa chọn hiển thị của bạn. Hãy thử lại.",
     "purchaseInstructions": "Trở thành người ủng hộ trong ứng dụng Divine trên điện thoại: đăng nhập bằng cùng tài khoản này, rồi mở mục người ủng hộ trong Cài đặt. Đã mua? Khôi phục giao dịch mua ở đó, rồi kiểm tra trạng thái tại đây.",
     "getApp": "Tải ứng dụng để trở thành người ủng hộ",
-    "verificationPrerequisite": "Trở thành người ủng hộ để đăng ký xác minh",
-    "verificationNext": "Bước tiếp theo: xác minh",
-    "verificationDetail": "Bạn cần là thành viên ủng hộ để đăng ký xác minh. Tư cách thành viên không xác minh danh tính hay bảo đảm được chấp thuận. Bạn có thể liên kết các tài khoản hiện có để chia sẻ bằng chứng danh tính.",
+    "confirmationTitle": "Đã bao gồm Divine Confirmation",
+    "confirmationDetail": "Gói thành viên ủng hộ của bạn đã bao gồm Divine Confirmation mà không mất thêm phí. Trong ứng dụng Divine, vào Cài đặt → Tài khoản → Tài khoản đã xác minh để liên kết Bluesky bằng cách đăng nhập. Ai cũng có thể liên kết tài khoản miễn phí bằng bài đăng chứng minh. Trong thời gian triển khai Divine Confirmation, ai cũng có thể liên kết Bluesky bằng cách đăng nhập.",
+    "confirmationGuide": "Cách liên kết tài khoản",
     "linkAccounts": "Tiếp tục đến tài khoản đã liên kết"
   },
   "secretKeySearchWarning": {

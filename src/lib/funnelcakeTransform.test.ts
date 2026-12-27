@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeVideoStats, parseFullEvent, transformFunnelcakeResponse, transformFunnelcakeVideo, transformToVideoPage } from './funnelcakeTransform';
+import { mergeVideoStats, parseFullEvent, restoreExactRow, transformFunnelcakeResponse, transformFunnelcakeVideo, transformToVideoPage } from './funnelcakeTransform';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -281,20 +281,6 @@ describe('transformFunnelcakeVideo', () => {
     }));
 
     expect(present.proofMode?.level).toBe('basic_proof');
-
-    const partial = transformOk(makeRawVideo({
-      proof: {
-        status: 'partial',
-        level: 'verified_web',
-        version: 1,
-        checks: {
-          pgp_signature_present: true,
-          pgp_signature_valid: null,
-        },
-      },
-    }));
-
-    expect(partial.proofMode?.level).toBe('basic_proof');
   });
 
   it('honors verified_* summary levels when status is verified', () => {
@@ -315,7 +301,7 @@ describe('transformFunnelcakeVideo', () => {
     expect(video.proofMode?.level).toBe('verified_mobile');
   });
 
-  it('ignores verified summaries with no usable components', () => {
+  it('accepts a verified summary without usable components at the default level', () => {
     const video = transformOk(makeRawVideo({
       proof: {
         status: 'verified',
@@ -333,7 +319,8 @@ describe('transformFunnelcakeVideo', () => {
       },
     }));
 
-    expect(video.proofMode).toBeUndefined();
+    expect(video.proofVerdict).toBe('verified');
+    expect(video.proofMode).toEqual({ level: 'verified_web' });
   });
 
   it('does not mark explicitly invalid proof components as present', () => {
@@ -357,23 +344,98 @@ describe('transformFunnelcakeVideo', () => {
     expect(video.proofMode).toBeUndefined();
   });
 
-  it('maps partial compact proof summaries only when a usable component is present', () => {
+  it('reads a status it does not know as a rejection', () => {
     const video = transformOk(makeRawVideo({
       proof: {
         status: 'partial',
+        level: 'verified_web',
         version: 1,
         checks: {
-          proofmode_present: true,
-          proofmode_parse_ok: false,
           c2pa_manifest_present: true,
           c2pa_manifest_valid: null,
         },
       },
     }));
 
-    expect(video.proofMode?.level).toBe('basic_proof');
-    expect(video.proofMode?.manifest).toBeUndefined();
-    expect(video.proofMode?.c2paManifestId).toBe('summary:present');
+    expect(video.proofVerdict).toBe('rejected');
+    expect(video.proofMode).toBeUndefined();
+  });
+
+  describe('with proof tags on the row', () => {
+    const proofTags = [
+      ['d', 'vine-id'],
+      ['verification', 'verified_mobile'],
+      ['device_attestation', 'attest-blob'],
+      ['proofmode', '{"videoHash":"abc"}'],
+    ];
+
+    it.each([
+      ['invalid', { status: 'invalid', version: 1, checks: {} }],
+      ['an unknown status', { status: 'unverified', version: 1, checks: {} }],
+      ['a failed check', { status: 'present', version: 1, checks: { device_attestation_valid: false } }],
+    ])('keeps a rejection on the parsed video (%s)', (_name, proof) => {
+      for (const row of [
+        { tags: proofTags },
+        { event_json: JSON.stringify({ tags: proofTags }) },
+      ]) {
+        const video = transformOk(makeRawVideo({ ...row, proof }));
+
+        expect(video.proofVerdict).toBe('rejected');
+        expect(video.proofMode).toBeUndefined();
+      }
+    });
+
+    it('takes the level from a verified answer', () => {
+      const video = transformOk(makeRawVideo({
+        tags: proofTags,
+        proof: { status: 'verified', level: 'verified_web', version: 1, checks: {} },
+      }));
+
+      expect(video.proofVerdict).toBe('verified');
+      expect(video.proofMode?.level).toBe('verified_web');
+      expect(video.proofMode?.deviceAttestation).toBe('attest-blob');
+    });
+
+    it.each(['present', 'unknown'])('keeps the level of the tags for %s', (status) => {
+      const video = transformOk(makeRawVideo({
+        tags: proofTags,
+        proof: { status, level: 'basic_proof', version: 1, checks: { proofmode_present: true, proofmode_parse_ok: true } },
+      }));
+
+      expect(video.proofVerdict).toBe('undecided');
+      expect(video.proofMode?.level).toBe('verified_mobile');
+    });
+
+    it('keeps the level of the tags without an answer', () => {
+      const video = transformOk(makeRawVideo({ tags: proofTags }));
+
+      expect(video).not.toHaveProperty('proofVerdict');
+      expect(video.proofMode?.level).toBe('verified_mobile');
+    });
+  });
+
+  it('keeps a rejection when a duplicate row of the same event lacks the answer', () => {
+    const withoutAnswer = makeRawVideo({ tags: [['d', 'vine-id'], ['verification', 'verified_mobile']] });
+    const rejected = makeRawVideo({ proof: { status: 'invalid', version: 1, checks: {} } });
+
+    for (const rows of [[withoutAnswer, rejected], [rejected, withoutAnswer]]) {
+      const [video, ...rest] = transformFunnelcakeResponse(rows);
+
+      expect(rest).toHaveLength(0);
+      expect(video.proofVerdict).toBe('rejected');
+      expect(video.proofMode).toBeUndefined();
+    }
+  });
+
+  it('does not carry a rejection over to another revision of the same video', () => {
+    const [video] = transformFunnelcakeResponse([
+      makeRawVideo({ id: 'video-2', tags: [['d', 'vine-id'], ['verification', 'verified_mobile']] }),
+      makeRawVideo({ id: 'video-1', proof: { status: 'invalid', version: 1, checks: {} } }),
+    ]);
+
+    expect(video.id).toBe('video-2');
+    expect(video.proofVerdict).toBeUndefined();
+    expect(video.proofMode?.level).toBe('verified_mobile');
   });
 
   it('extracts proofMode when verification tags are present (single-video shape)', () => {
@@ -628,6 +690,14 @@ function makeResponse(overrides: Partial<FunnelcakeResponse> = {}): FunnelcakeRe
 }
 
 describe('transformToVideoPage', () => {
+  it('keeps raw positions across duplicate and dropped rows for sharing', () => {
+    const repeated = makeRawVideo({ id: 'first', d_tag: 'clip' });
+    const target = makeRawVideo({ id: 'last', d_tag: 'selected' });
+    const rows = [...Array(14).fill(repeated), makeRawVideo({ d_tag: '', tags: [] }), target];
+    const page = transformToVideoPage(rows, 'offset', 16);
+    expect(page.videos.map(row => [row.id, row.navigationIndex])).toEqual([['first', 16], ['last', 31]]);
+  });
+
   it('normalizes bare edge-injected video arrays', () => {
     const page = transformToVideoPage([makeRawVideo()]);
 
@@ -769,7 +839,16 @@ describe('regular video detail references', () => {
 });
 
 describe('transformFunnelcakeResponse same-page moderation deduplication', () => {
-  it('preserves stricter ageRestricted and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
+  it('does not transfer media auth to a changed HLS manifest on a duplicate', () => {
+    const [video] = transformFunnelcakeResponse([
+      makeRawVideo({ hls_url: 'https://media.example/new.m3u8' }),
+      makeRawVideo({ hls_url: 'https://media.example/old.m3u8', age_restricted: true }),
+    ]);
+    expect(video.ageRestricted).toBeFalsy();
+    expect(video.inheritedAgeRestriction).toBe(true);
+  });
+
+  it('preserves the viewer gate and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
     const videos = transformFunnelcakeResponse([
       makeRawVideo({
         id: '1'.repeat(64),
@@ -787,8 +866,38 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
 
     expect(videos).toHaveLength(1);
     expect(videos[0].id).toBe('1'.repeat(64));
-    expect(videos[0].ageRestricted).toBe(true);
+    expect(videos[0].inheritedAgeRestriction).toBe(true);
+    expect(videos[0].ageRestricted).toBeFalsy();
     expect(videos[0].contentWarnings).toEqual(['nudity']);
+  });
+
+  it('retains verified proof only for unchanged exact media with no new verdict', () => {
+    const direct = transformOk(makeRawVideo());
+    const row: ParsedVideoData = { ...direct, proofVerdict: 'verified', proofMode: { level: 'verified_web' } };
+    expect(restoreExactRow(direct, row)).toMatchObject({ proofMode: row.proofMode, proofVerdict: 'verified' });
+    expect(restoreExactRow({ ...direct, proofVerdict: 'rejected' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow({ ...direct, videoUrl: 'https://media.example/other.mp4' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow({ ...direct, id: 'new-id' }, row).proofMode).toBeUndefined();
+    expect(restoreExactRow(row, { ...direct, proofVerdict: 'rejected' }).proofMode).toBeUndefined();
+  });
+
+  it('retains the archive identity supplied only on the exact list row', () => {
+    const row = { ...transformOk(makeRawVideo({ classic: true, loops: 45 })),
+      originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,
+    };
+    const direct = transformOk(makeRawVideo({ classic: false, video_url: 'https://media.example/new.mp4' }));
+    expect(restoreExactRow(direct, row)).toMatchObject({
+      isVineMigrated: true, origin: row.origin, loopCount: 45, videoUrl: direct.videoUrl,
+      originalVineTimestamp: 1_400_000_000, duration: 6, navigationIndex: 21,
+    });
+  });
+
+  it('retains the validated series from a list row when restoring the same event', () => {
+    const pubkey = 'a'.repeat(64);
+    const series = '30005:' + pubkey + ':my-series';
+    const row = transformOk(makeRawVideo({ pubkey, series }));
+    const direct = transformOk(makeRawVideo({ pubkey, video_url: 'https://media.example/new.mp4' }));
+    expect(restoreExactRow(direct, row)).toMatchObject({ seriesCoordinate: series, videoUrl: direct.videoUrl });
   });
 
   it('extracts valid same-author seriesCoordinate from API series field or marked event tags', () => {

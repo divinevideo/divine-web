@@ -367,6 +367,57 @@ describe('VideoFeed', () => {
     expect(screen.getByRole('link', { name: 'Get Divine' })).toBeInTheDocument();
   });
 
+  it('shows only videos whose proof counts when limited to Human Made', () => {
+    const tagProof = { level: 'verified_mobile' };
+    const videos = [
+      { id: 'no-answer', proofMode: tagProof },
+      { id: 'undecided', proofMode: tagProof, proofVerdict: 'undecided' },
+      { id: 'verified', proofMode: { level: 'basic_proof' }, proofVerdict: 'verified' },
+      { id: 'rejected', proofVerdict: 'rejected' },
+      { id: 'rejected-with-tags', proofMode: tagProof, proofVerdict: 'rejected' },
+      { id: 'no-level', proofMode: { level: 'unverified' } },
+      { id: 'no-proof' },
+      { id: 'archived-vine', isVineMigrated: true },
+    ].map((video) => ({ pubkey: 'a'.repeat(64), kind: 34236, hashtags: [], videoUrl: `https://example.com/${video.id}.mp4`, ...video }));
+    mockUseVideoProvider.mockReturnValue({
+      data: { pages: [{ videos }] },
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false,
+      error: null, refetch: vi.fn(), fetchedCount: videos.length, dataSource: 'funnelcake',
+    });
+    mockVideoCardWithMetrics.mockClear();
+
+    render(<MemoryRouter><VideoFeed feedType="discovery" verifiedOnly /></MemoryRouter>);
+
+    const shown = new Set(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id));
+    expect([...shown]).toEqual(['no-answer', 'undecided', 'verified']);
+  });
+
+  it('drops a video under Human Made when a later page rejects the same event', () => {
+    const base = {
+      id: 'same',
+      vineId: 'same-d',
+      pubkey: 'a'.repeat(64),
+      kind: 34236,
+      hashtags: [],
+      videoUrl: 'https://example.com/same.mp4',
+    };
+    mockUseVideoProvider.mockReturnValue({
+      data: {
+        pages: [
+          { videos: [{ ...base, proofMode: { level: 'verified_mobile' } }] },
+          { videos: [{ ...base, proofVerdict: 'rejected' }] },
+        ],
+      },
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false,
+      error: null, refetch: vi.fn(), fetchedCount: 2, dataSource: 'funnelcake',
+    });
+    mockVideoCardWithMetrics.mockClear();
+
+    render(<MemoryRouter><VideoFeed feedType="discovery" verifiedOnly /></MemoryRouter>);
+
+    expect(mockVideoCardWithMetrics).not.toHaveBeenCalled();
+  });
+
   it('renders a compilation launcher for eligible feed-backed sources', async () => {
     const user = userEvent.setup();
 
@@ -638,6 +689,22 @@ describe('VideoFeed', () => {
     );
   });
 
+  it.each(['featured', 'foryou'] as const)('keeps source page positions in %s grid and feed links', feedType => {
+    const rows = [0, 12, 24, 26].map(navigationIndex => ({
+      id: String(navigationIndex), pubkey: 'a'.repeat(64), vineId: String(navigationIndex), navigationIndex,
+    }));
+    mockUseVideoProvider.mockReturnValue({
+      data: { pages: [{ videos: rows }] }, fetchedCount: 4, dataSource: 'funnelcake',
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false, error: null, refetch: vi.fn(),
+    });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType={feedType} viewMode="grid" /></MemoryRouter>);
+    expect(mockVideoGrid.mock.calls.at(-1)?.[0].navigationIndices.get('26')).toBe(26);
+    rerender(<MemoryRouter><VideoFeed feedType={feedType} /></MemoryRouter>);
+    expect(mockVideoCardWithMetrics).toHaveBeenCalledWith(expect.objectContaining({
+      video: expect.objectContaining({ id: '26' }), index: 3, navigationIndex: 26,
+    }));
+  });
+
   it('passes featured tab context to grid cards', () => {
     render(
       <MemoryRouter initialEntries={['/discovery/seasonal-theme']}>
@@ -694,5 +761,50 @@ describe('VideoFeed', () => {
 
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
     expect(mockInfiniteScroll).toHaveBeenCalledWith({ dataLength: 2 });
+  });
+
+  it('grants isPriority to the first immediately playable card when index 0 has a content warning', () => {
+    mockUseVideoProvider.mockReturnValue({
+      data: {
+        pages: [{
+          videos: [
+            {
+              id: 'warned-first',
+              pubkey: 'a'.repeat(64),
+              kind: 34236,
+              vineId: 'warned-first',
+              videoUrl: 'https://media.divine.video/warned.mp4',
+              contentWarnings: ['flashing-lights'],
+            },
+            {
+              id: 'playable-second',
+              pubkey: 'b'.repeat(64),
+              kind: 34236,
+              vineId: 'playable-second',
+              videoUrl: 'https://media.divine.video/playable.mp4',
+            },
+          ],
+        }],
+      },
+      fetchNextPage: vi.fn(),
+      hasNextPage: false,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      fetchedCount: 2,
+      dataSource: 'funnelcake',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/discovery/hot']}>
+        <VideoFeed feedType="trending" />
+      </MemoryRouter>
+    );
+
+    const calls = mockVideoCardWithMetrics.mock.calls.map(([props]) => props);
+    const firstCard = calls.find((p) => p.video.id === 'warned-first');
+    const secondCard = calls.find((p) => p.video.id === 'playable-second');
+    expect(firstCard?.isPriority).toBe(false);
+    expect(secondCard?.isPriority).toBe(true);
   });
 });

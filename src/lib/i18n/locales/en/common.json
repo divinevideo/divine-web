@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Watch Divine in your living room — Google TV, Fire TV, LG webOS, and more.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -166,7 +167,7 @@
   },
   "vineBadge": {
     "archived": "Archived",
-    "tooltip": "Original Vine archive preserved from the Internet Archive"
+    "tooltip": "Original Vine archive"
   },
   "videoCard": {
     "ariaHideSubtitles": "Hide subtitles",
@@ -795,11 +796,11 @@
     "updateAccountButton": "Update Account",
     "linkAccountButton": "Link Account",
     "proofInstructions": {
-      "github": "Create a public GitHub Gist containing the text below, then paste the Gist ID.",
-      "twitter": "Post a tweet containing the text below, then paste the Tweet ID from the URL.",
-      "mastodon": "Post a toot containing the text below, then paste the Post ID from the URL.",
+      "github": "Create a public GitHub Gist containing the text below, then paste its link.",
+      "twitter": "Post a tweet containing the text below, then paste its link.",
+      "mastodon": "Post a toot containing the text below, then paste its link.",
       "telegram": "Send a message in a public channel/group containing the text below, then paste the message path (e.g. channelname/123).",
-      "bluesky": "Post on Bluesky containing the text below, then paste the record key (rkey) from the post URL.",
+      "bluesky": "Post on Bluesky containing the text below, then paste its link.",
       "discord": "Post a message containing the text below, then right-click it and pick Copy Message Link. A server invite cannot prove who owns an account. Enter your Discord username — the one on your profile, not your display name."
     },
     "toastErrorTitle": "Error",
@@ -811,6 +812,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "Enter your channel's @handle, or its channel ID (UC followed by 22 characters).",
     "toastCannotDetermineUsername": "Could not determine username from the URL",
+    "toastProofRejected": "That didn't check out. Check the link and the account name, then try again.",
     "toastVerifiedTitle": "Verified!",
     "toastLinkedTitle": "Linked",
     "toastUpdatedTitle": "Updated",
@@ -1004,6 +1006,7 @@
     "searchPrefix": "Search: {{query}}",
     "searchResults": "Search results",
     "authorVideos": "{{name}}'s videos",
+    "moreFromCreator": "More from {{name}}",
     "featuredVideos": "Featured videos",
     "featuredTabWrappedDescription": "That featured tab wrapped. Here's trending.",
     "featuredNavigationEndedDescription": "This video is still here, but it is not in the loaded tab window anymore.",
@@ -1562,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1734,9 +1739,9 @@
     "saveError": "We couldn’t save your recognition choice. Try again.",
     "purchaseInstructions": "Become a supporter in the Divine mobile app: sign in with this same account, then open the supporter section in Settings. Already purchased? Restore your purchase there, then check your status here.",
     "getApp": "Get the app to become a supporter",
-    "verificationPrerequisite": "Become a supporter to apply for verification",
-    "verificationNext": "Your next step: verification",
-    "verificationDetail": "Supporter membership is a prerequisite to apply for verification. It does not verify your identity or guarantee approval. You can link your existing accounts to share identity proofs.",
+    "confirmationTitle": "Divine Confirmation is included",
+    "confirmationDetail": "Your Supporter membership includes Divine Confirmation at no extra cost. In the Divine app, go to Settings → Account → Verified accounts to link Bluesky by signing in. Anyone can link for free with a proof post. While Confirmation rolls out, anyone can also link Bluesky by signing in.",
+    "confirmationGuide": "How to link an account",
     "linkAccounts": "Continue to linked accounts"
   },
   "secretKeySearchWarning": {

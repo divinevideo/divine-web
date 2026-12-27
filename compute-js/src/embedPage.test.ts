@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderEmbedPage } from './embedPage.js';
+import { transformVideoApiResponse } from './videoMetadata.js';
 
 describe('renderEmbedPage', () => {
   it('renders a <video> with autoplay loop muted playsinline', () => {
@@ -74,5 +75,43 @@ describe('renderEmbedPage', () => {
       title: 'Hello world',
     });
     expect(html).toContain('<title>Hello world</title>');
+  });
+
+  it('does not advertise an external MP4 as HLS when an alternate imeta carries an HLS MIME type', () => {
+    const meta = transformVideoApiResponse({
+      event: {
+        id: 'embed-mp4-hls',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: '',
+        tags: [
+          ['title', 'External clip'],
+          ['imeta', 'url https://external.example/clip.mp4'],
+          [
+            'imeta',
+            'url https://external.example/stream.m3u8',
+            'm application/vnd.apple.mpegurl',
+            `x ${'f'.repeat(64)}`,
+            'image https://external.example/poster.jpg',
+          ],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(meta?.videoUrl).toBe('https://external.example/clip.mp4');
+    expect(meta?.videoMime).toBeNull();
+    expect(meta?.sha256).toBeNull();
+
+    const html = renderEmbedPage({
+      videoUrl: meta?.videoUrl,
+      mime: meta?.videoMime,
+      poster: meta?.thumbnail,
+      title: meta?.title,
+    });
+
+    expect(html).toContain('<source src="https://external.example/clip.mp4" type="video/mp4">');
+    expect(html).not.toContain('application/vnd.apple.mpegurl');
   });
 });

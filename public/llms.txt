@@ -30,7 +30,7 @@ Important guidance for agents:
 
 - [Home](https://divine.video/): Open the Divine web app.
 - [Discovery](https://divine.video/discovery): Browse videos and creators.
-- [Vine Archive](https://divine.video/archive): How Divine restored 125 million classic Vines preserved by ArchiveTeam and the Internet Archive.
+- [Vine Archive](https://divine.video/archive): How Divine restored 125 million classic Vines.
 - [Authenticity](https://divine.video/authenticity): Divine's human-created media mission.
 - [Human Created](https://divine.video/human-created): More about the no-AI-slop product value.
 - [Safety](https://divine.video/safety): Safety standards and enforcement practices.

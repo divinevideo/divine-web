@@ -6,6 +6,7 @@ import { NSet } from '@nostrify/nostrify';
 import { PRIMARY_RELAY } from '@/config/relays';
 import { eventCache } from './eventCache';
 import { debugLog } from './debug';
+import { isReactionChange } from '@/lib/buildVideoLikeTags';
 import { isListPublication } from '@/lib/publishListToPrimary';
 import {
   LIST_KINDS,
@@ -189,12 +190,12 @@ export function createCachedNostr<T extends NostrClient>(
 
     // Cache the event
     const cacheWrite = eventCache.event(event);
-    if (isListPublication(event)) {
+    if (isListPublication(event) || isReactionChange(event)) {
       void cacheWrite.catch(error => debugLog('[CachedNostr] Local event cache write failed:', error));
     } else {
       await cacheWrite;
     }
-    debugLog('[CachedNostr] Event published and cached:', event.id);
+    debugLog('[CachedNostr] Event published:', event.id);
   };
 
   return cachedNostr;

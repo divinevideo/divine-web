@@ -20,6 +20,13 @@ import { useToast } from '@/hooks/useToast';
 import { nip19 } from 'nostr-tools';
 import { isDiscordMessageLink } from '@/lib/discordProof';
 import { tidyYouTubeIdentity } from '@/lib/youtubeIdentity';
+import {
+  isValidIdentity,
+  isValidVerifierPlatform,
+  tidyIdentity,
+  validateExternalIdentityClaim,
+} from '@/lib/externalIdentityValidation';
+import { canonicalPlatform } from '@/lib/identityPlatform';
 
 // X/Twitter icon (simple)
 function XIcon({ className }: { className?: string }) {
@@ -86,8 +93,15 @@ const PROOF_PLACEHOLDERS: Record<string, string> = {
   tiktok: 'https://www.tiktok.com/@you/video/123456789',
 };
 
-/** Extract identity and proof from a URL, or return input as proof only */
-function extractFromUrl(platform: string, input: string): { identity?: string; proof: string } {
+/**
+ * Extract identity and proof from a URL, or return input as proof only.
+ * `savedAccount` is the account of the entry being edited.
+ */
+function extractFromUrl(
+  platform: string,
+  input: string,
+  savedAccount = '',
+): { identity?: string; proof: string } {
   const trimmed = input.trim();
   try {
     const url = new URL(trimmed);
@@ -101,7 +115,8 @@ function extractFromUrl(platform: string, input: string): { identity?: string; p
         return { proof: parts.pop() || trimmed };
       case 'twitter':
         // https://twitter.com/USER/status/TWEET_ID or https://x.com/USER/status/TWEET_ID
-        if (parts.length >= 3 && parts[1] === 'status') {
+        // x.com/i/status/TWEET_ID names no account
+        if (parts.length >= 3 && parts[1] === 'status' && parts[0] !== 'i') {
           return { identity: parts[0], proof: parts[2] };
         }
         return { proof: parts.pop() || trimmed };
@@ -118,12 +133,13 @@ function extractFromUrl(platform: string, input: string): { identity?: string; p
         }
         return { proof: parts.pop() || trimmed };
       case 'telegram':
-        // https://t.me/channel/123 → identity=channel, proof=channel/123
+        // https://t.me/channel/123 → identity=channel, proof=channel/123.
+        // Like a bare message path, a link's channel never replaces a saved account.
         if (parts.length >= 2) {
-          return { identity: parts[0], proof: parts.join('/') };
+          return { identity: savedAccount || parts[0], proof: parts.join('/') };
         }
         if (parts.length === 1) {
-          return { identity: parts[0], proof: parts[0] };
+          return { identity: savedAccount || parts[0], proof: parts[0] };
         }
         return { proof: url.pathname.slice(1) || trimmed };
       case 'discord':
@@ -164,16 +180,30 @@ function extractFromUrl(platform: string, input: string): { identity?: string; p
         return { proof: trimmed };
     }
   } catch {
-    return { proof: trimmed };
+    // A Telegram message path names the channel or group it was posted in. That
+    // is only a guess at the account, so it never replaces one already saved.
+    const channel = platform === 'telegram' ? trimmed.match(/^(\w+)\/\d+$/)?.[1] : undefined;
+    return { ...(channel ? { identity: savedAccount || channel } : {}), proof: trimmed };
   }
 }
 
+/**
+ * The account a saved entry names. An entry whose account equals its proof was
+ * saved by an older version of this page that put the proof in both slots, so it
+ * names none and the page asks again. So does an account the verifier would
+ * refuse, such as proof text saved in its place (#825).
+ */
+function savedAccountOf(entry: ExternalIdentity): string {
+  if (entry.identity === entry.proof) return '';
+  return isValidIdentity(entry.identity, entry.platform) ? entry.identity : '';
+}
+
 const PROOF_INSTRUCTIONS: Record<string, string> = {
-  github: 'Create a public GitHub Gist containing the text below, then paste the Gist ID.',
-  twitter: 'Post a tweet containing the text below, then paste the Tweet ID from the URL.',
-  mastodon: 'Post a toot containing the text below, then paste the Post ID from the URL.',
+  github: 'Create a public GitHub Gist containing the text below, then paste its link.',
+  twitter: 'Post a tweet containing the text below, then paste its link.',
+  mastodon: 'Post a toot containing the text below, then paste its link.',
   telegram: 'Send a message in a public channel/group containing the text below, then paste the message path (e.g. channelname/123).',
-  bluesky: 'Post on Bluesky containing the text below, then paste the record key (rkey) from the post URL.',
+  bluesky: 'Post on Bluesky containing the text below, then paste its link.',
   discord: 'Post a message containing the text below, then right-click it and pick Copy Message Link. A server invite cannot prove who owns an account. Enter your Discord username — the one on your profile, not your display name.',
   youtube: "Create a public YouTube proof post (video/community/description containing the text below), then paste the proof URL. Enter your channel's @handle or channel ID.",
   tiktok: 'Create a TikTok post containing the text below, then paste the post URL.',
@@ -336,9 +366,11 @@ function LinkedAccountItem({
         </div>
       </div>
       <div className="flex items-center gap-1">
-        <Button variant="ghost" size="sm" onClick={onEdit} title={t('linkedAccountsSettings.editTooltip')}>
-          <Pencil className="h-4 w-4" />
-        </Button>
+        {isValidVerifierPlatform(canonicalPlatform(identity.platform)) && (
+          <Button variant="ghost" size="sm" onClick={onEdit} title={t('linkedAccountsSettings.editTooltip')}>
+            <Pencil className="h-4 w-4" />
+          </Button>
+        )}
         <Button variant="ghost" size="sm" onClick={onRemove} disabled={removing} title={t('linkedAccountsSettings.removeTooltip')}>
           {removing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
         </Button>
@@ -381,16 +413,14 @@ export default function LinkedAccountsSettingsPage() {
     return selectedConfig.createProofUrl(identity.trim(), npub);
   })();
 
+  const savedAccount = editingIdentity?.platform === platform ? savedAccountOf(editingIdentity) : '';
+
   const handleEdit = (id: ExternalIdentity) => {
     setEditingIdentity(id);
     setPlatform(id.platform);
-    // For YouTube, show the channel in the spelling it will be saved in. An
-    // entry whose channel equals its proof was saved by an older version of
-    // this page that put the video id in both slots, so ask for the channel
-    // again rather than offering the video id as a handle.
-    setIdentity(id.platform === 'youtube'
-      ? (id.identity !== id.proof && tidyYouTubeIdentity(id.identity)) || ''
-      : id.identity);
+    // For YouTube, show the channel in the spelling it will be saved in.
+    const savedIdentity = savedAccountOf(id);
+    setIdentity(id.platform === 'youtube' ? tidyYouTubeIdentity(savedIdentity) ?? '' : savedIdentity);
     setProof(id.proof);
     // Scroll to form
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
@@ -410,7 +440,7 @@ export default function LinkedAccountsSettingsPage() {
     }
 
     try {
-      const extracted = extractFromUrl(platform, proof);
+      const extracted = extractFromUrl(platform, proof, savedAccount);
       const cleanProof = extracted.proof;
 
       // Refuse anything that is not a message link — an invite, a DM link, a
@@ -425,22 +455,32 @@ export default function LinkedAccountsSettingsPage() {
         return;
       }
 
-      // Use extracted identity, or the typed one, or fall back to the proof
-      // itself for platforms whose proof doubles as the handle. Never fall back
-      // where the handle has to be typed: the whole message URL would land in
-      // the identity slot and the verifier could never match it.
+      // Use the account named by the link, or the typed or saved one. Never fall
+      // back to the proof: it lands in the identity slot, where the verifier can
+      // never match it.
       // A YouTube video link doesn't say which channel posted it either, so
       // the channel field is the only source (a pasted channel link already
       // filled it, and the person may have changed it since). It is tidied to
       // the one spelling the verifier accepts: an @handle or a channel id.
       const cleanIdentity = platform === 'youtube'
         ? tidyYouTubeIdentity(identity) ?? ''
-        : extracted.identity || identity.trim() || (platform === 'discord' ? '' : cleanProof);
+        : tidyIdentity(platform, extracted.identity || identity);
       if (!cleanIdentity) {
         const description = platform === 'youtube'
           ? t('linkedAccountsSettings.toastInvalidYouTubeChannel')
           : t('linkedAccountsSettings.toastCannotDetermineUsername');
         toast({ title: t('linkedAccountsSettings.toastErrorTitle'), description, variant: 'destructive' });
+        return;
+      }
+      // Refuse here what useAddIdentity would refuse, such as the post's text
+      // pasted in place of its link: the hook's error would reach the person only
+      // as a failed publish, which reads like a network problem.
+      if (!validateExternalIdentityClaim({ platform, identity: cleanIdentity, proof: cleanProof }).valid) {
+        toast({
+          title: t('linkedAccountsSettings.toastErrorTitle'),
+          description: t('linkedAccountsSettings.toastProofRejected'),
+          variant: 'destructive',
+        });
         return;
       }
       // An update can change the identity (an older YouTube entry is saved
@@ -704,7 +744,7 @@ export default function LinkedAccountsSettingsPage() {
                 const val = e.target.value;
                 setProof(val);
                 // Auto-extract identity from URL
-                const extracted = extractFromUrl(platform, val);
+                const extracted = extractFromUrl(platform, val, savedAccount);
                 if (extracted.identity) {
                   setIdentity(extracted.identity);
                 }

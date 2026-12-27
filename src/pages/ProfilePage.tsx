@@ -9,6 +9,7 @@ import { nip19 } from 'nostr-tools';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
+import { dedupeVideos } from '@/lib/funnelcakeTransform';
 import { SquaresFour as Grid, List, CircleNotch as Loader2, Play } from '@phosphor-icons/react';
 import { PROFILE_SORT_MODES } from '@/lib/constants/sortModes';
 import InfiniteScroll from 'react-infinite-scroll-component';
@@ -138,13 +139,7 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
   // The API may return duplicate rows for the same video
   const videos = useMemo(() => {
     const all = videosData?.pages?.flatMap(p => p.videos) ?? [];
-    const seen = new Set<string>();
-    return all.filter(video => {
-      const key = `${video.pubkey}:${video.kind}:${video.vineId || video.id}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return dedupeVideos(all, video => `${video.pubkey}:${video.kind}:${video.vineId || video.id}`);
   }, [videosData]);
 
   // The grid shows every clip, but Play all skips what the viewer muted, as

@@ -2,11 +2,11 @@
 // ABOUTME: Verifies Bunny URL rewrite, automatic canonical fallback, HLS fallback, and age-restricted isolation
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
 import { resetBunnyPlaybackSelectionCache, selectBunnyPlaybackPaths } from '@/lib/bunnyPlayback';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
-import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
+import { buildPlaybackUrls, markHlsUnavailable } from '@/lib/divineMediaUrls';
 import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -200,6 +200,26 @@ describe('VideoPlayer Bunny playback integration', () => {
     });
   });
 
+  it('tries approved Bunny HLS while a canonical playlist refusal is cached', async () => {
+    const hash = '2f'.repeat(32);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonicalHls = `${canonicalOriginal}/hls/master.m3u8`;
+    const bunnyHls = `https://media-bunny.divine.video/${hash}/hls/master.m3u8`;
+    markHlsUnavailable(canonicalHls);
+    hlsMockState.isSupported.mockReturnValue(true);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(selectionResponse([`/${hash}/hls/master.m3u8`])));
+
+    const { container } = render(<VideoPlayer videoId="bunny-refused-canonical" src={canonicalOriginal} hlsUrl={canonicalHls} isPriority />);
+    await waitFor(() => {
+      expect(hlsMockState.instances).toHaveLength(1);
+      expect(hlsMockState.instances[0].loadSource).toHaveBeenCalledWith(bunnyHls);
+    });
+
+    act(() => hlsMockState.instances[0].handlers.hlsError.forEach((handler) => handler('hlsError', { fatal: true })));
+    await waitFor(() => expect(container.querySelector('video')?.src).toBe(canonicalOriginal));
+    expect(hlsMockState.instances).toHaveLength(1);
+  });
+
   it('never calls Bunny selection for known age-restricted videos', async () => {
     const hash = '3'.repeat(64);
     const canonicalOriginal = `https://media.divine.video/${hash}`;
@@ -244,7 +264,7 @@ describe('VideoPlayer Bunny playback integration', () => {
     if (!video) throw new Error('expected video element');
 
     await waitFor(() => {
-      expect(video.src).toBe(`${canonicalOriginal}/720p.mp4`);
+      expect(video.src).toBe(canonicalOriginal);
     });
   });
 
@@ -438,7 +458,6 @@ describe('VideoPlayer Bunny playback integration', () => {
   it('preserves non-blocking original fallback when Bunny selects only the original blob', async () => {
     const hash = '9'.repeat(64);
     const canonicalOriginal = `https://media.divine.video/${hash}`;
-    const canonical720p = `${canonicalOriginal}/720p.mp4`;
     const bunnyOriginal = `https://media-bunny.divine.video/${hash}`;
 
     const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}`]));
@@ -451,16 +470,16 @@ describe('VideoPlayer Bunny playback integration', () => {
     );
 
     const { container } = render(
-      <VideoPlayer videoId="bunny-orig-fallback" src={canonicalOriginal} isPriority />,
+      <VideoPlayer videoId="bunny-orig-fallback" src={canonicalOriginal} fallbackUrls={[`${canonicalOriginal}/720p.mp4`]} isPriority />,
     );
     const video = container.querySelector('video');
     if (!video) throw new Error('expected video element');
 
     await waitFor(() => {
-      expect(video.src).toBe(canonical720p);
+      expect(video.src).toBe(`${canonicalOriginal}/720p.mp4`);
     });
 
-    // Failing canonical720p must move straight to bunnyOriginal without blocking on checkMediaAuth.
+    // Failing canonical 720p must move straight to bunnyOriginal without blocking on checkMediaAuth.
     fireEvent.error(video);
     await waitFor(() => {
       expect(video.src).toBe(bunnyOriginal);
@@ -510,7 +529,6 @@ describe('VideoPlayer Bunny playback integration', () => {
 
     const hash = 'e'.repeat(64);
     const canonicalOriginal = `https://media.divine.video/${hash}`;
-    const canonical720p = `${canonicalOriginal}/720p.mp4`;
     const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`]));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -521,7 +539,7 @@ describe('VideoPlayer Bunny playback integration', () => {
     if (!video) throw new Error('expected video element');
 
     await waitFor(() => {
-      expect(video.src).toBe(canonical720p);
+      expect(video.src).toBe(canonicalOriginal);
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -634,7 +652,8 @@ describe('VideoPlayer Bunny playback integration', () => {
 
     const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
     expect(checkMediaAuth).not.toHaveBeenCalled();
-    expect(buildPlaybackUrls(canonicalOriginal)[0]).toBe(canonical720p);
+    expect(buildPlaybackUrls(canonicalOriginal, [], { confirmedPaths: new Set([`/${hash}/720p.mp4`]) })[0])
+      .toBe(canonical720p);
   });
 
   it('starts an HLS stream Bunny cannot rewrite without waiting for the lookup', async () => {

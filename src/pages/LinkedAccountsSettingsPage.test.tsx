@@ -316,6 +316,181 @@ describe('LinkedAccountsSettingsPage YouTube flow', () => {
   });
 });
 
+describe('LinkedAccountsSettingsPage accounts named by their proof link', () => {
+  const GIST_PLACEHOLDER = 'https://gist.github.com/you/abc123';
+
+  it('publishes the account a pasted link names', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByPlaceholderText(GIST_PLACEHOLDER), 'https://gist.github.com/alice/0a1b2c');
+    await user.click(linkButton());
+
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({ platform: 'github', identity: 'alice', proof: '0a1b2c' }));
+  });
+
+  it('asks for a link instead of publishing a bare proof id as the account', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByPlaceholderText(GIST_PLACEHOLDER), '0a1b2c');
+    await user.click(linkButton());
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'linkedAccountsSettings.toastCannotDetermineUsername',
+    }));
+  });
+
+  it('takes the Telegram channel from a message path', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByText('Telegram'));
+
+    await user.type(screen.getByPlaceholderText('https://t.me/channelname/123'), 'alicechannel/42');
+    await user.click(linkButton());
+
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+      platform: 'telegram', identity: 'alicechannel', proof: 'alicechannel/42',
+    }));
+  });
+
+  describe('editing a Telegram account proven by a post in a group', () => {
+    const saved = { platform: 'telegram', identity: 'alice', proof: 'somegroup/42', profileUrl: '', proofUrl: '' };
+    const replaces = { platform: 'telegram', identity: 'alice' };
+
+    async function startEdit(user: ReturnType<typeof userEvent.setup>) {
+      state.identities = [saved];
+      renderPage();
+      await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+      return screen.getByPlaceholderText('https://t.me/channelname/123');
+    }
+    const update = () => screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i });
+
+    it('keeps the account when nothing changed', async () => {
+      const user = userEvent.setup();
+      await startEdit(user);
+      await user.click(update());
+
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+        platform: 'telegram', identity: 'alice', proof: 'somegroup/42', replaces,
+      }));
+    });
+
+    it('keeps the account when a new message path is typed', async () => {
+      const user = userEvent.setup();
+      const proofField = await startEdit(user);
+      await user.clear(proofField);
+      await user.type(proofField, 'othergroup/7');
+      expect(screen.getByText('alice', { selector: '.text-green-600 span' })).toBeInTheDocument();
+      await user.click(update());
+
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+        platform: 'telegram', identity: 'alice', proof: 'othergroup/7', replaces,
+      }));
+    });
+
+    it('keeps the account when a t.me message link is pasted', async () => {
+      const user = userEvent.setup();
+      const proofField = await startEdit(user);
+      await user.clear(proofField);
+      await user.type(proofField, 'https://t.me/othergroup/7');
+      expect(screen.getByText('alice', { selector: '.text-green-600 span' })).toBeInTheDocument();
+      await user.click(update());
+
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+        platform: 'telegram', identity: 'alice', proof: 'othergroup/7', replaces,
+      }));
+    });
+
+    it('keeps the account when a t.me link names only a channel', async () => {
+      const user = userEvent.setup();
+      const proofField = await startEdit(user);
+      await user.clear(proofField);
+      await user.type(proofField, 'https://t.me/somegroup');
+      await user.click(update());
+
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+        platform: 'telegram', identity: 'alice', proof: 'somegroup', replaces,
+      }));
+    });
+  });
+
+  it('does not take the "i" in an x.com/i/status link for an account', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByText('Twitter / X'));
+
+    await user.type(screen.getByPlaceholderText('https://x.com/you/status/123456789'), 'https://x.com/i/status/123');
+    await user.click(linkButton());
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'linkedAccountsSettings.toastCannotDetermineUsername',
+    }));
+  });
+
+  it('offers no edit for a platform Divine cannot check, only removal', () => {
+    state.identities = [{ platform: 'reddit', identity: 'alice', proof: 'abc', profileUrl: '', proofUrl: '' }];
+    renderPage();
+
+    expect(screen.queryByTitle('linkedAccountsSettings.editTooltip')).not.toBeInTheDocument();
+    expect(screen.getByTitle('linkedAccountsSettings.removeTooltip')).toBeInTheDocument();
+  });
+
+  it('keeps the saved account when an edit changes only the proof id', async () => {
+    const user = userEvent.setup();
+    state.identities = [{ platform: 'github', identity: 'alice', proof: 'old', profileUrl: '', proofUrl: '' }];
+    renderPage();
+
+    await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+    const proofField = screen.getByPlaceholderText(GIST_PLACEHOLDER);
+    await user.clear(proofField);
+    await user.type(proofField, '0a1b2c');
+    await user.click(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i }));
+
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+      platform: 'github', identity: 'alice', proof: '0a1b2c', replaces: { platform: 'github', identity: 'alice' },
+    }));
+  });
+
+  it('says the proof did not check out instead of reporting a failed publish', async () => {
+    const user = userEvent.setup();
+    state.identities = [{ platform: 'github', identity: 'alice', proof: 'old', profileUrl: '', proofUrl: '' }];
+    renderPage();
+
+    await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+    const proofField = screen.getByPlaceholderText(GIST_PLACEHOLDER);
+    await user.clear(proofField);
+    // The post's text pasted in place of its link; the verifier refuses the apostrophe
+    await user.type(proofField, "I'm on divine.video, find me at: https://divine.video");
+    await user.click(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i }));
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'linkedAccountsSettings.toastProofRejected',
+    }));
+  });
+
+  it('asks for the post link when the saved account is malformed', async () => {
+    const user = userEvent.setup();
+    // An older page saved proof text as the account (#825)
+    const malformed = 'Verifying that I control this key';
+    state.identities = [{ platform: 'bluesky', identity: malformed, proof: '', profileUrl: '', proofUrl: '' }];
+    renderPage();
+
+    await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+    expect(screen.queryByText(malformed, { selector: '.text-green-600 span' })).not.toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('https://bsky.app/profile/you/post/abc123'), '3kabc');
+    await user.click(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i }));
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'linkedAccountsSettings.toastCannotDetermineUsername',
+    }));
+  });
+});
+
 const BLUESKY_ROW = {
   platform: 'bluesky',
   identity: 'alice.bsky.social',

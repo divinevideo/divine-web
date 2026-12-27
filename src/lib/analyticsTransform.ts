@@ -44,17 +44,23 @@ export function kpisFromAnalytics(
  * Merge a top_posts entry (id + a metric or two) with the full video record
  * fetched separately via bulk_videos, producing the row shape the UI renders.
  *
- * `videoById` may be missing the entry (deleted/unindexed); in that case
- * the row is rendered with the ID alone and a placeholder title.
+ * `videoById` may be missing the entry (deleted/unindexed, or the bulk
+ * fetch was skipped or failed); in that case the row is rendered with the ID
+ * alone and a placeholder title, and its engagement counts are unknown.
+ * Each count is known only when the metadata carries it or its embedded_*
+ * alternative.
  */
 export function topPostToPerformance(
   post: FunnelcakeCreatorTopPost,
   videoById: Map<string, FunnelcakeVideoRaw>,
 ): VideoPerformance {
   const video = videoById.get(post.id);
-  const reactions = video?.reactions ?? video?.embedded_likes ?? 0;
-  const comments = video?.comments ?? video?.embedded_comments ?? 0;
-  const reposts = video?.reposts ?? video?.embedded_reposts ?? 0;
+  const knownReactions = video?.reactions ?? video?.embedded_likes;
+  const knownComments = video?.comments ?? video?.embedded_comments;
+  const knownReposts = video?.reposts ?? video?.embedded_reposts;
+  const reactions = knownReactions ?? 0;
+  const comments = knownComments ?? 0;
+  const reposts = knownReposts ?? 0;
   const views = post.views ?? video?.views ?? 0;
 
   return {
@@ -65,6 +71,9 @@ export function topPostToPerformance(
     createdAt: video?.created_at ?? 0,
     views: views ?? 0,
     hasViewData: post.views != null,
+    hasReactionData: knownReactions != null,
+    hasCommentData: knownComments != null,
+    hasRepostData: knownReposts != null,
     reactions,
     comments,
     reposts,
@@ -95,6 +104,7 @@ export function buildAnalyticsData(
     topVideos,
     followerCount: profile?.follower_count ?? 0,
     followingCount: profile?.following_count ?? 0,
+    hasFollowerData: profile?.follower_count != null,
     window: (analytics.window || analytics.period || '30d') as CreatorAnalyticsWindow,
     fetchedAt: new Date(),
   };

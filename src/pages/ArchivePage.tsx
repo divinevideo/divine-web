@@ -36,7 +36,7 @@ export function ArchivePage() {
             125 Million Vines, Restored
           </h1>
           <p className="text-xl sm:text-2xl text-muted-foreground max-w-2xl mx-auto">
-            We finished importing the preserved Vine archive—giving 125 million six-second loops
+            We finished restoring the Vine archive—giving 125 million six-second loops
             from 2013 to 2017 a permanent home on the open web.
           </p>
           {formattedCount && (
@@ -50,7 +50,7 @@ export function ArchivePage() {
           <CardHeader>
             <CardTitle className="text-3xl flex items-center gap-3">
               <ClockCounterClockwise className="h-8 w-8 text-primary" />
-              How the Archive Was Saved
+              Bringing Vine Back
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-lg">
@@ -74,10 +74,10 @@ export function ArchivePage() {
               >
                 Internet Archive
               </a>{' '}
-              raced to rescue the videos before the servers went dark.
+              raced to save part of Vine before the shutdown.
             </p>
             <p>
-              Divine imported those preserved archives and completed the restoration run at{' '}
+              Divine has since completed its own restoration run at{' '}
               <strong>125 million classic Vines</strong>. Because Divine is built on the open{' '}
               <a
                 href="https://nostr.org"
@@ -133,7 +133,7 @@ export function ArchivePage() {
             <CardContent className="space-y-3 text-muted-foreground">
               <p>
                 Restored Vines keep their original six-second loops, archived loop counts, captions,
-                and creator attribution wherever the archive captured them.
+                and creator attribution wherever that data survived.
               </p>
               <p>
                 The Archived badge identifies original Vines. Creator profiles with archived Vines
@@ -151,9 +151,8 @@ export function ArchivePage() {
             </CardHeader>
             <CardContent className="space-y-3 text-muted-foreground">
               <p>
-                Our archive import run is complete, though ArchiveTeam and the Internet Archive
-                could only preserve what was reachable before Vine shut down—so not every Vine ever
-                posted survived.
+                Our archive import run is complete, but not every Vine ever posted survived to be
+                restored.
               </p>
               <p>
                 Original creators who want to reclaim a restored profile or request removal of their
@@ -211,7 +210,7 @@ export function ArchivePage() {
             <div className="text-center pt-2">
               <p className="text-sm text-muted-foreground flex items-center justify-center gap-1.5">
                 <Heart className="h-4 w-4 text-primary" />
-                Preserved by ArchiveTeam and the Internet Archive. Restored for everyone.
+                With thanks to ArchiveTeam and the Internet Archive. Restored for everyone.
               </p>
             </div>
           </CardContent>

@@ -33,7 +33,7 @@ function isValidVideoUrl(url: string): boolean {
   }
 }
 
-function isHlsVideoUrl(url: string): boolean {
+export function isHlsVideoUrl(url: string): boolean {
   return /^[^?#]*\.m3u8(?:[?#]|$)/i.test(url);
 }
 
@@ -41,13 +41,15 @@ export function getPrimaryHlsUrl({ videoUrl, hlsUrl }: Pick<ParsedVideoData, 'vi
   return hlsUrl === videoUrl || isHlsVideoUrl(videoUrl) ? videoUrl : undefined;
 }
 
+const HLS_MIME = /^(?:application\/(?:vnd\.apple\.|x-)?|audio\/(?:x-)?)mpegurl(?:;|$)/i;
+
 /**
  * Parse imeta tag to extract video metadata
  * Supports two formats:
  * Format 1: ["imeta", "url https://...", "m video/mp4"] - space-separated key-value
  * Format 2: ["imeta", "url", "https://...", "m", "video/mp4"] - separate elements
  */
-function parseImetaTag(tag: string[]): VideoMetadata | null {
+export function parseImetaTag(tag: string[]): VideoMetadata | null {
   if (tag[0] !== 'imeta') return null;
 
   const metadata: VideoMetadata = { url: '' };
@@ -143,8 +145,8 @@ function parseImetaTag(tag: string[]): VideoMetadata | null {
     }
   }
 
-  if (!metadata.url || metadata.mimeType?.toLowerCase().startsWith('audio/')) return null;
-  if (isHlsVideoUrl(metadata.url) || /^application\/(?:vnd\.apple\.|x-)?mpegurl$/i.test(metadata.mimeType ?? '')) {
+  if (!metadata.url || (metadata.mimeType?.toLowerCase().startsWith('audio/') && !HLS_MIME.test(metadata.mimeType))) return null;
+  if (isHlsVideoUrl(metadata.url) || HLS_MIME.test(metadata.mimeType ?? '')) {
     metadata.hlsUrl = metadata.url;
   }
   return metadata;
@@ -300,15 +302,19 @@ export function extractVideoMetadata(event: NostrEvent): VideoMetadata | null {
       return null;
     }
     bestImeta = { url: primaryUrl };
+    const declared = event.tags.some(([name, value]) => (name === 'url' || name === 'r') && value === primaryUrl);
+    const type = event.tags.find(([name]) => name === 'm')?.[1];
+    if (declared && HLS_MIME.test(type ?? '')) {
+      bestImeta.hlsUrl = primaryUrl;
+      bestImeta.mimeType = type;
+    }
   }
 
   const metadata: VideoMetadata = { ...bestImeta };
 
-  // Generate HLS URL from hash when available on media.divine.video
-  // This ensures hlsUrl is available as a fallback for codec compatibility issues
-  if (!metadata.hlsUrl && metadata.hash && metadata.url.includes('media.divine.video')) {
-    metadata.hlsUrl = `https://media.divine.video/${metadata.hash}/hls/master.m3u8`;
-  }
+  // Only keep HLS URLs explicitly advertised in event imeta tags.
+  // Speculatively constructing /hls/master.m3u8 from a blob hash triggers 202/422
+  // transcoding misses on assets that only exist as canonical MP4s.
 
   // Only fill in missing metadata from other imeta tags (don't override URLs!)
   for (const tag of event.tags) {

@@ -238,7 +238,19 @@ describe('createCachedNostr', () => {
     }
   });
 
-  it('preserves awaited cache writes for non-list publications', async () => {
+  it.each([
+    { ...contactEvent, kind: 7, tags: [['e', 'video'], ['k', '34236']], content: '+' },
+    deletionEvent([['e', 'reaction'], ['k', '7']]),
+  ])('keeps kind $kind acknowledged even when storage fails and relay reads lag', async event => {
+    const base = { query: vi.fn().mockResolvedValue([]), event: vi.fn().mockResolvedValue(undefined) };
+    mockEventCache.event.mockRejectedValue(new Error('Storage unavailable'));
+    const nostr = createCachedNostr(base);
+    await expect(nostr.event(event)).resolves.toBeUndefined();
+    await expect(nostr.query([{ kinds: [7] }])).resolves.toEqual([]);
+    expect(base.event).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves awaited cache writes for contacts', async () => {
     vi.useFakeTimers();
     let release!: () => void;
     mockEventCache.event.mockReturnValue(new Promise<void>(resolve => { release = resolve; }));

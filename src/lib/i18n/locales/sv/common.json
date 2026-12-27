@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "Titta på Divine i vardagsrummet — Google TV, Fire TV, LG webOS och mer.",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",
@@ -166,7 +167,7 @@
   },
   "vineBadge": {
     "archived": "Arkiverad",
-    "tooltip": "Originalarkivet från Vine, bevarat från Internet Archive"
+    "tooltip": "Originalarkivet från Vine"
   },
   "videoCard": {
     "ariaHideSubtitles": "Dölj undertexter",
@@ -795,11 +796,11 @@
     "updateAccountButton": "Uppdatera konto",
     "linkAccountButton": "Länka konto",
     "proofInstructions": {
-      "github": "Skapa en publik GitHub Gist som innehåller texten nedan, och klistra sedan in Gist-ID:t.",
-      "twitter": "Posta en tweet som innehåller texten nedan, och klistra sedan in Tweet-ID:t från URL:en.",
-      "mastodon": "Posta en toot som innehåller texten nedan, och klistra sedan in Post-ID:t från URL:en.",
+      "github": "Skapa en publik GitHub Gist som innehåller texten nedan, och klistra sedan in länken till din Gist.",
+      "twitter": "Posta en tweet som innehåller texten nedan, och klistra sedan in länken till tweeten.",
+      "mastodon": "Posta en toot som innehåller texten nedan, och klistra sedan in länken till inlägget.",
       "telegram": "Skicka ett meddelande i en publik kanal/grupp som innehåller texten nedan, och klistra sedan in meddelandesökvägen (t.ex. channelname/123).",
-      "bluesky": "Posta på Bluesky med texten nedan, och klistra sedan in record key (rkey) från inläggets URL.",
+      "bluesky": "Posta på Bluesky med texten nedan, och klistra sedan in länken till inlägget.",
       "discord": "Posta ett meddelande som innehåller texten nedan, högerklicka sedan på det och välj ”Kopiera meddelandelänk”. En serverinbjudan kan inte bevisa vem som äger ett konto. Ange ditt Discord-användarnamn — det som står på din profil, inte ditt visningsnamn."
     },
     "toastErrorTitle": "Fel",
@@ -811,6 +812,7 @@
     "youtubeChannelPlaceholder": "@dinkanal",
     "toastInvalidYouTubeChannel": "Ange kanalens @handtag eller dess kanal-ID (UC följt av 22 tecken).",
     "toastCannotDetermineUsername": "Kunde inte fastställa användarnamn från URL:en",
+    "toastProofRejected": "Det stämde inte. Kolla länken och kontonamnet och försök sedan igen.",
     "toastVerifiedTitle": "Verifierad!",
     "toastLinkedTitle": "Länkad",
     "toastUpdatedTitle": "Uppdaterad",
@@ -1004,6 +1006,7 @@
     "searchPrefix": "Sök: {{query}}",
     "searchResults": "Sökresultat",
     "authorVideos": "{{name}}s videor",
+    "moreFromCreator": "Mer från {{name}}",
     "featuredVideos": "Utvalda videor",
     "featuredTabWrappedDescription": "Den utvalda fliken är slut. Här är Trendande.",
     "featuredNavigationEndedDescription": "Videon finns kvar, men den ligger inte längre i flikens laddade del.",
@@ -1562,7 +1565,9 @@
       "priceChanges": "Price changes follow the store's rules, including any notice and consent the store requires before a new price takes effect.",
       "refunds": "Refunds are handled by Apple or Google under their policies. For App Store purchases, use reportaproblem.apple.com. For Google Play purchases, use Google Play's refund help. Divine cannot issue store refunds directly.",
       "recognitionHeading": "What supporters get",
-      "recognition": "Supporting unlocks nothing. Divine stays free for everyone. Supporters get recognition only: an optional public supporter badge (the \"halo\") and the ability to apply for verification. The badge is not identity verification, and recognition features can change.",
+      "recognition": "Divine is free to use. Divine Supporter includes an optional public Supporter badge (the “halo”) and Divine Confirmation at no additional charge while your membership is active. The badge indicates Supporter membership. Divine Confirmation verifies that you control an account you link by signing in on a supported platform. You can use it without applying. You can also link an account for free with a proof post.",
+      "confirmationLapse": "When Divine Confirmation becomes required for new sign-in links, links made using Divine Confirmation count as verified while you have access through an active Supporter membership or a separate Divine Confirmation subscription. If your access ends, those links stop counting as verified. An existing link counts again when your access resumes, as long as the link is still valid.",
+      "confirmationExisting": "Links you made for free before Divine Confirmation was required can continue to count without a subscription for as long as those links remain valid.",
       "restore": "You can restore purchases through the store. Supporter status is linked to your Divine or Nostr identity (your public key), and a server confirms it after the store verifies the purchase. A purchase that one account has already claimed may not transfer to another account."
     },
     "appleStore": {
@@ -1734,9 +1739,9 @@
     "saveError": "Vi kunde inte spara ditt synlighetsval. Försök igen.",
     "purchaseInstructions": "Bli supporter i Divines mobilapp: logga in med samma konto och öppna supporterdelen i inställningarna. Redan köpt? Återställ köpet där och kontrollera din status här.",
     "getApp": "Hämta appen för att bli supporter",
-    "verificationPrerequisite": "Bli supporter för att ansöka om verifiering",
-    "verificationNext": "Ditt nästa steg: verifiering",
-    "verificationDetail": "Supportermedlemskap krävs för att ansöka om verifiering. Det verifierar inte din identitet och garanterar inget godkännande. Du kan länka befintliga konton för att dela identitetsbevis.",
+    "confirmationTitle": "Divine Confirmation ingår",
+    "confirmationDetail": "Ditt stödmedlemskap inkluderar Divine Confirmation utan extra kostnad. Gå till Inställningar → Konto → Verifierade konton i Divine-appen för att länka Bluesky genom att logga in. Alla kan länka ett konto gratis med ett bevisinlägg. Medan Divine Confirmation införs kan alla också länka Bluesky genom att logga in.",
+    "confirmationGuide": "Så länkar du ett konto",
     "linkAccounts": "Fortsätt till länkade konton"
   },
   "secretKeySearchWarning": {

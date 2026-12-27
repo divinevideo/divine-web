@@ -6,17 +6,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/funnelcakeHealth', () => ({
-  isFunnelcakeAvailable: vi.fn().mockReturnValue(true),
-}));
-
 vi.mock('@/lib/debug', () => ({
   debugLog: vi.fn(),
   debugError: vi.fn(),
 }));
 
 import { getAllFollowingPubkeys, useFollowing } from './useFollowing';
+import { API_CONFIG } from '@/config/api';
 import { debugLog } from '@/lib/debug';
+import { canAttemptFunnelcake, getFunnelcakeStatus, recordFunnelcakeFailure, resetAllFunnelcakeCircuits } from '@/lib/funnelcakeHealth';
 import { SYNTHETIC_NSEC } from '@/test/secretKeyFixture';
 
 const PUBKEY = 'a'.repeat(64);
@@ -57,6 +55,7 @@ function mockPagedFollowing(total: number, serverCap = 100) {
 
 describe('useFollowing', () => {
   beforeEach(() => {
+    resetAllFunnelcakeCircuits();
     vi.clearAllMocks();
   });
 
@@ -149,10 +148,42 @@ describe('useFollowing', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toEqual(new Error('Follow-list search unavailable'));
   });
+
+  it('waits 15 seconds for a page rather than the shared 5-second timeout', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      global.fetch = vi.fn(async () => Response.json({ following: ['b'.repeat(64)], total: 1 })) as unknown as typeof fetch;
+      const { result } = renderHook(() => useFollowing(PUBKEY), { wrapper });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(timeoutSpy.mock.calls).toEqual([[15_000]]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it('closes the circuit when its request is the recovery probe', async () => {
+    const apiUrl = API_CONFIG.funnelcake.baseUrl;
+    const outageStart = Date.now() - 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(outageStart);
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      expect(canAttemptFunnelcake(apiUrl)).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+
+    global.fetch = vi.fn(async () => Response.json({ following: ['b'.repeat(64)], total: 1 })) as unknown as typeof fetch;
+    const { result } = renderHook(() => useFollowing(PUBKEY), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(getFunnelcakeStatus(apiUrl)).toMatchObject({ available: true, errorCount: 0 });
+  });
 });
 
 describe('useFollowing with a search that looks like a secret key', () => {
   beforeEach(() => {
+    resetAllFunnelcakeCircuits();
     vi.clearAllMocks();
   });
 
