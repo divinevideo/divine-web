@@ -253,12 +253,20 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     hasNoClassicArchive: profileRulesOutClassicArchive,
     enabled: !!pubkey && !funnelcakeLoading,
   });
+  const hasServerArchivedLoops =
+    typeof funnelcakeProfile?.archived_loops === 'number'
+    && Number.isFinite(funnelcakeProfile.archived_loops)
+    && funnelcakeProfile.archived_loops > 0;
   const archiveStatsQuery = useClassicVineArchiveStats(
     pubkey || '',
     !!pubkey
     && !funnelcakeLoading
     && !profileRulesOutClassicArchive
-    && (videos.length > 0 || (funnelcakeProfile?.video_count ?? 0) > 0)
+    && (videos.length > 0 || (funnelcakeProfile?.video_count ?? 0) > 0),
+    // When GET /api/users/{pubkey} already supplies the uncapped archived_loops
+    // total, we only need classicVineCount from the scan and can safely drop
+    // raw event tags via view=compact.
+    { compact: hasServerArchivedLoops }
   );
   const stats = useMemo(() => buildProfileStats({
     funnelcakeProfile,

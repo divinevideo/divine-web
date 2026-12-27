@@ -24,7 +24,7 @@ interface UseProfileJoinedDateOptions {
 // than this already reflects original Vine-era `created_at` timestamps;
 // a post-shutdown `first_activity` on a classic Viner could reflect Nostr
 // import time rather than an older `published_at` tag.
-const VINE_SHUTDOWN_MS = Date.UTC(2017, 1, 1);
+const VINE_SHUTDOWN_MS = Date.UTC(2017, 0, 17);
 
 function parseFirstActivityDate(
   firstActivity?: string,

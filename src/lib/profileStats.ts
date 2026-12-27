@@ -46,10 +46,14 @@ export function buildProfileStats(input: BuildProfileStatsInput): ProfileStats {
 
   const classicVineCount = input.archiveStats?.classicVineCount ?? fallbackClassicVineCount;
   const originalLoopCount =
-    input.archiveStats?.originalLoopCount
-    ?? archivedLoopsFromProfile
+    archivedLoopsFromProfile
+    ?? input.archiveStats?.originalLoopCount
     ?? fallbackOriginalLoopCount;
   const isClassicViner = classicVineCount > 0 || (archivedLoopsFromProfile ?? 0) > 0;
+  const displayClassicVineCount =
+    classicVineCount > 0 || input.archiveStats != null
+      ? classicVineCount
+      : undefined;
   const allLoaded = !input.hasNextPage && input.loadedVideos.length > 0;
   const publicLoopTotal =
     input.funnelcakeProfile?.total_views ?? Math.floor(input.funnelcakeProfile?.total_loops ?? 0);
@@ -66,7 +70,7 @@ export function buildProfileStats(input: BuildProfileStatsInput): ProfileStats {
     joinedDate: input.joinedDate,
     joinedDateLoading: input.joinedDateLoading,
     isClassicViner,
-    classicVineCount,
+    classicVineCount: displayClassicVineCount,
     originalLoopCount,
   };
 }

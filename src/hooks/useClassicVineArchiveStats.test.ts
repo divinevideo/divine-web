@@ -163,13 +163,13 @@ describe('useClassicVineArchiveStats', () => {
       expect.objectContaining({
         limit: 100,
         offset: 0,
-        view: 'compact',
+        view: undefined,
         signal: expect.any(AbortSignal),
       }),
     );
   });
 
-  it('counts compact archive rows with verified_archive and no tags', async () => {
+  it('sends view=compact when compact mode is enabled and counts verified_archive rows without tags', async () => {
     fetchUserVideos.mockResolvedValueOnce({
       videos: [
         {
@@ -197,9 +197,10 @@ describe('useClassicVineArchiveStats', () => {
       next_cursor: undefined,
     });
 
-    const { result } = renderHook(() => useClassicVineArchiveStats(TEST_PUBKEY), {
-      wrapper: createWrapper(),
-    });
+    const { result } = renderHook(
+      () => useClassicVineArchiveStats(TEST_PUBKEY, true, { compact: true }),
+      { wrapper: createWrapper() },
+    );
 
     await waitFor(() => {
       expect(result.current.data).toEqual({
@@ -207,5 +208,16 @@ describe('useClassicVineArchiveStats', () => {
         originalLoopCount: 2378,
       });
     });
+
+    expect(fetchUserVideos).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      TEST_PUBKEY,
+      expect.objectContaining({
+        limit: 100,
+        offset: 0,
+        view: 'compact',
+        signal: expect.any(AbortSignal),
+      }),
+    );
   });
 });

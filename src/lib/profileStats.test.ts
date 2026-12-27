@@ -87,6 +87,32 @@ describe('buildProfileStats', () => {
 
     expect(stats.isClassicViner).toBe(true);
     expect(stats.originalLoopCount).toBe(8129352476);
+    expect(stats.classicVineCount).toBeUndefined();
     expect(stats.totalLoops).toBe(517506);
+  });
+
+  it('keeps uncapped profile archived_loops even when compact archiveStats reports a lower loop sum', () => {
+    const stats = buildProfileStats({
+      funnelcakeProfile: {
+        pubkey: 'pubkey-1',
+        video_count: 597,
+        follower_count: 2289,
+        following_count: 0,
+        total_loops: 328099,
+        total_views: 517506,
+        archived_loops: 8129352476,
+        total_reactions: 12786,
+      },
+      loadedVideos: [],
+      archiveStats: {
+        classicVineCount: 597,
+        originalLoopCount: 12000,
+      },
+      joinedDate: new Date('2013-04-04T12:25:17Z'),
+      hasNextPage: true,
+    });
+
+    expect(stats.classicVineCount).toBe(597);
+    expect(stats.originalLoopCount).toBe(8129352476);
   });
 });
