@@ -230,4 +230,39 @@ describe('FAQPage', () => {
     expect(lines(answer).length).toBeGreaterThan(0);
     expect(lines(prerenderedAnswer)).toEqual(lines(answer));
   });
+
+  it('gives the live support@divine.video Vine reclaim flow on the page and in the prerendered copy', () => {
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /how do i claim my archived creator account\?/i }),
+    );
+
+    const answer = screen.getByRole('region', { name: /how do i claim my archived creator account\?/i });
+    expect(answer).toHaveTextContent(/support@divine\.video/i);
+    expect(answer).toHaveTextContent(/Quick bio code/i);
+    expect(answer).toHaveTextContent(/Short video clip/i);
+    expect(answer).toHaveTextContent(/14 days/i);
+    expect(answer).not.toHaveTextContent(/feature isn't ready yet/i);
+    expect(answer).not.toHaveTextContent(/hsforms\.com/i);
+
+    const prerendered = new DOMParser().parseFromString(
+      readFileSync(join(process.cwd(), 'scripts/prerender-content/faq-content.html'), 'utf8'),
+      'text/html',
+    );
+    const lines = (element: Element | null) =>
+      [...(element?.querySelectorAll('p, li') ?? [])].map((line) =>
+        line.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+    const prerenderedAnswer = prerendered.querySelector('#vine-account-recovery');
+    expect(prerenderedAnswer?.querySelector('summary')?.textContent).toBe(
+      'How do I claim my archived creator account?',
+    );
+    expect(lines(answer).length).toBeGreaterThan(0);
+    expect(lines(prerenderedAnswer)).toEqual(lines(answer));
+  });
 });

@@ -206,33 +206,54 @@ export function FAQPage() {
               <FAQQuestion value="vine-account-recovery" question="How do I claim my archived creator account?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    <strong>We're working on building an account recovery system.</strong>
+                    <strong>
+                      You can claim your archived Vine account now by emailing{' '}
+                      <a href="mailto:support@divine.video" className="text-primary hover:underline">
+                        support@divine.video
+                      </a>
+                      .
+                    </strong>
                   </p>
                   <p>
-                    Users who can prove they owned an account from the original Vine platform (through
-                    associated Twitter, Instagram, Musically/TikTok, or YouTube accounts) will be able to
-                    claim their Divine account and receive login credentials.
+                    Include the link to your archived profile on Divine (or your original Vine username)
+                    so we can locate it. To verify ownership, we offer two simple options:
                   </p>
-                  <p className="font-semibold">
-                    This feature isn't ready yet.
-                  </p>
+                  <ul className="list-disc list-inside space-y-1 ml-4">
+                    <li>
+                      <strong>Quick bio code (fastest):</strong> We will reply with a one-time code to
+                      add temporarily to the bio or About section of an active social profile tied to
+                      your Vine (Instagram, X, TikTok, YouTube, Bluesky, or your personal site). You can
+                      remove the code as soon as we verify it.
+                    </li>
+                    <li>
+                      <strong>Short video clip (if your old socials are deleted or private):</strong>{' '}
+                      Reply to{' '}
+                      <a href="mailto:support@divine.video" className="text-primary hover:underline">
+                        support@divine.video
+                      </a>{' '}
+                      with a 3–5 second video of yourself saying the verification code we send you so we
+                      can match you to your archived videos.
+                    </li>
+                  </ul>
                   <p>
-                    Divine is a one-person dev project, and these things take time. Please{' '}
-                    <Link to="/support" className="text-primary hover:underline">
-                      email us
-                    </Link>
-                    {' '}about your account, but please have patience as we work to build this system.
+                    Once verified, we will email you a private claim link (valid for 14 days) so you can
+                    set an email and password and sign in to your account with your archived videos
+                    waiting.
                   </p>
 
                   <div className="mt-4 pt-4 border-t">
                     <p className="font-semibold mb-2">Want your archived content taken down?</p>
                     <p>
-                      If you want your archived content removed from Divine, we will need evidence
-                      that it's yours. Please file a{' '}
+                      If you want your archived content removed from Divine, we will need proof that
+                      it&apos;s yours. You can email{' '}
+                      <a href="mailto:support@divine.video" className="text-primary hover:underline">
+                        support@divine.video
+                      </a>{' '}
+                      or file a{' '}
                       <Link to="/dmca" className="text-primary hover:underline">
                         DMCA takedown request
                       </Link>
-                      {' '}with proof of ownership, and we'll process it accordingly.
+                      {' '}with proof of ownership, and we&apos;ll process it accordingly.
                     </p>
                   </div>
                 </div>
