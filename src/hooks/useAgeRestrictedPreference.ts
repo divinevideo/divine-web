@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 
 import { useAgeRestrictedHideChoice } from '@/hooks/useAgeRestrictedHideChoice';
 import { checkMediaAuth } from '@/hooks/useAdultVerification';
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
+import { readMediaUrl } from '@/lib/archiveMedia';
 import { isHlsVideoUrl } from '@/lib/videoParser';
 import { isDivineMediaOrigin } from '@/lib/divineMediaUrls';
 import { isAddressableKind } from 'nostr-tools/kinds';
@@ -128,9 +128,11 @@ export function usePlayerAgeGate(video: ParsedVideoData, hlsUrl?: string) {
     const trusted = urls.filter(isDivineMediaOrigin);
     if (!trusted.length) return;
     // A public playlist tells us nothing about a segment that refused playback.
-    // Even a short MP4 with no projected playlist can switch to HLS on decode failure.
-    const hasPlaylist = !!hlsUrl || !!video.hlsUrl || urls.some(isHlsVideoUrl)
-      || getOptimalVideoUrl(video.videoUrl, 'adaptive') !== video.videoUrl;
+    // Earlier versions could also play an unadvertised playlist derived from a Divine
+    // blob, so a saved refusal may come from a segment the public MP4 says nothing about.
+    const media = readMediaUrl(video.videoUrl);
+    const hadDerivedPlaylist = !!media?.hash && media.parsed.hostname === 'media.divine.video';
+    const hasPlaylist = !!hlsUrl || !!video.hlsUrl || urls.some(isHlsVideoUrl) || hadDerivedPlaylist;
     let current = true;
     void Promise.all(trusted.map(checkMediaAuth)).then(results => {
       if (!current || !needsLegacyCheck(new Set(readDiscoveredIds()), video)) return;
