@@ -149,6 +149,12 @@ describe('shouldKeepPublishedClaim', () => {
     })).toBe(true);
   });
 
+  it('keeps an Instagram claim another client wrote without a proof', () => {
+    // This page only ever lists Instagram accounts linked by signing in, so it
+    // must not delete a claim it can't have written.
+    expect(shouldKeepPublishedClaim({ platform: 'instagram', identity: 'example', proof: '' })).toBe(true);
+  });
+
   it('drops malformed claims for platforms the verifier handles', () => {
     expect(shouldKeepPublishedClaim({ platform: 'github', identity: '', proof: 'abc123' })).toBe(false);
     expect(shouldKeepPublishedClaim({ platform: 'twitter', identity: 'alice', proof: '' })).toBe(false);

@@ -224,6 +224,9 @@ export function validateExternalIdentityClaim(
  */
 export function shouldKeepPublishedClaim(claim: ExternalIdentityClaimInput): boolean {
   const platform = canonicalPlatform(claim.platform);
+  // Instagram accounts are linked only by signing in, never through this site's
+  // form, so an Instagram claim that looks malformed is another client's.
+  if (platform === 'instagram') return true;
   return !isValidVerifierPlatform(platform)
     || validateExternalIdentityClaim({ ...claim, proof: cleanProofId(platform, claim.proof) }).valid;
 }
