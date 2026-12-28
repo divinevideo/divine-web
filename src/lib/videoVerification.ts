@@ -373,22 +373,59 @@ function getAIDetectionResultFromLabels(
   };
 }
 
+interface ModerationLookup {
+  controller: AbortController;
+  readers: number;
+  result: Promise<VideoModerationStatus | null>;
+}
+
+// Share only outstanding checks for the same endpoint. Never memoize an allow decision.
+const moderationLookups = new Map<string, ModerationLookup>();
+
 export async function fetchVideoModerationStatus(
   sha256: string,
   signal?: AbortSignal,
   options: { publicEndpointFallback?: boolean } = {},
 ): Promise<VideoModerationStatus | null> {
   const normalized = normalizeSha256(sha256);
-  if (!normalized) return null;
-
-  const controllerSignal = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(API_CONFIG.moderationService.timeout)])
-    : AbortSignal.timeout(API_CONFIG.moderationService.timeout);
+  if (!normalized || signal?.aborted) return null;
 
   const url = API_CONFIG.moderationService.baseUrl || !options.publicEndpointFallback
     ? `${API_CONFIG.moderationService.baseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`
     : `https://moderation-api.divine.video/check-result/${normalized}`;
 
+  let lookup = moderationLookups.get(url);
+  if (!lookup) {
+    const controller = new AbortController();
+    const result = readModeration(url, controller.signal).finally(() => {
+      if (moderationLookups.get(url)?.controller === controller) moderationLookups.delete(url);
+    });
+    lookup = { controller, readers: 0, result };
+    moderationLookups.set(url, lookup);
+  }
+  const current = lookup;
+  current.readers++;
+  return new Promise(resolve => {
+    const cancel = () => {
+      resolve(null);
+      if (--current.readers === 0 && moderationLookups.get(url) === current) {
+        moderationLookups.delete(url);
+        current.controller.abort();
+      }
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    current.result.then(status => {
+      signal?.removeEventListener('abort', cancel);
+      resolve(status);
+    }, () => {
+      signal?.removeEventListener('abort', cancel);
+      resolve(null);
+    });
+  });
+}
+
+async function readModeration(url: string, signal: AbortSignal): Promise<VideoModerationStatus | null> {
+  const controllerSignal = AbortSignal.any([signal, AbortSignal.timeout(API_CONFIG.moderationService.timeout)]);
   try {
     const response = await fetch(url, { signal: controllerSignal });
     if (!response.ok) return null;
