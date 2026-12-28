@@ -24,4 +24,14 @@ describe('MarketingHeader', () => {
     expect(tvLink).toHaveAttribute('rel', expect.stringContaining('noopener'));
     expect(tvLink).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
   });
+
+  it('links to the FAQ page in the app', () => {
+    render(
+      <MemoryRouter>
+        <MarketingHeader />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'FAQ' })).toHaveAttribute('href', '/faq');
+  });
 });
