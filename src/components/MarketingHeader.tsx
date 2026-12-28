@@ -3,6 +3,7 @@
 
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { SmartLink } from "@/components/SmartLink";
 import { DIVINE_TV_URL } from "@/config/divineServices";
 
 export function MarketingHeader() {
@@ -35,12 +36,12 @@ export function MarketingHeader() {
             >
               Blog
             </a>
-            <Link
+            <SmartLink
               to="/faq"
               className="text-sm font-medium text-brand-off-white hover:text-brand-green transition-colors"
             >
               FAQ
-            </Link>
+            </SmartLink>
             <a
               href="https://about.divine.video/news/"
               className="text-sm font-medium text-brand-off-white hover:text-brand-green transition-colors"
