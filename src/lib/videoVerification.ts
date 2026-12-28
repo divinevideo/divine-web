@@ -2,6 +2,7 @@
 // ABOUTME: Matches the mobile app's badge precedence for original Vine, Proofmode, AI scans, and unverified fallbacks
 
 import type { NostrEvent } from '@nostrify/nostrify';
+import { shareRequest } from '@/lib/sharedRequest';
 import { API_CONFIG } from '@/config/api';
 import { getAcceptedProof, type VideoProof } from '@/lib/proofVerdict';
 import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
@@ -379,22 +380,21 @@ export async function fetchVideoModerationStatus(
   options: { publicEndpointFallback?: boolean } = {},
 ): Promise<VideoModerationStatus | null> {
   const normalized = normalizeSha256(sha256);
-  if (!normalized) return null;
-
-  const controllerSignal = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(API_CONFIG.moderationService.timeout)])
-    : AbortSignal.timeout(API_CONFIG.moderationService.timeout);
+  if (!normalized || signal?.aborted) return null;
 
   const url = API_CONFIG.moderationService.baseUrl || !options.publicEndpointFallback
     ? `${API_CONFIG.moderationService.baseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`
     : `https://moderation-api.divine.video/check-result/${normalized}`;
 
+  // Only share outstanding requests. Never retain a completed visibility decision.
   try {
-    const response = await fetch(url, { signal: controllerSignal });
-    if (!response.ok) return null;
-
-    const payload = await response.json() as Record<string, unknown>;
-    return parseVideoModerationStatus(payload);
+    return await shareRequest(`moderation:${url}`, async (sharedSignal) => {
+      const response = await fetch(url, {
+        signal: AbortSignal.any([sharedSignal, AbortSignal.timeout(API_CONFIG.moderationService.timeout)]),
+      });
+      if (!response.ok) return null;
+      return parseVideoModerationStatus(await response.json() as Record<string, unknown>);
+    }, signal);
   } catch {
     return null;
   }

@@ -185,10 +185,12 @@ export function buildPlaybackUrls(
   {
     now = Date.now(),
     isVineMigrated = false,
+    canonicalizeOriginal = false,
     confirmedPaths,
   }: {
     now?: number;
     isVineMigrated?: boolean;
+    canonicalizeOriginal?: boolean;
     confirmedPaths?: ReadonlySet<string>;
   } = {},
 ): string[] {
@@ -213,6 +215,13 @@ export function buildPlaybackUrls(
       continue;
     }
     urls.push(fallback);
+  }
+  // The bare hash and its .mp4 alias address the same verified original.
+  // Never strip signatures, fragments, rendition names or third-party paths.
+  if (canonicalizeOriginal) {
+    return [...new Set(urls.map(url =>
+      /^https:\/\/media\.divine\.video\/[0-9a-f]{64}\.mp4$/.test(url) ? url.slice(0, -4) : url
+    ))];
   }
   return [...new Set(urls)];
 }

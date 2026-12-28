@@ -54,6 +54,7 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[], discoveries: Readonl
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, video.fallbackVideoUrls ?? [], {
         isVineMigrated: video.isVineMigrated,
+        canonicalizeOriginal: true,
       });
       videoCandidates.push({
         canonicalUrl,

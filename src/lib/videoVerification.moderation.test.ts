@@ -48,3 +48,26 @@ describe('fetchVideoModerationStatus transport', () => {
     );
   });
 });
+
+it('shares concurrent checks without reusing a completed decision or another endpoint', async () => {
+  const hash = 'b'.repeat(64);
+  const abort = new AbortController();
+  const lookup = vi.fn().mockImplementation(async () =>
+    new Response(JSON.stringify({ age_restricted: true })));
+  vi.stubGlobal('fetch', lookup);
+  try {
+    moderationConfig.baseUrl = '';
+    const first = fetchVideoModerationStatus(hash, abort.signal);
+    const second = fetchVideoModerationStatus(hash);
+    const direct = fetchVideoModerationStatus(hash, undefined, { publicEndpointFallback: true });
+    abort.abort();
+    expect(await first).toBeNull();
+    expect((await second)?.ageRestricted).toBe(true);
+    expect((await direct)?.ageRestricted).toBe(true);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    await fetchVideoModerationStatus(hash);
+    expect(lookup).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

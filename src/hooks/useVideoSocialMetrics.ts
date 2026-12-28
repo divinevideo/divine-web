@@ -6,7 +6,7 @@ import { getFunnelcakeBaseUrl } from '@/config/api';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useInteractionSource } from '@/hooks/useInteractionSource';
 import { getFunnelcakeUrl, hasFunnelcake } from '@/config/relays';
-import { fetchVideoStats } from '@/lib/funnelcakeClient';
+import { feedVideoStats } from '@/lib/feedVideoStats';
 import { canAttemptFunnelcake } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 import { emptySocialMetrics } from '@/lib/videoSocialMetrics';
@@ -48,7 +48,7 @@ export function useVideoSocialMetrics(
       }
 
       try {
-        const stats = await fetchVideoStats(apiUrl, videoId, signal);
+        const stats = await feedVideoStats(apiUrl, videoId, signal);
         return {
           ...emptyMetrics,
           viewCount: stats.views ?? 0,
