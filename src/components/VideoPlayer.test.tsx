@@ -2617,10 +2617,10 @@ describe('VideoPlayer', () => {
       }
     });
 
-    it('adopts a live #divine-ssr-video that already fell back to the original blob URL without resetting to 480p', async () => {
+    it.each(['', '.mp4'])('adopts a live original blob%s fallback without resetting to 480p', async (suffix) => {
       const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
       const hash = 'b'.repeat(64);
-      const originalUrl = `https://media.divine.video/${hash}`;
+      const originalUrl = `https://media.divine.video/${hash}${suffix}`;
 
       const root = document.createElement('div');
       const ssrVideo = document.createElement('video');

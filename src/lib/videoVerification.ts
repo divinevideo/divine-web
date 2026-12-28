@@ -2,6 +2,7 @@
 // ABOUTME: Matches the mobile app's badge precedence for original Vine, Proofmode, AI scans, and unverified fallbacks
 
 import type { NostrEvent } from '@nostrify/nostrify';
+import { shareRequest } from '@/lib/sharedRequest';
 import { API_CONFIG } from '@/config/api';
 import { getAcceptedProof, type VideoProof } from '@/lib/proofVerdict';
 import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
@@ -373,15 +374,6 @@ function getAIDetectionResultFromLabels(
   };
 }
 
-interface ModerationLookup {
-  controller: AbortController;
-  readers: number;
-  result: Promise<VideoModerationStatus | null>;
-}
-
-// Share only outstanding checks for the same endpoint. Never memoize an allow decision.
-const moderationLookups = new Map<string, ModerationLookup>();
-
 export async function fetchVideoModerationStatus(
   sha256: string,
   signal?: AbortSignal,
@@ -394,44 +386,15 @@ export async function fetchVideoModerationStatus(
     ? `${API_CONFIG.moderationService.baseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`
     : `https://moderation-api.divine.video/check-result/${normalized}`;
 
-  let lookup = moderationLookups.get(url);
-  if (!lookup) {
-    const controller = new AbortController();
-    const result = readModeration(url, controller.signal).finally(() => {
-      if (moderationLookups.get(url)?.controller === controller) moderationLookups.delete(url);
-    });
-    lookup = { controller, readers: 0, result };
-    moderationLookups.set(url, lookup);
-  }
-  const current = lookup;
-  current.readers++;
-  return new Promise(resolve => {
-    const cancel = () => {
-      resolve(null);
-      if (--current.readers === 0 && moderationLookups.get(url) === current) {
-        moderationLookups.delete(url);
-        current.controller.abort();
-      }
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    current.result.then(status => {
-      signal?.removeEventListener('abort', cancel);
-      resolve(status);
-    }, () => {
-      signal?.removeEventListener('abort', cancel);
-      resolve(null);
-    });
-  });
-}
-
-async function readModeration(url: string, signal: AbortSignal): Promise<VideoModerationStatus | null> {
-  const controllerSignal = AbortSignal.any([signal, AbortSignal.timeout(API_CONFIG.moderationService.timeout)]);
+  // Only share outstanding requests. Never retain a completed visibility decision.
   try {
-    const response = await fetch(url, { signal: controllerSignal });
-    if (!response.ok) return null;
-
-    const payload = await response.json() as Record<string, unknown>;
-    return parseVideoModerationStatus(payload);
+    return await shareRequest(`moderation:${url}`, async (sharedSignal) => {
+      const response = await fetch(url, {
+        signal: AbortSignal.any([sharedSignal, AbortSignal.timeout(API_CONFIG.moderationService.timeout)]),
+      });
+      if (!response.ok) return null;
+      return parseVideoModerationStatus(await response.json() as Record<string, unknown>);
+    }, signal);
   } catch {
     return null;
   }
