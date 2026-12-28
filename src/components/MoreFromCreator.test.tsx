@@ -5,8 +5,9 @@ import { MoreFromCreator } from './MoreFromCreator';
 import { initializeI18n } from '@/lib/i18n';
 import type { ParsedVideoData } from '@/types/video';
 
-const { feed, view, author, hidden, gridProps } = vi.hoisted(() => ({
-  feed: { videos: [] as unknown[] },
+const { feed, view, author, hidden, gridProps, next, provider } = vi.hoisted(() => ({
+  feed: { videos: [] as unknown[], more: false, second: [] as unknown[], loading: false },
+  next: vi.fn(), provider: vi.fn(),
   view: { near: true },
   author: { data: undefined as unknown },
   hidden: new Set<string>(),
@@ -14,10 +15,16 @@ const { feed, view, author, hidden, gridProps } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/hooks/useVideoProvider', () => ({
-  useVideoProvider: ({ feedType, pubkey, enabled }: { feedType: string; pubkey: string; enabled: boolean }) => ({
-    data: enabled && feedType === 'profile' && pubkey === 'a'.repeat(64)
-      ? { pages: [{ videos: feed.videos }] } : undefined,
-  }),
+  useVideoProvider: (options: { feedType: string; pubkey: string; enabled: boolean }) => {
+    provider(options);
+    const pages = [{ videos: feed.videos }];
+    if (feed.second.length) pages.push({ videos: feed.second });
+    return {
+      data: options.enabled && options.feedType === 'profile' && options.pubkey === 'a'.repeat(64)
+        ? { pages } : undefined,
+      hasNextPage: feed.more, fetchNextPage: next, isFetchingNextPage: feed.loading,
+    };
+  },
 }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => author }));
 vi.mock('react-intersection-observer', () => ({ useInView: () => ({ ref: vi.fn(), inView: view.near }) }));
@@ -49,6 +56,11 @@ describe('MoreFromCreator', () => {
   beforeEach(async () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
     feed.videos = [];
+    feed.more = false;
+    feed.second = [];
+    feed.loading = false;
+    next.mockClear();
+    provider.mockClear();
     view.near = true;
     author.data = { metadata: { name: 'Alice' } };
     hidden.clear();
@@ -63,6 +75,36 @@ describe('MoreFromCreator', () => {
     expect(screen.getByRole('link', { name: 'More from Alice' })).toHaveAttribute('href', expect.stringMatching(/^\/profile\/npub1/));
     expect(screen.getAllByRole('listitem').map(item => item.textContent))
       .toEqual(['event-0', 'event-2', 'event-3', 'event-4', 'event-5', 'event-6']);
+  });
+
+  it('checks only a tile-sized page when the first six are usable', () => {
+    feed.videos = [1, 2, 3, 4, 5, 6].map(clip);
+    feed.more = true;
+    renderFor(clip(0));
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 6, enabled: true }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('requests one more page when filtering leaves gaps, preserving the original slots', () => {
+    feed.videos = [0, 1, 2, 3, 4, 5].map(clip);
+    feed.more = true;
+    hidden.add('event-2');
+    const { rerender } = renderFor(clip(1));
+    expect(next).toHaveBeenCalledTimes(1);
+    feed.second = [{ ...clip(6), ageRestricted: true }, clip(7), clip(8), clip(9)];
+    rerender(<MemoryRouter><MoreFromCreator video={clip(1)} shouldHideVideo={item => hidden.has(item.id)} /></MemoryRouter>);
+    expect(screen.getAllByRole('listitem').map(item => item.textContent))
+      .toEqual(['event-0', 'event-3', 'event-4', 'event-5', 'event-7', 'event-8']);
+    expect(gridProps.mock.lastCall![0].navigationIndices.get('event-7')).toBe(7);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at two pages even if both contain gated clips', () => {
+    feed.more = true;
+    feed.videos = [0, 1, 2, 3, 4, 5].map(clip);
+    feed.second = [{ ...clip(6), ageRestricted: true }];
+    renderFor(clip(1));
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('opens each loop at its own place in the creator feed', () => {

@@ -1,7 +1,7 @@
 // ABOUTME: Grid of a creator's other loops, shown under a video that has no feed around it
 // ABOUTME: Gives visitors who arrive from search or a shared link something to watch next
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInView } from 'react-intersection-observer';
 import { SectionHeader } from '@/components/brand/SectionHeader';
@@ -32,7 +32,11 @@ export function MoreFromCreator({ video, shouldHideVideo }: MoreFromCreatorProps
   const author = useAuthor(video.pubkey, { initialName: video.authorName });
   // Wait until the viewer scrolls near, so this never competes with the video they came for.
   const { ref, inView } = useInView({ triggerOnce: true, rootMargin: '300px' });
-  const { data } = useVideoProvider({ feedType: 'profile', pubkey: video.pubkey, enabled: inView });
+  // Profile pages check moderation before returning their candidates. Start
+  // with only enough candidates to fill the grid.
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage, dataSource } = useVideoProvider({
+    feedType: 'profile', pubkey: video.pubkey, enabled: inView, pageSize: MAX_VIDEOS,
+  });
 
   // Tiles open the creator's feed, which counts the video on this page too, so
   // each one keeps its position from before that video is taken out.
@@ -49,6 +53,19 @@ export function MoreFromCreator({ video, shouldHideVideo }: MoreFromCreatorProps
       positions: new Map(feed.map((item, index) => [item.id, index])),
     };
   }, [data, gatedIds, shouldHideVideo, video]);
+
+  // Keep the original twelve-candidate window when a clip is hidden or is
+  // the one being watched. Avoid a retry loop if loading the next page fails.
+  const requestedFor = useRef<string>();
+  const pageCount = data?.pages.length ?? 0;
+  useEffect(() => {
+    const key = `${dataSource}:${video.pubkey}`;
+    if (requestedFor.current !== key) requestedFor.current = undefined;
+    if (!inView || pageCount !== 1 || videos.length >= MAX_VIDEOS || !hasNextPage
+      || isFetchingNextPage || requestedFor.current === key) return;
+    requestedFor.current = key;
+    fetchNextPage();
+  }, [dataSource, video.pubkey, inView, pageCount, videos.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   if (videos.length === 0) return <div ref={ref} />;
 
