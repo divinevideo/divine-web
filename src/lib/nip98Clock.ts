@@ -1,4 +1,5 @@
 import { API_CONFIG } from '@/config/api';
+import { getLightningAddressApiUrl } from '@/config/wallet';
 
 const SAMPLE_LIFETIME_MS = 5 * 60_000;
 const MAX_SKEW_MS = 60 * 60_000;
@@ -20,6 +21,15 @@ export function isTimedRequest(method: string, url: string): boolean {
       // Includes the production, staging and configured first-party aliases.
       return /^(?:api|relay)(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
         || target.origin === new URL(API_CONFIG.funnelcake.baseUrl).origin;
+    }
+    const lightningWallet = target.pathname === '/api/lightning/wallet'
+      && (method === 'GET' || method === 'PUT' || method === 'DELETE');
+    const lightningQuotes = (target.pathname === '/api/lightning/quotes' && method === 'GET')
+      || (target.pathname === '/api/lightning/quotes/collected' && method === 'POST');
+    if (lightningWallet || lightningQuotes) {
+      const configuredLightning = getLightningAddressApiUrl();
+      return /^names(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
+        || (configuredLightning !== null && target.origin === configuredLightning);
     }
     const { baseUrl, endpoints } = API_CONFIG.supportersService;
     return (method === 'GET' && url === baseUrl + endpoints.me)

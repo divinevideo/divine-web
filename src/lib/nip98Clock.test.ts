@@ -158,6 +158,60 @@ describe('signed requests on a device with an inaccurate clock', () => {
     });
   });
 
+  it('uses edge time for Lightning address wallet and quote requests on a fast device', async () => {
+    const { createLightningAddressApi } = await import('@/lib/cashu/lightningAddress');
+    const pubkey = 'a'.repeat(64);
+    const walletPubkey = 'b'.repeat(64);
+    const mintUrl = 'https://mint.example.org';
+    const signEvent = vi.fn(async event => ({ ...event, pubkey }));
+    const signer = { signEvent } as unknown as NostrSigner;
+    const apiFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const header = new Headers(init?.headers).get('Authorization')!;
+      const event = JSON.parse(atob(header.slice(6)));
+      if (event.created_at > server / 1000 + 10) return Response.json({ ok: false, error: 'Event timestamp too old or in future' }, { status: 401 });
+      const target = new URL(String(input));
+      if (target.pathname === '/api/lightning/wallet' && init?.method === 'GET') {
+        return Response.json({ wallet: { mint_url: mintUrl, wallet_pubkey: walletPubkey }, lightning_address: 'alice@divine.video' });
+      }
+      if (target.pathname === '/api/lightning/wallet' && init?.method === 'PUT') {
+        return Response.json({ wallet: { mint_url: mintUrl, wallet_pubkey: walletPubkey }, lightning_address: 'alice@divine.video' });
+      }
+      if (target.pathname === '/api/lightning/wallet' && init?.method === 'DELETE') {
+        return Response.json({ ok: true, removed: true });
+      }
+      if (target.pathname === '/api/lightning/quotes' && init?.method === 'GET') {
+        return Response.json({ quotes: [], next_cursor: null });
+      }
+      if (target.pathname === '/api/lightning/quotes/collected' && init?.method === 'POST') {
+        return Response.json({ ok: true });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const api = createLightningAddressApi({ baseUrl: 'https://names.divine.video', signer, fetch: apiFetch as unknown as typeof fetch });
+    expect(await api.getRegistration()).toMatchObject({ mintUrl, walletPubkey, address: 'alice@divine.video' });
+    expect(await api.register(mintUrl, walletPubkey)).toMatchObject({ status: 'registered' });
+    expect(await api.listQuotes('cursor-1')).toEqual({ quotes: [], nextCursor: null });
+    await expect(api.reportCollected([{ mintUrl, quoteId: 'quote-1' }])).resolves.toBeUndefined();
+    expect(await api.unregister(pubkey)).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(signEvent).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([
+    ['https://names.preview.divine.video', '/api/lightning/quotes', 'GET', server],
+    ['https://names.divine.video', '/api/username/claim', 'POST', local],
+    ['https://names.example.org', '/api/lightning/quotes', 'GET', local],
+  ] as const)('uses edge time only for Divine Lightning address routes (%s%s %s)', async (origin, path, method, expected) => {
+    vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', origin);
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    const url = origin + path;
+    const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, method);
+    expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(expected / 1000);
+  });
+
   it.each([
     ['https://relay.staging.dvines.org', server],
     ['https://api.preview.divine.video/', server],
