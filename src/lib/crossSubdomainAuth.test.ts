@@ -480,6 +480,12 @@ describe('hydrateLoginFromCookie', () => {
   // --- Damaged saved values and incomplete cookies ---
 
   const HOUR_MS = 3600000;
+  const damaged: Array<[string, string | null]> = [
+    ['the text "undefined"', 'undefined'],
+    ['cut-off JSON', '17985{'],
+    ['the wrong type', '"soon"'],
+    ['missing', null],
+  ];
   const sharedSession = () => ({
     token: 'shared-token',
     expiration: Date.now() + HOUR_MS,
@@ -491,6 +497,26 @@ describe('hydrateLoginFromCookie', () => {
       if (value !== null) localStorage.setItem(key, value);
     }
   };
+
+  it.each(damaged)('restarts the session start time when the saved one is %s', (_name, savedStart) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(now + HOUR_MS),
+      keycast_session_start: savedStart,
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_session_start')).toBe(String(now));
+    expect(getJwtCookie()).toEqual({
+      token: 'saved-token',
+      expiration: now + HOUR_MS,
+      sessionStart: now,
+      rememberMe: false,
+    });
+  });
 
   // Which login wins, for every saved session and every shared cookie. The first
   // two numbers are hours until the token expires, null means there is none.

@@ -75,7 +75,9 @@ export function useDivineSession() {
 
   // Update state when storage values change
   useEffect(() => {
-    if (!token || !expiration || !sessionStart) {
+    // The same two values getValidToken() needs, so that both agree on whether
+    // someone is signed in. The start time can be missing.
+    if (!token || !expiration) {
       setState({
         session: null,
         isExpired: false,
@@ -86,9 +88,10 @@ export function useDivineSession() {
     }
 
     const now = Date.now();
+    const startedAt = sessionStart ?? now;
     const isExpired = now > expiration;
     const isExpiringSoon = now > expiration - EXPIRATION_WARNING_MS;
-    const sessionAge = now - sessionStart;
+    const sessionAge = now - startedAt;
     const sessionExpired = sessionAge > REMEMBER_ME_DURATION_MS;
 
     // If remember me is disabled and token expired, need reauth
@@ -102,7 +105,7 @@ export function useDivineSession() {
         token,
         email: email || undefined,
         expiresAt: expiration,
-        sessionStart,
+        sessionStart: startedAt,
         rememberMe,
         bunkerUrl: bunkerUrl || undefined,
       },
@@ -177,16 +180,14 @@ export function useDivineSession() {
       // Keep original sessionStart to track 1-week limit
 
       // Update JWT cookie with refreshed token
-      if (sessionStart) {
-        setJwtCookie({
-          token: newToken,
-          expiration: expiresAt,
-          sessionStart,
-          rememberMe,
-          email: email || undefined,
-          bunkerUrl: bunkerUrl || undefined,
-        });
-      }
+      setJwtCookie({
+        token: newToken,
+        expiration: expiresAt,
+        sessionStart: sessionStart ?? now,
+        rememberMe,
+        email: email || undefined,
+        bunkerUrl: bunkerUrl || undefined,
+      });
     },
     [setToken, setExpiration, sessionStart, rememberMe, email, bunkerUrl]
   );
@@ -200,11 +201,11 @@ export function useDivineSession() {
       setBunkerUrl(url);
 
       // Update JWT cookie with bunker URL
-      if (token && expiration && sessionStart) {
+      if (token && expiration) {
         setJwtCookie({
           token,
           expiration,
-          sessionStart,
+          sessionStart: sessionStart ?? Date.now(),
           rememberMe,
           email: email || undefined,
           bunkerUrl: url,

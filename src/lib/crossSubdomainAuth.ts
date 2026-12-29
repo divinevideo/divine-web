@@ -233,6 +233,15 @@ function readJson(key: string): unknown {
   }
 }
 
+/** The saved start time. One that can't be read starts over. */
+function readSessionStart(): number {
+  const saved = readJson(JWT_SESSION_START_KEY);
+  if (typeof saved === 'number') return saved;
+  const now = Date.now();
+  saveJson(JWT_SESSION_START_KEY, now);
+  return now;
+}
+
 /** The hosted session in the shared cookie, unless it can't sign anyone in. */
 function readLiveJwtCookie(): JwtCookieData | null {
   const cookie = getJwtCookie();
@@ -269,8 +278,7 @@ function restoreHostedSession(): void {
 
   if (typeof token === 'string' && token) {
     const expiration = readJson(JWT_EXPIRATION_KEY);
-    const sessionStart = readJson(JWT_SESSION_START_KEY);
-    if (typeof expiration !== 'number' || typeof sessionStart !== 'number') return;
+    if (typeof expiration !== 'number') return;
     if (expiration <= Date.now()) {
       log('JWT: localStorage expired, leaving the cookie alone');
       return;
@@ -284,7 +292,7 @@ function restoreHostedSession(): void {
     setJwtCookie({
       token,
       expiration,
-      sessionStart,
+      sessionStart: readSessionStart(),
       rememberMe: Boolean(readJson(JWT_REMEMBER_ME_KEY)),
       email: (readJson(JWT_EMAIL_KEY) as string | null) || undefined,
       bunkerUrl: (readJson(JWT_BUNKER_URL_KEY) as string | null) || undefined,
