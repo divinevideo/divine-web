@@ -244,11 +244,17 @@ export function useVideoProvider({
     enabled: enabled && prefersFunnelcake && isFeaturedFeed && !!featuredTabId,
   });
 
+  // A failed profile continuation still has moderated results. Keep those
+  // visible instead of replacing them with a new relay feed.
+  const keepProfilePage = feedType === 'profile' && funnelcakeQuery.isFetchNextPageError
+    && !!funnelcakeQuery.data?.pages.length;
+  const needsFallback = !!funnelcakeQuery.error && !keepProfilePage;
+
   // Skip the NIP-11 HTTP capability probe while Funnelcake is serving the feed
   // cleanly; optimistic defaults are still returned, and live detection runs if
   // Funnelcake cannot serve the feed or errors and WebSocket fallback is needed.
   const shouldDetectRelayCapabilities =
-    enabled && (!canServeFeedViaFunnelcake(feedType) || (!isFeaturedFeed && !!funnelcakeQuery.error));
+    enabled && (!canServeFeedViaFunnelcake(feedType) || (!isFeaturedFeed && needsFallback));
   const relayCapabilities = useResolvedRelayCapabilities(relayUrl, {
     enabled: shouldDetectRelayCapabilities,
   });
@@ -268,7 +274,7 @@ export function useVideoProvider({
     enabled &&
     !isFeaturedFeed &&
     !!decision.websocketFeedType &&
-    (!shouldUseFunnelcake || !!funnelcakeQuery.error);
+    (!shouldUseFunnelcake || needsFallback);
 
   const websocketQuery = useInfiniteVideos({
     feedType: decision.websocketFeedType || 'recent',
@@ -279,7 +285,7 @@ export function useVideoProvider({
     enabled: shouldEnableWebsocket,
   });
 
-  const usingWebsocketFallback = shouldUseFunnelcake && !!funnelcakeQuery.error && !!decision.websocketFeedType && !isFeaturedFeed;
+  const usingWebsocketFallback = shouldUseFunnelcake && needsFallback && !!decision.websocketFeedType && !isFeaturedFeed;
   const activeQuery = usingWebsocketFallback
     ? websocketQuery
     : (isFeaturedFeed ? featuredQuery : (shouldUseFunnelcake ? funnelcakeQuery : websocketQuery));
