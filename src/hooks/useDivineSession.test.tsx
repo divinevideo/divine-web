@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useDivineSession } from './useDivineSession';
 
-const { mockMsUntilRenewal, mockRefreshDivineSession } = vi.hoisted(() => ({
+const { mockMsUntilRenewal, mockRefreshDivineSession, mockSetJwtCookie } = vi.hoisted(() => ({
   mockMsUntilRenewal: vi.fn<() => number | null>(),
   mockRefreshDivineSession: vi.fn<() => Promise<string | null>>(),
+  mockSetJwtCookie: vi.fn(),
 }));
+
+vi.mock('@/lib/crossSubdomainAuth', () => ({ setJwtCookie: mockSetJwtCookie }));
 
 vi.mock('@/lib/divineLogin', () => ({
   RENEWAL_WAIT_MS: 10_000,
@@ -46,6 +49,7 @@ describe('useDivineSession', () => {
     mockRefreshDivineSession.mockResolvedValue(null);
     mockMsUntilRenewal.mockReset();
     mockMsUntilRenewal.mockReturnValue(null);
+    mockSetJwtCookie.mockReset();
   });
 
   afterEach(() => {
@@ -67,6 +71,59 @@ describe('useDivineSession', () => {
 
     expect(result.current.session?.email).toBeUndefined();
     expect(result.current.getValidToken()).toBe(token);
+  });
+
+  it.each([
+    ['missing', null],
+    ['saved as null', 'null'],
+    ['the text "undefined"', 'undefined'],
+  ])('has a session whenever it has a valid token, also when the start time is %s', (_name, savedStart) => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    const token = createToken(expiresAt);
+    localStorage.setItem('keycast_jwt_token', JSON.stringify(token));
+    localStorage.setItem('keycast_jwt_expiration', JSON.stringify(expiresAt * 1000));
+    if (savedStart !== null) localStorage.setItem('keycast_session_start', savedStart);
+
+    const { result } = renderHook(() => useDivineSession());
+
+    expect(result.current.getValidToken()).toBe(token);
+    expect(result.current.session).toMatchObject({ token, expiresAt: expiresAt * 1000 });
+    expect(result.current.needsReauth).toBe(false);
+  });
+
+  it('keeps the session when another tab removes its start time', () => {
+    const token = createToken(Math.floor(Date.now() / 1000) + 3600);
+    const { result } = renderHook(() => useDivineSession());
+    act(() => result.current.saveSession(token, null, false));
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'keycast_session_start', newValue: null }));
+    });
+
+    expect(result.current.getValidToken()).toBe(token);
+    expect(result.current.session?.token).toBe(token);
+  });
+
+  const renew = (hook: ReturnType<typeof useDivineSession>) => hook.refreshSession(createToken(4102444800));
+  const addBunkerLink = (hook: ReturnType<typeof useDivineSession>) => hook.saveBunkerUrl('bunker://new');
+  it.each([
+    ['a renewed token', 'saved', renew],
+    ['a renewed token', 'missing', renew],
+    ['a bunker link', 'saved', addBunkerLink],
+    ['a bunker link', 'missing', addBunkerLink],
+  ])('shares %s with other subdomains when the start time is %s', (_name, start, change) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    localStorage.setItem('keycast_jwt_token', '"saved-token"');
+    localStorage.setItem('keycast_jwt_expiration', String(now + 3600_000));
+    if (start === 'saved') localStorage.setItem('keycast_session_start', '1000');
+    const { result } = renderHook(() => useDivineSession());
+
+    act(() => change(result.current));
+
+    expect(mockSetJwtCookie).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sessionStart: start === 'saved' ? 1000 : now }),
+    );
   });
 
   it('syncs a saved session across hook instances in the same tab', async () => {

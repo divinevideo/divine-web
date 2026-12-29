@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { getCookieDomain, getLoginCookie, setLoginCookie, clearLoginCookie, hydrateLoginFromCookie, setJwtCookie, getJwtCookie, clearJwtCookie, isValidBunkerData } from './crossSubdomainAuth';
 
-// Mock localStorage for Node.js environment
+// Mock localStorage for Node.js environment. Like a browser's, it stores text only.
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
   return {
-    getItem: (key: string) => store[key] || null,
-    setItem: (key: string, value: string) => { store[key] = value; },
+    getItem: (key: string) => store[key] ?? null,
+    setItem: (key: string, value: string) => { store[key] = String(value); },
     removeItem: (key: string) => { delete store[key]; },
     clear: () => { store = {}; },
     get length() { return Object.keys(store).length; },
@@ -250,6 +250,7 @@ describe('hydrateLoginFromCookie', () => {
 
   beforeEach(() => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(mockUUID as `${string}-${string}-${string}-${string}-${string}`);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -433,6 +434,377 @@ describe('hydrateLoginFromCookie', () => {
     hydrateLoginFromCookie();
 
     expect(localStorage.getItem('keycast_jwt_token')).toBeNull();
+  });
+
+  it('self-heals literal "undefined" JWT metadata in localStorage without throwing', () => {
+    const expiration = Date.now() + 86400000;
+    const sessionStart = Date.now();
+    localStorage.setItem('keycast_jwt_token', JSON.stringify('eyJ0eXAiOiJKV1QifQ.valid'));
+    localStorage.setItem('keycast_jwt_expiration', JSON.stringify(expiration));
+    localStorage.setItem('keycast_session_start', JSON.stringify(sessionStart));
+    localStorage.setItem('keycast_remember_me', 'undefined');
+    localStorage.setItem('keycast_email', 'undefined');
+    localStorage.setItem('keycast_bunker_url', 'undefined');
+
+    expect(() => hydrateLoginFromCookie()).not.toThrow();
+
+    expect(localStorage.getItem('keycast_remember_me')).toBeNull();
+    expect(localStorage.getItem('keycast_email')).toBeNull();
+    expect(localStorage.getItem('keycast_bunker_url')).toBeNull();
+    expect(getJwtCookie()).toEqual({
+      token: 'eyJ0eXAiOiJKV1QifQ.valid',
+      expiration,
+      sessionStart,
+      rememberMe: false,
+    });
+  });
+
+  it('recovers from literal "undefined" JWT token by hydrating from valid cookie', () => {
+    const expiration = Date.now() + 86400000;
+    const sessionStart = Date.now();
+    const jwtData = {
+      token: 'eyJ0eXAiOiJKV1QifQ.fromcookie',
+      expiration,
+      sessionStart,
+      rememberMe: true,
+      email: 'recovered@divine.video',
+    };
+    localStorage.setItem('keycast_jwt_token', 'undefined');
+    cookieJar = `divine_jwt=${btoa(JSON.stringify(jwtData))}`;
+
+    expect(() => hydrateLoginFromCookie()).not.toThrow();
+
+    expect(JSON.parse(localStorage.getItem('keycast_jwt_token')!)).toBe(jwtData.token);
+    expect(JSON.parse(localStorage.getItem('keycast_email')!)).toBe('recovered@divine.video');
+  });
+
+  // --- Damaged saved values and incomplete cookies ---
+
+  const REMOVED = '[crossSubdomainAuth] Removed an unreadable saved value:';
+  const HOUR_MS = 3600000;
+  const damaged: Array<[string, string | null]> = [
+    ['the text "undefined"', 'undefined'],
+    ['cut-off JSON', '17985{'],
+    ['the wrong type', '"soon"'],
+    ['missing', null],
+  ];
+  const wholeSecond = (ms: number) => Math.floor(ms / 1000) * 1000;
+  const tokenExpiringAt = (ms: number) => `e30.${btoa(JSON.stringify({ exp: ms / 1000 }))}.sig`;
+  const sharedSession = () => ({
+    token: 'shared-token',
+    expiration: Date.now() + HOUR_MS,
+    sessionStart: 1000,
+    rememberMe: false,
+  });
+  const saveRaw = (values: Record<string, string | null>) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value !== null) localStorage.setItem(key, value);
+    }
+  };
+
+  it.each(damaged)('restarts the session start time when the saved one is %s', (_name, savedStart) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(now + HOUR_MS),
+      keycast_session_start: savedStart,
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_session_start')).toBe(String(now));
+    expect(getJwtCookie()).toEqual({
+      token: 'saved-token',
+      expiration: now + HOUR_MS,
+      sessionStart: now,
+      rememberMe: false,
+    });
+  });
+
+  it.each(damaged)('takes the expiry from the token when the saved one is %s', (_name, savedExpiry) => {
+    const expiration = wholeSecond(Date.now() + HOUR_MS);
+    const token = tokenExpiringAt(expiration);
+    saveRaw({
+      keycast_jwt_token: JSON.stringify(token),
+      keycast_jwt_expiration: savedExpiry,
+      keycast_session_start: '1000',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBe(String(expiration));
+    expect(getJwtCookie()).toEqual({ token, expiration, sessionStart: 1000, rememberMe: false });
+  });
+
+  it('counts a session as expired when neither its saved expiry nor its token says when it ends', () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    saveRaw({ keycast_jwt_token: '"no-expiry-inside"', keycast_jwt_expiration: 'undefined' });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"no-expiry-inside"');
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBe(String(now));
+  });
+
+  // Which login wins, for every saved session and every shared cookie. The first
+  // two numbers are hours until the token expires, null means there is none.
+  it.each<[number | null, number | null, boolean, string | null, string | null]>([
+    // saved, cookie, refresh token here, saved token after, cookie token after
+    [null, null, false, null, null],
+    [null, -1, false, null, 'shared-token'],
+    [null, 1, false, 'shared-token', 'shared-token'],
+    [null, 1, true, 'shared-token', 'shared-token'],
+    [2, null, false, 'saved-token', 'saved-token'],
+    [2, -1, false, 'saved-token', 'saved-token'],
+    [2, 1, false, 'saved-token', 'saved-token'],
+    [2, 2, false, 'saved-token', 'saved-token'],
+    [1, 2, false, 'saved-token', 'shared-token'],
+    [1, 2, true, 'saved-token', 'shared-token'],
+    [-1, null, false, 'saved-token', null],
+    [-1, -2, false, 'saved-token', 'shared-token'],
+    [-1, 1, false, 'shared-token', 'shared-token'],
+    [-1, 1, true, 'saved-token', 'shared-token'],
+  ])('saved session ends in %s h, cookie in %s h, refresh token here: %s', (savedHours, cookieHours, canRenew, savedAfter, cookieAfter) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    if (savedHours !== null) {
+      saveRaw({
+        keycast_jwt_token: '"saved-token"',
+        keycast_jwt_expiration: String(now + savedHours * HOUR_MS),
+        keycast_session_start: '1000',
+      });
+    }
+    if (cookieHours !== null) setJwtCookie({ ...sharedSession(), expiration: now + cookieHours * HOUR_MS });
+    if (canRenew) localStorage.setItem('divine_session', '{"refreshToken":"refresh"}');
+    // The app saves an empty list when no other account is signed in
+    localStorage.setItem(STORAGE_KEY, '[]');
+
+    hydrateLoginFromCookie();
+
+    expect(JSON.parse(localStorage.getItem('keycast_jwt_token') ?? 'null')).toBe(savedAfter);
+    expect(getJwtCookie()?.token ?? null).toBe(cookieAfter);
+  });
+
+  const otherAccount = JSON.stringify([{ id: '1', type: 'nsec', pubkey: 'other', data: { nsec: 'nsec1other' } }]);
+  it.each([
+    ['saved here', () => localStorage.setItem(STORAGE_KEY, otherAccount)],
+    ['in the shared cookie', () => setLoginCookie({ type: 'extension', pubkey: 'other' })],
+  ])('does not replace an expired session when another account is %s', (_name, signInAsOther) => {
+    setJwtCookie(sharedSession());
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(Date.now() - HOUR_MS),
+      keycast_session_start: '1000',
+    });
+    signInAsOther();
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"saved-token"');
+    expect(getJwtCookie()?.token).toBe('shared-token');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0].pubkey).toBe('other');
+  });
+
+  it('uses the cookie next to another account when no hosted session is saved here', () => {
+    setJwtCookie(sharedSession());
+    localStorage.setItem(STORAGE_KEY, otherAccount);
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(otherAccount);
+  });
+
+  it('repairs an expired session that can still be renewed, and leaves the shared cookie alone', () => {
+    const expiration = wholeSecond(Date.now() - HOUR_MS);
+    const token = tokenExpiringAt(expiration);
+    const shared = sharedSession();
+    setJwtCookie(shared);
+    saveRaw({
+      keycast_jwt_token: JSON.stringify(token),
+      keycast_jwt_expiration: 'undefined',
+      keycast_session_start: '1000',
+      keycast_email: 'undefined',
+      divine_session: '{"refreshToken":"refresh"}',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(getJwtCookie()).toEqual(shared);
+    expect(localStorage.getItem('keycast_jwt_token')).toBe(JSON.stringify(token));
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBe(String(expiration));
+    expect(localStorage.getItem('keycast_email')).toBeNull();
+  });
+
+  it('copies the rest of the session to a cookie that has the same token', () => {
+    const shared = sharedSession();
+    setJwtCookie(shared);
+    saveRaw({
+      keycast_jwt_token: '"shared-token"',
+      keycast_jwt_expiration: String(shared.expiration),
+      keycast_session_start: '2000',
+      keycast_remember_me: 'true',
+      keycast_email: '"someone@example.com"',
+      keycast_bunker_url: '"bunker://saved"',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(getJwtCookie()).toEqual({
+      ...shared,
+      sessionStart: 2000,
+      rememberMe: true,
+      email: 'someone@example.com',
+      bunkerUrl: 'bunker://saved',
+    });
+  });
+
+  it('uses the cookie when the saved token is not text', () => {
+    setJwtCookie(sharedSession());
+    saveRaw({ keycast_jwt_token: '12345', keycast_jwt_expiration: String(Date.now() + HOUR_MS) });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+  });
+
+  it.each([
+    ['has no expiry', undefined],
+    ['has an unreadable expiry', 'soon'],
+  ])('replaces a cookie that %s with the saved session', (_name, expiration) => {
+    cookieJar = `divine_jwt=${btoa(JSON.stringify({ token: 'partial', expiration }))}`;
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(Date.now() + HOUR_MS),
+      keycast_session_start: '1000',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(getJwtCookie()?.token).toBe('saved-token');
+  });
+
+  it.each([
+    ['no token', { token: undefined }],
+    ['no expiry', { expiration: undefined }],
+    ['an unreadable expiry', { expiration: 'soon' }],
+  ])('ignores a cookie that has %s', (_name, damage) => {
+    cookieJar = `divine_jwt=${btoa(JSON.stringify({ ...sharedSession(), ...damage }))}`;
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBeNull();
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBeNull();
+  });
+
+  it('fills in what the cookie leaves out instead of saving the text "undefined"', () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    cookieJar = `divine_jwt=${btoa(JSON.stringify({ token: 'partial', expiration: now + HOUR_MS }))}`;
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"partial"');
+    expect(localStorage.getItem('keycast_session_start')).toBe(String(now));
+    expect(localStorage.getItem('keycast_remember_me')).toBe('false');
+  });
+
+  it('takes over the start time and bunker link from the cookie', () => {
+    setJwtCookie({ ...sharedSession(), bunkerUrl: 'bunker://shared' });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_session_start')).toBe('1000');
+    expect(localStorage.getItem('keycast_bunker_url')).toBe('"bunker://shared"');
+  });
+
+  it('drops the email and bunker link of an earlier session when the cookie has none', () => {
+    setJwtCookie(sharedSession());
+    saveRaw({
+      keycast_jwt_token: 'undefined',
+      keycast_email: '"earlier@example.com"',
+      keycast_bunker_url: '"bunker://earlier"',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+    expect(localStorage.getItem('keycast_email')).toBe('null');
+    expect(localStorage.getItem('keycast_bunker_url')).toBe('null');
+  });
+
+  it.each([
+    ['the text "undefined"', 'undefined'],
+    ['cut-off JSON', '"someone@exam'],
+  ])('warns which value it removed when that was %s, without the value', (_name, savedEmail) => {
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(Date.now() + HOUR_MS),
+      keycast_session_start: '1000',
+      keycast_email: savedEmail,
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_email')).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([[REMOVED, 'keycast_email']]);
+  });
+
+  it('removes a saved account list that is the text "undefined"', () => {
+    localStorage.setItem(STORAGE_KEY, 'undefined');
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([[REMOVED, STORAGE_KEY]]);
+  });
+
+  it('does not remove a saved account list that is cut off, because it can hold the only copy of a key', () => {
+    const cutOff = '[{"type":"nsec","data":{"nsec":"';
+    localStorage.setItem(STORAGE_KEY, cutOff);
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(cutOff);
+  });
+
+  it('does not throw when the login cannot be saved because storage is full', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const full = new Error('QuotaExceededError');
+    setJwtCookie(sharedSession());
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw full; });
+
+    expect(() => hydrateLoginFromCookie()).not.toThrow();
+
+    expect(error.mock.calls).toEqual([['[crossSubdomainAuth] Could not restore the saved login:', full]]);
+  });
+
+  it('still restores the hosted session when the account list cannot be saved', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setJwtCookie(sharedSession());
+    setLoginCookie({ type: 'extension', pubkey: 'pub' });
+    const setItem = localStorage.setItem;
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === STORAGE_KEY) throw new Error('QuotaExceededError');
+      setItem(key, value);
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+  });
+
+  it('still repairs the account list when the hosted session cannot be saved', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setJwtCookie(sharedSession());
+    localStorage.setItem(STORAGE_KEY, 'undefined');
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 });
 
