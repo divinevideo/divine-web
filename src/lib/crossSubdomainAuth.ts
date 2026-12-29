@@ -265,26 +265,33 @@ export function hydrateLoginFromCookie(): void {
 
 function restoreHostedSession(): void {
   const token = readJson(JWT_TOKEN_KEY);
+  const cookie = readLiveJwtCookie();
+
   if (typeof token === 'string' && token) {
-    // Already have JWT on this origin — keep cookie in sync
     const expiration = readJson(JWT_EXPIRATION_KEY);
     const sessionStart = readJson(JWT_SESSION_START_KEY);
-    if (typeof expiration === 'number' && typeof sessionStart === 'number') {
-      log('JWT: localStorage present, syncing cookie');
-      setJwtCookie({
-        token,
-        expiration,
-        sessionStart,
-        rememberMe: Boolean(readJson(JWT_REMEMBER_ME_KEY)),
-        email: (readJson(JWT_EMAIL_KEY) as string | null) || undefined,
-        bunkerUrl: (readJson(JWT_BUNKER_URL_KEY) as string | null) || undefined,
-      });
+    if (typeof expiration !== 'number' || typeof sessionStart !== 'number') return;
+    if (expiration <= Date.now()) {
+      log('JWT: localStorage expired, leaving the cookie alone');
+      return;
     }
+    if (cookie && cookie.expiration > expiration) {
+      log('JWT: localStorage present, keeping the newer cookie');
+      return;
+    }
+    // Already have JWT on this origin — keep cookie in sync
+    log('JWT: localStorage present, syncing cookie');
+    setJwtCookie({
+      token,
+      expiration,
+      sessionStart,
+      rememberMe: Boolean(readJson(JWT_REMEMBER_ME_KEY)),
+      email: (readJson(JWT_EMAIL_KEY) as string | null) || undefined,
+      bunkerUrl: (readJson(JWT_BUNKER_URL_KEY) as string | null) || undefined,
+    });
     return;
   }
 
-  // No JWT on this origin — check cookie
-  const cookie = readLiveJwtCookie();
   if (!cookie) {
     log('JWT: no usable localStorage either');
     return;

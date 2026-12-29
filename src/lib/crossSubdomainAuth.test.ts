@@ -476,6 +476,108 @@ describe('hydrateLoginFromCookie', () => {
     expect(JSON.parse(localStorage.getItem('keycast_jwt_token')!)).toBe(jwtData.token);
     expect(JSON.parse(localStorage.getItem('keycast_email')!)).toBe('recovered@divine.video');
   });
+
+  // --- Damaged saved values and incomplete cookies ---
+
+  const HOUR_MS = 3600000;
+  const sharedSession = () => ({
+    token: 'shared-token',
+    expiration: Date.now() + HOUR_MS,
+    sessionStart: 1000,
+    rememberMe: false,
+  });
+  const saveRaw = (values: Record<string, string | null>) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value !== null) localStorage.setItem(key, value);
+    }
+  };
+
+  // Which login wins, for every saved session and every shared cookie. The first
+  // two numbers are hours until the token expires, null means there is none.
+  it.each<[number | null, number | null, boolean, string | null, string | null]>([
+    // saved, cookie, refresh token here, saved token after, cookie token after
+    [null, null, false, null, null],
+    [null, -1, false, null, 'shared-token'],
+    [null, 1, false, 'shared-token', 'shared-token'],
+    [null, 1, true, 'shared-token', 'shared-token'],
+    [2, null, false, 'saved-token', 'saved-token'],
+    [2, -1, false, 'saved-token', 'saved-token'],
+    [2, 1, false, 'saved-token', 'saved-token'],
+    [2, 2, false, 'saved-token', 'saved-token'],
+    [1, 2, false, 'saved-token', 'shared-token'],
+    [1, 2, true, 'saved-token', 'shared-token'],
+    [-1, null, false, 'saved-token', null],
+    [-1, -2, false, 'saved-token', 'shared-token'],
+    [-1, 1, false, 'saved-token', 'shared-token'],
+    [-1, 1, true, 'saved-token', 'shared-token'],
+  ])('saved session ends in %s h, cookie in %s h, refresh token here: %s', (savedHours, cookieHours, canRenew, savedAfter, cookieAfter) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    if (savedHours !== null) {
+      saveRaw({
+        keycast_jwt_token: '"saved-token"',
+        keycast_jwt_expiration: String(now + savedHours * HOUR_MS),
+        keycast_session_start: '1000',
+      });
+    }
+    if (cookieHours !== null) setJwtCookie({ ...sharedSession(), expiration: now + cookieHours * HOUR_MS });
+    if (canRenew) localStorage.setItem('divine_session', '{"refreshToken":"refresh"}');
+    // The app saves an empty list when no other account is signed in
+    localStorage.setItem(STORAGE_KEY, '[]');
+
+    hydrateLoginFromCookie();
+
+    expect(JSON.parse(localStorage.getItem('keycast_jwt_token') ?? 'null')).toBe(savedAfter);
+    expect(getJwtCookie()?.token ?? null).toBe(cookieAfter);
+  });
+
+  it('copies the rest of the session to a cookie that has the same token', () => {
+    const shared = sharedSession();
+    setJwtCookie(shared);
+    saveRaw({
+      keycast_jwt_token: '"shared-token"',
+      keycast_jwt_expiration: String(shared.expiration),
+      keycast_session_start: '2000',
+      keycast_remember_me: 'true',
+      keycast_email: '"someone@example.com"',
+      keycast_bunker_url: '"bunker://saved"',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(getJwtCookie()).toEqual({
+      ...shared,
+      sessionStart: 2000,
+      rememberMe: true,
+      email: 'someone@example.com',
+      bunkerUrl: 'bunker://saved',
+    });
+  });
+
+  it('uses the cookie when the saved token is not text', () => {
+    setJwtCookie(sharedSession());
+    saveRaw({ keycast_jwt_token: '12345', keycast_jwt_expiration: String(Date.now() + HOUR_MS) });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+  });
+
+  it.each([
+    ['has no expiry', undefined],
+    ['has an unreadable expiry', 'soon'],
+  ])('replaces a cookie that %s with the saved session', (_name, expiration) => {
+    cookieJar = `divine_jwt=${btoa(JSON.stringify({ token: 'partial', expiration }))}`;
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(Date.now() + HOUR_MS),
+      keycast_session_start: '1000',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(getJwtCookie()?.token).toBe('saved-token');
+  });
 });
 
 describe('JWT cookie functions', () => {
