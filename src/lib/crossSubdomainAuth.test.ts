@@ -653,6 +653,55 @@ describe('hydrateLoginFromCookie', () => {
 
     expect(getJwtCookie()?.token).toBe('saved-token');
   });
+
+  it.each([
+    ['no token', { token: undefined }],
+    ['no expiry', { expiration: undefined }],
+    ['an unreadable expiry', { expiration: 'soon' }],
+  ])('ignores a cookie that has %s', (_name, damage) => {
+    cookieJar = `divine_jwt=${btoa(JSON.stringify({ ...sharedSession(), ...damage }))}`;
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBeNull();
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBeNull();
+  });
+
+  it('fills in what the cookie leaves out instead of saving the text "undefined"', () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    cookieJar = `divine_jwt=${btoa(JSON.stringify({ token: 'partial', expiration: now + HOUR_MS }))}`;
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"partial"');
+    expect(localStorage.getItem('keycast_session_start')).toBe(String(now));
+    expect(localStorage.getItem('keycast_remember_me')).toBe('false');
+  });
+
+  it('takes over the start time and bunker link from the cookie', () => {
+    setJwtCookie({ ...sharedSession(), bunkerUrl: 'bunker://shared' });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_session_start')).toBe('1000');
+    expect(localStorage.getItem('keycast_bunker_url')).toBe('"bunker://shared"');
+  });
+
+  it('drops the email and bunker link of an earlier session when the cookie has none', () => {
+    setJwtCookie(sharedSession());
+    saveRaw({
+      keycast_jwt_token: 'undefined',
+      keycast_email: '"earlier@example.com"',
+      keycast_bunker_url: '"bunker://earlier"',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+    expect(localStorage.getItem('keycast_email')).toBe('null');
+    expect(localStorage.getItem('keycast_bunker_url')).toBe('null');
+  });
 });
 
 describe('JWT cookie functions', () => {

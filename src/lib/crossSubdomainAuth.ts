@@ -282,8 +282,8 @@ function readLiveJwtCookie(): JwtCookieData | null {
     log('JWT: no cookie');
     return null;
   }
-  if (!cookie.token) {
-    log('JWT: cookie present but missing token field');
+  if (!cookie.token || typeof cookie.expiration !== 'number') {
+    log('JWT: cookie present but missing token or expiration field');
     return null;
   }
   if (cookie.expiration <= Date.now()) {
@@ -335,10 +335,12 @@ function restoreHostedSession(): void {
   });
   saveJson(JWT_TOKEN_KEY, cookie.token);
   saveJson(JWT_EXPIRATION_KEY, cookie.expiration);
-  saveJson(JWT_SESSION_START_KEY, cookie.sessionStart);
-  saveJson(JWT_REMEMBER_ME_KEY, cookie.rememberMe);
-  if (cookie.email) saveJson(JWT_EMAIL_KEY, cookie.email);
-  if (cookie.bunkerUrl) saveJson(JWT_BUNKER_URL_KEY, cookie.bunkerUrl);
+  // The cookie can lack any of the others. Write them all the same, so that none
+  // of them keeps the value of an earlier session.
+  saveJson(JWT_SESSION_START_KEY, cookie.sessionStart ?? Date.now());
+  saveJson(JWT_REMEMBER_ME_KEY, cookie.rememberMe ?? false);
+  saveJson(JWT_EMAIL_KEY, cookie.email ?? null);
+  saveJson(JWT_BUNKER_URL_KEY, cookie.bunkerUrl ?? null);
 }
 
 /** Extension, bunker and nsec logins. */
