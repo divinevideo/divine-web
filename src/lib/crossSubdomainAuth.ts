@@ -306,10 +306,18 @@ function readLiveJwtCookie(): JwtCookieData | null {
  * Called on app startup (before React renders).
  * If localStorage has no login state but a cross-subdomain cookie exists,
  * hydrate localStorage so NostrLoginProvider picks it up.
+ *
+ * Never throws: React hasn't rendered yet, so an error here would leave the page
+ * blank.
  */
 export function hydrateLoginFromCookie(): void {
-  restoreHostedSession();
-  restoreNostrLogin();
+  for (const restore of [restoreHostedSession, restoreNostrLogin]) {
+    try {
+      restore();
+    } catch (error) {
+      console.error('[crossSubdomainAuth] Could not restore the saved login:', error);
+    }
+  }
 }
 
 function restoreHostedSession(): void {

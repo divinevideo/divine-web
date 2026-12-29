@@ -739,6 +739,43 @@ describe('hydrateLoginFromCookie', () => {
 
     expect(localStorage.getItem(STORAGE_KEY)).toBe(cutOff);
   });
+
+  it('does not throw when the login cannot be saved because storage is full', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const full = new Error('QuotaExceededError');
+    setJwtCookie(sharedSession());
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw full; });
+
+    expect(() => hydrateLoginFromCookie()).not.toThrow();
+
+    expect(error.mock.calls).toEqual([['[crossSubdomainAuth] Could not restore the saved login:', full]]);
+  });
+
+  it('still restores the hosted session when the account list cannot be saved', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setJwtCookie(sharedSession());
+    setLoginCookie({ type: 'extension', pubkey: 'pub' });
+    const setItem = localStorage.setItem;
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === STORAGE_KEY) throw new Error('QuotaExceededError');
+      setItem(key, value);
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+  });
+
+  it('still repairs the account list when the hosted session cannot be saved', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setJwtCookie(sharedSession());
+    localStorage.setItem(STORAGE_KEY, 'undefined');
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
 });
 
 describe('JWT cookie functions', () => {
