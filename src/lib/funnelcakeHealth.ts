@@ -2,6 +2,7 @@
 // ABOUTME: Tracks failures per endpoint class and provides automatic fallback to WebSocket queries
 
 import { debugLog, debugError } from './debug';
+import { isClientNetworkError, isTimeoutError } from './funnelcakeFallbackReporting';
 import { addBreadcrumb, Sentry } from './sentry';
 import type { FunnelcakeHealthStatus } from '@/types/funnelcake';
 import {
@@ -116,6 +117,20 @@ function resetBucketToHealthy(key: string, label: string): void {
   });
 }
 
+/**
+ * Skip Sentry capture for client-side transport failures (`network`) and
+ * browser timeouts (`timeout`), matching `reportFunnelcakeFallback` (#823, #861)
+ * and `sentry.ts`'s `ignoreErrors`. The circuit breaker still opens and leaves
+ * breadcrumbs so fallback to WebSocket works identically, while real backend
+ * failures (`http`, `invalid-json`, `invalid-response`) still alert Sentry.
+ */
+function shouldReportCircuitOpenToSentry(error: string, details?: FailureDetails): boolean {
+  if (details) {
+    return details.failure !== 'network' && details.failure !== 'timeout';
+  }
+  return !isClientNetworkError(undefined, error) && !isTimeoutError(undefined, error);
+}
+
 function recordBucketFailure(
   key: string,
   apiUrl: string,
@@ -145,11 +160,13 @@ function recordBucketFailure(
     debugError(`[FunnelcakeHealth] Circuit opened for ${label} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
     addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, ...scopeMeta, lastError: error, ...details });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', {
-      level: 'warning',
-      tags: details && { operation: details.operation, failure: details.failure },
-      extra: { apiUrl, ...scopeMeta, lastError: error, elapsedMs: details?.elapsedMs },
-    });
+    if (shouldReportCircuitOpenToSentry(error, details)) {
+      Sentry.captureMessage('Funnelcake circuit breaker opened', {
+        level: 'warning',
+        tags: details && { operation: details.operation, failure: details.failure },
+        extra: { apiUrl, ...scopeMeta, lastError: error, elapsedMs: details?.elapsedMs },
+      });
+    }
     return;
   }
 
