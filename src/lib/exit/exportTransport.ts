@@ -29,7 +29,16 @@ export async function signedExportGet(input: {
 }): Promise<Response> {
   if (input.signal?.aborted) throw input.cancelled();
 
-  const authHeader = await createNip98AuthHeader(input.signer, input.url, "GET");
+  let authHeader: string | null;
+  try {
+    authHeader = input.signal
+      ? await createNip98AuthHeader(input.signer, input.url, "GET", undefined, undefined, { signal: input.signal })
+      : await createNip98AuthHeader(input.signer, input.url, "GET");
+  } catch {
+    if (input.signal?.aborted) throw input.cancelled();
+    throw input.authFailure();
+  }
+  if (input.signal?.aborted) throw input.cancelled();
   if (!authHeader) throw input.authFailure();
 
   try {

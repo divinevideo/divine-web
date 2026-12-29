@@ -558,12 +558,12 @@ boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
 `/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
 On the apex and creator subdomains, `GET /api/auth/time` returns an uncached
-edge timestamp in milliseconds. Notification, account status, supporter and
-Lightning address reads share this time for up to five minutes when signing
-NIP-98 requests. The same sample timestamps the POST that marks notifications
-read, the PATCH that changes supporter recognition, and the Lightning address
-wallet registration, removal and collected-quote writes. Other writes use
-device time.
+edge timestamp in milliseconds. Notification, account status, supporter,
+Lightning address and account export/snapshot reads share this time for up to
+five minutes when signing NIP-98 requests. The same sample timestamps the POST
+that marks notifications read, the POST that flushes signed product analytics,
+the PATCH that changes supporter recognition, and the Lightning address wallet
+registration, removal and collected-quote writes. Other writes use device time.
 A device clock change or sleep that separates wall time from elapsed time
 invalidates the sample. If the clock request fails, or its answer is more than
 an hour from device time, signing uses device time.
