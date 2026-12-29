@@ -216,17 +216,84 @@ describe('signed requests on a device with an inaccurate clock', () => {
     ['https://api.divine.video/api/analytics/events', 'POST', server],
     ['https://api.staging.divine.video/api/analytics/events', 'POST', server],
     ['https://api.divine.video/api/analytics/events', 'GET', local],
+    ['https://api.divine.video/api/analytics/events/', 'POST', local],
+    ['https://api.divine.video/api/analytics/events/anonymous', 'POST', local],
     ['https://api.example.org/api/analytics/events', 'POST', local],
     ['https://api.divine.video/api/users/test/export/events?limit=50', 'GET', server],
+    ['https://api.divine.video/api/users/test/export/events/', 'GET', local],
+    ['https://api.divine.video/api/users/test/export/events/status', 'GET', local],
     ['https://api.divine.video/api/users/test/export/snapshot', 'GET', server],
     ['https://api.divine.video/api/users/test/export/snapshot/status', 'GET', server],
+    ['https://api.divine.video/api/users/test/export/snapshot/other', 'GET', local],
     ['https://api.divine.video/api/users/test/export/events', 'POST', local],
+    ['https://api.divine.video/api/users/test/export/snapshot', 'POST', local],
   ] as const)('uses edge time for signed analytics and account export requests (%s %s)', async (url, method, expected) => {
     const { createNip98AuthHeader } = await import('./nip98Auth');
     const signer = { signEvent: vi.fn(async event => event) };
     const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, method);
     expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(expected / 1000);
   });
+
+  it('uses edge time for account export and ban snapshot clients on a fast device', async () => {
+    const { exportOwnerEvents } = await import('./exit/ownerExportClient');
+    const { fetchSnapshotStatus, redeemSnapshotEvents } = await import('./exit/banSnapshotClient');
+    const pubkey = 'a'.repeat(64);
+    const signEvent = vi.fn(async event => ({ ...event, pubkey }));
+    const signer = { signEvent } as unknown as NostrSigner;
+    const apiFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = new URL(String(input));
+      const header = new Headers(init?.headers).get('Authorization')!;
+      const event = JSON.parse(atob(header.slice(6)));
+      if (event.created_at > server / 1000 + 10) return new Response(null, { status: 401 });
+      if (target.pathname.endsWith('/export/snapshot/status')) {
+        return Response.json({
+          state: 'absent', enforcement_id: null, enforced_at: null,
+          created_at: null, expires_at: null, days_remaining: null,
+        });
+      }
+      return Response.json({ data: [], pagination: { next_cursor: null, has_more: false } });
+    });
+
+    await expect(exportOwnerEvents({
+      endpointBase: 'https://api.divine.video', pubkey, signer,
+      fetcher: apiFetch as unknown as typeof fetch,
+    })).resolves.toMatchObject({ events: [] });
+    await expect(fetchSnapshotStatus({
+      endpointBase: 'https://api.divine.video', pubkey, signer,
+      fetcher: apiFetch as unknown as typeof fetch,
+    })).resolves.toMatchObject({ state: 'absent' });
+    await expect(redeemSnapshotEvents({
+      endpointBase: 'https://api.divine.video', pubkey, enforcementId: 'd'.repeat(64), signer,
+      fetcher: apiFetch as unknown as typeof fetch,
+    })).resolves.toMatchObject({ events: [] });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(signEvent).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['exportOwnerEvents', 'fetchSnapshotStatus', 'redeemSnapshotEvents'] as const)(
+    'skips signing aborted %s during clock sampling', async (operation) => {
+      const { exportOwnerEvents } = await import('./exit/ownerExportClient');
+      const { fetchSnapshotStatus, redeemSnapshotEvents } = await import('./exit/banSnapshotClient');
+      const pubkey = 'a'.repeat(64);
+      const signEvent = vi.fn(async event => ({ ...event, pubkey }));
+      const signer = { signEvent } as unknown as NostrSigner;
+      const fetcher = vi.fn();
+      const controller = new AbortController();
+      const options = {
+        endpointBase: 'https://api.divine.video', pubkey, signer,
+        signal: controller.signal, fetcher: fetcher as unknown as typeof fetch,
+      };
+      const request = operation === 'exportOwnerEvents'
+        ? exportOwnerEvents(options)
+        : operation === 'fetchSnapshotStatus'
+          ? fetchSnapshotStatus(options)
+          : redeemSnapshotEvents({ ...options, enforcementId: 'd'.repeat(64) });
+      controller.abort();
+      await expect(request).rejects.toMatchObject({ code: 'cancelled' });
+      expect(signEvent).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ['https://relay.staging.dvines.org', server],
