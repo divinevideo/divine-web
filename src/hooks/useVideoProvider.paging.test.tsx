@@ -85,12 +85,12 @@ vi.mock('@/hooks/useRelayCapabilities', () => ({
   useResolvedRelayCapabilities: () => ({ supportsVideoSorts: true }),
 }));
 
-function renderProvider() {
+function renderProvider(creatorPreview = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const view = renderHook(() => useVideoProvider({ feedType: 'profile', pubkey: AUTHOR }), { wrapper });
+  const view = renderHook(() => useVideoProvider({ feedType: 'profile', pubkey: AUTHOR, creatorPreview }), { wrapper });
   return { client, ...view };
 }
 
@@ -104,7 +104,7 @@ describe('useVideoProvider fetchNextPage', () => {
 
   it('keeps moderated profile results when a continuation fails', async () => {
     control.failedPage = 1;
-    const { result } = renderProvider();
+    const { result } = renderProvider(true);
     await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
     act(() => { result.current.fetchNextPage(); });
     await waitFor(() => expect(result.current.error?.message).toBe('unavailable'));
@@ -114,7 +114,15 @@ describe('useVideoProvider fetchNextPage', () => {
 
   it('still falls back when the initial profile request fails', async () => {
     control.failedPage = 0;
+    const { result } = renderProvider(true);
+    await waitFor(() => expect(result.current.dataSource).toBe('websocket'));
+  });
+
+  it('still switches to the relay when ordinary profile pagination fails', async () => {
+    control.failedPage = 1;
     const { result } = renderProvider();
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
+    act(() => { result.current.fetchNextPage(); });
     await waitFor(() => expect(result.current.dataSource).toBe('websocket'));
   });
 

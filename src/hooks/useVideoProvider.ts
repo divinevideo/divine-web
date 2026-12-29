@@ -31,6 +31,8 @@ interface UseVideoProviderOptions {
   featuredTabId?: string;
   pubkey?: string;
   pageSize?: number;
+  /** Keep moderated tiles if an optional creator preview continuation fails. */
+  creatorPreview?: boolean;
   enabled?: boolean;
 }
 
@@ -215,6 +217,7 @@ export function useVideoProvider({
   featuredTabId,
   pubkey,
   pageSize = FEED_PAGE_SIZE,
+  creatorPreview = false,
   enabled = true,
 }: UseVideoProviderOptions): VideoProviderResult {
   const { config } = useAppContext();
@@ -246,7 +249,7 @@ export function useVideoProvider({
 
   // A failed profile continuation still has moderated results. Keep those
   // visible instead of replacing them with a new relay feed.
-  const keepProfilePage = feedType === 'profile' && funnelcakeQuery.isFetchNextPageError
+  const keepProfilePage = creatorPreview && feedType === 'profile' && funnelcakeQuery.isFetchNextPageError
     && !!funnelcakeQuery.data?.pages.length;
   const needsFallback = !!funnelcakeQuery.error && !keepProfilePage;
 

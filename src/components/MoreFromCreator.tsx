@@ -35,7 +35,7 @@ export function MoreFromCreator({ video, shouldHideVideo }: MoreFromCreatorProps
   // Profile pages check moderation before returning their candidates. Start
   // with only enough candidates to fill the grid.
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage, dataSource } = useVideoProvider({
-    feedType: 'profile', pubkey: video.pubkey, enabled: inView, pageSize: MAX_VIDEOS,
+    feedType: 'profile', pubkey: video.pubkey, enabled: inView, pageSize: MAX_VIDEOS, creatorPreview: true,
   });
 
   // Tiles open the creator's feed, which counts the video on this page too, so

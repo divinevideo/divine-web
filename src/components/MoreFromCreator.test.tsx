@@ -81,7 +81,7 @@ describe('MoreFromCreator', () => {
     feed.videos = [1, 2, 3, 4, 5, 6].map(clip);
     feed.more = true;
     renderFor(clip(0));
-    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 6, enabled: true }));
+    expect(provider).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 6, enabled: true, creatorPreview: true }));
     expect(next).not.toHaveBeenCalled();
   });
 
