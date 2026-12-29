@@ -218,6 +218,13 @@ const JWT_REMEMBER_ME_KEY = 'keycast_remember_me';
 const JWT_EMAIL_KEY = 'keycast_email';
 const JWT_BUNKER_URL_KEY = 'keycast_bunker_url';
 
+// Sentry records warnings, so this shows whether saved values still get
+// damaged. Name the key, never the value.
+function removeDamaged(key: string): void {
+  console.warn('[crossSubdomainAuth] Removed an unreadable saved value:', key);
+  localStorage.removeItem(key);
+}
+
 // useLocalStorage wraps values with JSON.stringify, so these do the same
 function saveJson(key: string, value: unknown): void {
   localStorage.setItem(key, JSON.stringify(value));
@@ -230,7 +237,7 @@ function readJson(key: string): unknown {
     return JSON.parse(raw);
   } catch {
     // The text "undefined" ends up here too
-    localStorage.removeItem(key);
+    removeDamaged(key);
     return null;
   }
 }

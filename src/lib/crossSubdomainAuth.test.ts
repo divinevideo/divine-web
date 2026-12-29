@@ -250,6 +250,7 @@ describe('hydrateLoginFromCookie', () => {
 
   beforeEach(() => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(mockUUID as `${string}-${string}-${string}-${string}-${string}`);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -479,6 +480,7 @@ describe('hydrateLoginFromCookie', () => {
 
   // --- Damaged saved values and incomplete cookies ---
 
+  const REMOVED = '[crossSubdomainAuth] Removed an unreadable saved value:';
   const HOUR_MS = 3600000;
   const damaged: Array<[string, string | null]> = [
     ['the text "undefined"', 'undefined'],
@@ -701,6 +703,23 @@ describe('hydrateLoginFromCookie', () => {
     expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
     expect(localStorage.getItem('keycast_email')).toBe('null');
     expect(localStorage.getItem('keycast_bunker_url')).toBe('null');
+  });
+
+  it.each([
+    ['the text "undefined"', 'undefined'],
+    ['cut-off JSON', '"someone@exam'],
+  ])('warns which value it removed when that was %s, without the value', (_name, savedEmail) => {
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(Date.now() + HOUR_MS),
+      keycast_session_start: '1000',
+      keycast_email: savedEmail,
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_email')).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([[REMOVED, 'keycast_email']]);
   });
 });
 
