@@ -352,6 +352,11 @@ function restoreHostedSession(): void {
 
 /** Extension, bunker and nsec logins. */
 function restoreNostrLogin(): void {
+  // NostrLoginProvider throws on text it can't parse. "undefined" holds nothing,
+  // so remove it. Other text can hold the only copy of a private key, so leave it,
+  // unless an extension or bunker login in the cookie replaces it below.
+  if (localStorage.getItem(STORAGE_KEY) === 'undefined') removeDamaged(STORAGE_KEY);
+
   // Already logged in on this origin - sync cookie FROM localStorage instead
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored) {

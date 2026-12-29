@@ -721,6 +721,24 @@ describe('hydrateLoginFromCookie', () => {
     expect(localStorage.getItem('keycast_email')).toBeNull();
     expect(vi.mocked(console.warn).mock.calls).toEqual([[REMOVED, 'keycast_email']]);
   });
+
+  it('removes a saved account list that is the text "undefined"', () => {
+    localStorage.setItem(STORAGE_KEY, 'undefined');
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([[REMOVED, STORAGE_KEY]]);
+  });
+
+  it('does not remove a saved account list that is cut off, because it can hold the only copy of a key', () => {
+    const cutOff = '[{"type":"nsec","data":{"nsec":"';
+    localStorage.setItem(STORAGE_KEY, cutOff);
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(cutOff);
+  });
 });
 
 describe('JWT cookie functions', () => {
