@@ -1,15 +1,22 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { useLocalStorage } from './useLocalStorage';
 
 describe('useLocalStorage', () => {
+  let warn: MockInstance<typeof console.warn>;
+
   beforeEach(() => {
     localStorage.clear();
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
   });
 
   it('removes the storage key instead of writing literal "undefined" when value serializes to undefined', () => {
     const { result } = renderHook(() =>
-      useLocalStorage<string | undefined>('test_optional_key', undefined),
+      useLocalStorage<string | undefined>('test_optional_key', 'fallback'),
     );
 
     act(() => {
@@ -20,7 +27,7 @@ describe('useLocalStorage', () => {
     act(() => {
       result.current[1](undefined);
     });
-    expect(result.current[0]).toBeUndefined();
+    expect(result.current[0]).toBe('fallback');
     expect(localStorage.getItem('test_optional_key')).toBeNull();
   });
 
@@ -33,6 +40,7 @@ describe('useLocalStorage', () => {
 
     expect(result.current[0]).toBeNull();
     expect(localStorage.getItem('test_poisoned_key')).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('falls back to defaultValue when another tab writes literal "undefined"', () => {

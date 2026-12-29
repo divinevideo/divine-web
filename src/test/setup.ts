@@ -91,13 +91,14 @@ Object.defineProperty(window, 'scrollTo', {
 
 // Mock localStorage (jsdom requires a URL to expose localStorage; provide a
 // minimal in-memory implementation so providers like NostrLoginProvider work
-// in unit tests without a real browser origin).
+// in unit tests without a real browser origin). Like a browser's, it stores
+// text only, so saving undefined leaves the text "undefined" behind.
 const _localStorageMap = new Map<string, string>();
 Object.defineProperty(window, 'localStorage', {
   configurable: true,
   value: {
     getItem: (key: string) => _localStorageMap.get(key) ?? null,
-    setItem: (key: string, value: string) => { _localStorageMap.set(key, value); },
+    setItem: (key: string, value: string) => { _localStorageMap.set(key, String(value)); },
     removeItem: (key: string) => { _localStorageMap.delete(key); },
     clear: () => { _localStorageMap.clear(); },
     key: (index: number) => Array.from(_localStorageMap.keys())[index] ?? null,
