@@ -486,6 +486,8 @@ describe('hydrateLoginFromCookie', () => {
     ['the wrong type', '"soon"'],
     ['missing', null],
   ];
+  const wholeSecond = (ms: number) => Math.floor(ms / 1000) * 1000;
+  const tokenExpiringAt = (ms: number) => `e30.${btoa(JSON.stringify({ exp: ms / 1000 }))}.sig`;
   const sharedSession = () => ({
     token: 'shared-token',
     expiration: Date.now() + HOUR_MS,
@@ -516,6 +518,32 @@ describe('hydrateLoginFromCookie', () => {
       sessionStart: now,
       rememberMe: false,
     });
+  });
+
+  it.each(damaged)('takes the expiry from the token when the saved one is %s', (_name, savedExpiry) => {
+    const expiration = wholeSecond(Date.now() + HOUR_MS);
+    const token = tokenExpiringAt(expiration);
+    saveRaw({
+      keycast_jwt_token: JSON.stringify(token),
+      keycast_jwt_expiration: savedExpiry,
+      keycast_session_start: '1000',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBe(String(expiration));
+    expect(getJwtCookie()).toEqual({ token, expiration, sessionStart: 1000, rememberMe: false });
+  });
+
+  it('counts a session as expired when neither its saved expiry nor its token says when it ends', () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    saveRaw({ keycast_jwt_token: '"no-expiry-inside"', keycast_jwt_expiration: 'undefined' });
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"no-expiry-inside"');
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBe(String(now));
   });
 
   // Which login wins, for every saved session and every shared cookie. The first
@@ -555,6 +583,27 @@ describe('hydrateLoginFromCookie', () => {
 
     expect(JSON.parse(localStorage.getItem('keycast_jwt_token') ?? 'null')).toBe(savedAfter);
     expect(getJwtCookie()?.token ?? null).toBe(cookieAfter);
+  });
+
+  it('repairs an expired session that can still be renewed, and leaves the shared cookie alone', () => {
+    const expiration = wholeSecond(Date.now() - HOUR_MS);
+    const token = tokenExpiringAt(expiration);
+    const shared = sharedSession();
+    setJwtCookie(shared);
+    saveRaw({
+      keycast_jwt_token: JSON.stringify(token),
+      keycast_jwt_expiration: 'undefined',
+      keycast_session_start: '1000',
+      keycast_email: 'undefined',
+      divine_session: '{"refreshToken":"refresh"}',
+    });
+
+    hydrateLoginFromCookie();
+
+    expect(getJwtCookie()).toEqual(shared);
+    expect(localStorage.getItem('keycast_jwt_token')).toBe(JSON.stringify(token));
+    expect(localStorage.getItem('keycast_jwt_expiration')).toBe(String(expiration));
+    expect(localStorage.getItem('keycast_email')).toBeNull();
   });
 
   it('copies the rest of the session to a cookie that has the same token', () => {

@@ -14,6 +14,8 @@
  *      writes that would otherwise look fine.
  */
 
+import { getJWTExpiration } from './jwtDecode';
+
 const COOKIE_NAME = 'nostr_login';
 const JWT_COOKIE_NAME = 'divine_jwt';
 const PERSIST_ENDPOINT = '/api/auth/persist-cookie';
@@ -233,6 +235,23 @@ function readJson(key: string): unknown {
   }
 }
 
+function readText(key: string): string | undefined {
+  const value = readJson(key);
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+/**
+ * The saved expiry. One that can't be read is taken from the token, as saveSession
+ * does. If the token has none either, the session counts as expired.
+ */
+function readExpiration(token: string): number {
+  const saved = readJson(JWT_EXPIRATION_KEY);
+  if (typeof saved === 'number') return saved;
+  const expiration = getJWTExpiration(token) ?? Date.now();
+  saveJson(JWT_EXPIRATION_KEY, expiration);
+  return expiration;
+}
+
 /** The saved start time. One that can't be read starts over. */
 function readSessionStart(): number {
   const saved = readJson(JWT_SESSION_START_KEY);
@@ -240,6 +259,20 @@ function readSessionStart(): number {
   const now = Date.now();
   saveJson(JWT_SESSION_START_KEY, now);
   return now;
+}
+
+/** The hosted session saved on this origin. */
+function readSavedSession(): JwtCookieData | null {
+  const token = readText(JWT_TOKEN_KEY);
+  if (!token) return null;
+  return {
+    token,
+    expiration: readExpiration(token),
+    sessionStart: readSessionStart(),
+    rememberMe: Boolean(readJson(JWT_REMEMBER_ME_KEY)),
+    email: readText(JWT_EMAIL_KEY),
+    bunkerUrl: readText(JWT_BUNKER_URL_KEY),
+  };
 }
 
 /** The hosted session in the shared cookie, unless it can't sign anyone in. */
@@ -273,35 +306,27 @@ export function hydrateLoginFromCookie(): void {
 }
 
 function restoreHostedSession(): void {
-  const token = readJson(JWT_TOKEN_KEY);
+  const saved = readSavedSession();
   const cookie = readLiveJwtCookie();
 
-  if (typeof token === 'string' && token) {
-    const expiration = readJson(JWT_EXPIRATION_KEY);
-    if (typeof expiration !== 'number') return;
-    if (expiration <= Date.now()) {
-      log('JWT: localStorage expired, leaving the cookie alone');
-      return;
-    }
-    if (cookie && cookie.expiration > expiration) {
+  if (saved && saved.expiration > Date.now()) {
+    if (cookie && cookie.expiration > saved.expiration) {
       log('JWT: localStorage present, keeping the newer cookie');
       return;
     }
     // Already have JWT on this origin — keep cookie in sync
     log('JWT: localStorage present, syncing cookie');
-    setJwtCookie({
-      token,
-      expiration,
-      sessionStart: readSessionStart(),
-      rememberMe: Boolean(readJson(JWT_REMEMBER_ME_KEY)),
-      email: (readJson(JWT_EMAIL_KEY) as string | null) || undefined,
-      bunkerUrl: (readJson(JWT_BUNKER_URL_KEY) as string | null) || undefined,
-    });
+    setJwtCookie(saved);
     return;
   }
 
   if (!cookie) {
     log('JWT: no usable localStorage either');
+    return;
+  }
+
+  if (saved) {
+    log('JWT: localStorage expired, leaving the cookie alone');
     return;
   }
 
