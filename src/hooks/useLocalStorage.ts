@@ -7,6 +7,11 @@ interface LocalStorageChangeDetail {
   newValue: string | null;
 }
 
+// Empty text and the text "undefined" hold no value
+function hasValue(text: string | null): text is string {
+  return !!text && text !== 'undefined';
+}
+
 /**
  * Generic hook for managing localStorage state
  */
@@ -24,13 +29,10 @@ export function useLocalStorage<T>(
   const [state, setState] = useState<T>(() => {
     try {
       const item = localStorage.getItem(key);
-      if (item === null || item === 'undefined') {
-        if (item === 'undefined') {
-          localStorage.removeItem(key);
-        }
-        return defaultValue;
+      if (item === 'undefined') {
+        localStorage.removeItem(key);
       }
-      return deserialize(item);
+      return hasValue(item) ? deserialize(item) : defaultValue;
     } catch (error) {
       console.warn(`Failed to load ${key} from localStorage:`, error);
       return defaultValue;
@@ -69,10 +71,7 @@ export function useLocalStorage<T>(
   useEffect(() => {
     const syncFromSerializedValue = (serializedValue: string | null) => {
       try {
-        const nextValue =
-          serializedValue === null || serializedValue === 'undefined'
-            ? defaultValue
-            : deserialize(serializedValue);
+        const nextValue = hasValue(serializedValue) ? deserialize(serializedValue) : defaultValue;
         stateRef.current = nextValue;
         setState(nextValue);
       } catch (error) {

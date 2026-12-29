@@ -43,7 +43,19 @@ describe('useLocalStorage', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('falls back to defaultValue when another tab writes literal "undefined"', () => {
+  it('uses the default for an empty saved value without warning', () => {
+    localStorage.setItem('test_empty_key', '');
+
+    const { result } = renderHook(() => useLocalStorage('test_empty_key', 'fallback'));
+
+    expect(result.current[0]).toBe('fallback');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['literal "undefined"', 'undefined'],
+    ['an empty value', ''],
+  ])('falls back to defaultValue when another tab writes %s', (_name, newValue) => {
     const { result } = renderHook(() =>
       useLocalStorage<string | null>('test_sync_key', 'fallback'),
     );
@@ -54,14 +66,10 @@ describe('useLocalStorage', () => {
     expect(result.current[0]).toBe('active');
 
     act(() => {
-      window.dispatchEvent(
-        new StorageEvent('storage', {
-          key: 'test_sync_key',
-          newValue: 'undefined',
-        }),
-      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'test_sync_key', newValue }));
     });
 
     expect(result.current[0]).toBe('fallback');
+    expect(warn).not.toHaveBeenCalled();
   });
 });
