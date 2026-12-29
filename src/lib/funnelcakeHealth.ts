@@ -30,6 +30,12 @@ const healthStatusByKey = new Map<string, FunnelcakeHealthStatus>();
 // the endpoint class whose request claimed it
 const claimedProbes = new Map<string, { previousLastChecked: number; claimant: FunnelcakeCircuitScope }>();
 
+// Most recent reportable (backend) failure recorded during the current closed
+// failure streak per bucket, so a mixed streak (e.g. HTTP 503, HTTP 503,
+// timeout) still alerts Sentry with the backend failure's tags instead of
+// being silently suppressed by a trailing timeout/network error.
+const reportableFailureByKey = new Map<string, { error: string; details?: FailureDetails }>();
+
 function circuitKey(apiUrl: string, scope: FunnelcakeCircuitScope = 'default'): string {
   return scope === 'default' ? apiUrl : `${apiUrl}::${scope}`;
 }
@@ -103,6 +109,7 @@ function hostProbeClaimedByAnotherClass(apiUrl: string, scope: FunnelcakeCircuit
 
 function resetBucketToHealthy(key: string, label: string): void {
   claimedProbes.delete(key);
+  reportableFailureByKey.delete(key);
   const status = getBucketStatus(key);
 
   if (status.errorCount > 0) {
@@ -124,7 +131,7 @@ function resetBucketToHealthy(key: string, label: string): void {
  * breadcrumbs so fallback to WebSocket works identically, while real backend
  * failures (`http`, `invalid-json`, `invalid-response`) still alert Sentry.
  */
-function shouldReportCircuitOpenToSentry(error: string, details?: FailureDetails): boolean {
+function isReportableCircuitFailure(error: string, details?: FailureDetails): boolean {
   if (details) {
     return details.failure !== 'network' && details.failure !== 'timeout';
   }
@@ -141,6 +148,10 @@ function recordBucketFailure(
   claimedProbes.delete(key);
   const status = getBucketStatus(key);
   const newErrorCount = status.errorCount + 1;
+
+  if (status.available && isReportableCircuitFailure(error, details)) {
+    reportableFailureByKey.set(key, { error, details });
+  }
 
   const newStatus: FunnelcakeHealthStatus = {
     available: newErrorCount < CIRCUIT_BREAKER_THRESHOLD,
@@ -160,11 +171,23 @@ function recordBucketFailure(
     debugError(`[FunnelcakeHealth] Circuit opened for ${label} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
     addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, ...scopeMeta, lastError: error, ...details });
-    if (shouldReportCircuitOpenToSentry(error, details)) {
+    const reportable = reportableFailureByKey.get(key);
+    reportableFailureByKey.delete(key);
+    if (reportable) {
+      const reportDetails = reportable.details;
+      const extra: Record<string, unknown> = {
+        apiUrl,
+        ...scopeMeta,
+        lastError: error,
+        elapsedMs: reportDetails?.elapsedMs ?? details?.elapsedMs,
+      };
+      if (reportable.error !== error) {
+        extra.reportableError = reportable.error;
+      }
       Sentry.captureMessage('Funnelcake circuit breaker opened', {
         level: 'warning',
-        tags: details && { operation: details.operation, failure: details.failure },
-        extra: { apiUrl, ...scopeMeta, lastError: error, elapsedMs: details?.elapsedMs },
+        tags: reportDetails && { operation: reportDetails.operation, failure: reportDetails.failure },
+        extra,
       });
     }
     return;
@@ -299,6 +322,7 @@ export function resetFunnelcakeCircuit(apiUrl: string, scope?: FunnelcakeCircuit
     const key = circuitKey(apiUrl, scope);
     healthStatusByKey.delete(key);
     claimedProbes.delete(key);
+    reportableFailureByKey.delete(key);
     debugLog(`[FunnelcakeHealth] Circuit reset for ${apiUrl} (${scope})`);
     return;
   }
@@ -314,6 +338,11 @@ export function resetFunnelcakeCircuit(apiUrl: string, scope?: FunnelcakeCircuit
       claimedProbes.delete(key);
     }
   }
+  for (const key of Array.from(reportableFailureByKey.keys())) {
+    if (key === apiUrl || key.startsWith(prefix)) {
+      reportableFailureByKey.delete(key);
+    }
+  }
   debugLog(`[FunnelcakeHealth] Circuit reset for ${apiUrl}`);
 }
 
@@ -323,6 +352,7 @@ export function resetFunnelcakeCircuit(apiUrl: string, scope?: FunnelcakeCircuit
 export function resetAllFunnelcakeCircuits(): void {
   healthStatusByKey.clear();
   claimedProbes.clear();
+  reportableFailureByKey.clear();
   debugLog(`[FunnelcakeHealth] All circuits reset`);
 }
 
@@ -336,27 +366,40 @@ export async function checkFunnelcakeHealth(
   apiUrl: string,
   timeout: number = 5000
 ): Promise<boolean> {
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
+  const startedAt = Date.now();
+  let timedOut = false;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeout);
 
+  try {
     const response = await fetch(`${apiUrl}/api/health`, {
       signal: controller.signal,
     });
-
-    clearTimeout(timeoutId);
 
     if (response.ok) {
       recordFunnelcakeSuccess(apiUrl);
       return true;
     }
 
-    recordFunnelcakeFailure(apiUrl, `Health check returned ${response.status}`);
+    recordFunnelcakeFailure(apiUrl, `Health check returned ${response.status}`, 'default', {
+      operation: 'health',
+      failure: 'http',
+      elapsedMs: Date.now() - startedAt,
+    });
     return false;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, `Health check failed: ${message}`);
+    recordFunnelcakeFailure(apiUrl, `Health check failed: ${message}`, 'default', {
+      operation: 'health',
+      failure: timedOut ? 'timeout' : 'network',
+      elapsedMs: Date.now() - startedAt,
+    });
     return false;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
