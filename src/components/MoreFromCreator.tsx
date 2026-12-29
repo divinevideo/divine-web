@@ -72,7 +72,7 @@ export function MoreFromCreator({ video, shouldHideVideo }: MoreFromCreatorProps
   const name = resolveDisplayName(author.data?.metadata, video.pubkey);
 
   return (
-    <section className="mx-auto mt-10 max-w-3xl" aria-labelledby="more-from-creator">
+    <section ref={ref} className="mx-auto mt-10 max-w-3xl" aria-labelledby="more-from-creator">
       <SectionHeader id="more-from-creator" className="mb-4 text-xl">
         <SmartLink
           to={isSubdomainOwner(video.pubkey)

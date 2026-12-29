@@ -8,7 +8,7 @@ import type { ParsedVideoData } from '@/types/video';
 const { feed, view, author, hidden, gridProps, next, provider } = vi.hoisted(() => ({
   feed: { videos: [] as unknown[], more: false, second: [] as unknown[], loading: false },
   next: vi.fn(), provider: vi.fn(),
-  view: { near: true },
+  view: { near: true, cached: false, ref: vi.fn() },
   author: { data: undefined as unknown },
   hidden: new Set<string>(),
   gridProps: vi.fn(),
@@ -20,14 +20,14 @@ vi.mock('@/hooks/useVideoProvider', () => ({
     const pages = [{ videos: feed.videos }];
     if (feed.second.length) pages.push({ videos: feed.second });
     return {
-      data: options.enabled && options.feedType === 'profile' && options.pubkey === 'a'.repeat(64)
+      data: (options.enabled || view.cached) && options.feedType === 'profile' && options.pubkey === 'a'.repeat(64)
         ? { pages } : undefined,
       hasNextPage: feed.more, fetchNextPage: next, isFetchingNextPage: feed.loading,
     };
   },
 }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => author }));
-vi.mock('react-intersection-observer', () => ({ useInView: () => ({ ref: vi.fn(), inView: view.near }) }));
+vi.mock('react-intersection-observer', () => ({ useInView: () => ({ ref: view.ref, inView: view.near }) }));
 vi.mock('@/components/VideoGrid', () => ({
   VideoGrid: (props: { videos: { id: string }[] }) => {
     gridProps(props);
@@ -62,6 +62,8 @@ describe('MoreFromCreator', () => {
     next.mockClear();
     provider.mockClear();
     view.near = true;
+    view.cached = false;
+    view.ref.mockClear();
     author.data = { metadata: { name: 'Alice' } };
     hidden.clear();
     gridProps.mockClear();
@@ -105,6 +107,19 @@ describe('MoreFromCreator', () => {
     feed.second = [{ ...clip(6), ageRestricted: true }];
     renderFor(clip(1));
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('observes a partial cached grid so it can fill gaps when scrolled near', () => {
+    view.near = false;
+    view.cached = true;
+    feed.more = true;
+    feed.videos = [0, 1, 2, 3, 4, 5].map(clip);
+    const { rerender } = renderFor(clip(1));
+    expect(view.ref).toHaveBeenCalledWith(screen.getByRole('heading').closest('section'));
+    expect(next).not.toHaveBeenCalled();
+    view.near = true;
+    rerender(<MemoryRouter><MoreFromCreator video={clip(1)} shouldHideVideo={() => false} /></MemoryRouter>);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 
   it('opens each loop at its own place in the creator feed', () => {
