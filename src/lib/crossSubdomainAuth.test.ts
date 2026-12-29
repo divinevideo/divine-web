@@ -564,7 +564,7 @@ describe('hydrateLoginFromCookie', () => {
     [1, 2, true, 'saved-token', 'shared-token'],
     [-1, null, false, 'saved-token', null],
     [-1, -2, false, 'saved-token', 'shared-token'],
-    [-1, 1, false, 'saved-token', 'shared-token'],
+    [-1, 1, false, 'shared-token', 'shared-token'],
     [-1, 1, true, 'saved-token', 'shared-token'],
   ])('saved session ends in %s h, cookie in %s h, refresh token here: %s', (savedHours, cookieHours, canRenew, savedAfter, cookieAfter) => {
     const now = Date.now();
@@ -585,6 +585,36 @@ describe('hydrateLoginFromCookie', () => {
 
     expect(JSON.parse(localStorage.getItem('keycast_jwt_token') ?? 'null')).toBe(savedAfter);
     expect(getJwtCookie()?.token ?? null).toBe(cookieAfter);
+  });
+
+  const otherAccount = JSON.stringify([{ id: '1', type: 'nsec', pubkey: 'other', data: { nsec: 'nsec1other' } }]);
+  it.each([
+    ['saved here', () => localStorage.setItem(STORAGE_KEY, otherAccount)],
+    ['in the shared cookie', () => setLoginCookie({ type: 'extension', pubkey: 'other' })],
+  ])('does not replace an expired session when another account is %s', (_name, signInAsOther) => {
+    setJwtCookie(sharedSession());
+    saveRaw({
+      keycast_jwt_token: '"saved-token"',
+      keycast_jwt_expiration: String(Date.now() - HOUR_MS),
+      keycast_session_start: '1000',
+    });
+    signInAsOther();
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"saved-token"');
+    expect(getJwtCookie()?.token).toBe('shared-token');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0].pubkey).toBe('other');
+  });
+
+  it('uses the cookie next to another account when no hosted session is saved here', () => {
+    setJwtCookie(sharedSession());
+    localStorage.setItem(STORAGE_KEY, otherAccount);
+
+    hydrateLoginFromCookie();
+
+    expect(localStorage.getItem('keycast_jwt_token')).toBe('"shared-token"');
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(otherAccount);
   });
 
   it('repairs an expired session that can still be renewed, and leaves the shared cookie alone', () => {

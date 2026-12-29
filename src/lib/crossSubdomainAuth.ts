@@ -14,6 +14,7 @@
  *      writes that would otherwise look fine.
  */
 
+import { msUntilDivineRenewal } from './divineLogin';
 import { getJWTExpiration } from './jwtDecode';
 
 const COOKIE_NAME = 'nostr_login';
@@ -302,16 +303,27 @@ function readLiveJwtCookie(): JwtCookieData | null {
   return cookie;
 }
 
+/** Whether an extension, bunker or nsec login is saved on this origin. */
+function hasNostrLogin(): boolean {
+  try {
+    const logins = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    return Array.isArray(logins) && logins.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Called on app startup (before React renders).
- * If localStorage has no login state but a cross-subdomain cookie exists,
+ * If localStorage has no usable login state but a cross-subdomain cookie exists,
  * hydrate localStorage so NostrLoginProvider picks it up.
  *
  * Never throws: React hasn't rendered yet, so an error here would leave the page
  * blank.
  */
 export function hydrateLoginFromCookie(): void {
-  for (const restore of [restoreHostedSession, restoreNostrLogin]) {
+  // In this order, because the hosted session depends on which other logins are saved
+  for (const restore of [restoreNostrLogin, restoreHostedSession]) {
     try {
       restore();
     } catch (error) {
@@ -340,8 +352,10 @@ function restoreHostedSession(): void {
     return;
   }
 
-  if (saved) {
-    log('JWT: localStorage expired, leaving the cookie alone');
+  // Leave an expired session alone if this origin has a refresh token (the app starts
+  // a renewal itself) or another saved login (the one in the cookie would replace it).
+  if (saved && (msUntilDivineRenewal() !== null || hasNostrLogin())) {
+    log('JWT: localStorage expired, not replacing it');
     return;
   }
 
