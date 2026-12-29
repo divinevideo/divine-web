@@ -11,6 +11,7 @@ vi.mock('./debug', () => ({
 
 vi.mock('./sentry', () => ({
   addBreadcrumb: (...args: unknown[]) => mockAddBreadcrumb(...args),
+  captureNonFatalError: vi.fn(),
   Sentry: {
     captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
   },
@@ -18,6 +19,7 @@ vi.mock('./sentry', () => ({
 
 import {
   canAttemptFunnelcake,
+  checkFunnelcakeHealth,
   getFunnelcakeCircuitScope,
   getFunnelcakeStatus,
   isFunnelcakeAvailable,
@@ -97,23 +99,162 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
   });
 
   it('sends the failed operation with every breadcrumb and tags the alert with it', () => {
-    const details = { operation: 'userVideos', failure: 'timeout', elapsedMs: 5001 } as const;
-    recordFunnelcakeFailure(apiUrl, 'deadline', 'users', details);
+    const details = { operation: 'userVideos', failure: 'http', elapsedMs: 412 } as const;
+    recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users', details);
     expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake API error', 'api', {
-      apiUrl, scope: 'users', errorCount: 1, error: 'deadline', ...details,
+      apiUrl, scope: 'users', errorCount: 1, error: 'HTTP 503', ...details,
     });
 
-    recordFunnelcakeFailure(apiUrl, 'deadline', 'users', details);
-    recordFunnelcakeFailure(apiUrl, 'deadline', 'users', details);
+    recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users', details);
+    recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users', details);
 
     expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake circuit breaker opened', 'api', {
-      apiUrl, scope: 'users', lastError: 'deadline', ...details,
+      apiUrl, scope: 'users', lastError: 'HTTP 503', ...details,
     });
     expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
       level: 'warning',
-      tags: { operation: 'userVideos', failure: 'timeout' },
-      extra: { apiUrl, scope: 'users', lastError: 'deadline', elapsedMs: 5001 },
+      tags: { operation: 'userVideos', failure: 'http' },
+      extra: { apiUrl, scope: 'users', lastError: 'HTTP 503', elapsedMs: 412 },
     });
+  });
+
+  it.each([
+    ['network', 'Failed to fetch (api.divine.video)'],
+    ['timeout', 'signal timed out'],
+  ] as const)(
+    'opens the circuit and leaves breadcrumbs without alerting Sentry on %s failures',
+    (failure, message) => {
+      const details = { operation: 'userProfile', failure, elapsedMs: 5001 } as const;
+      recordFunnelcakeFailure(apiUrl, message, 'users', details);
+      recordFunnelcakeFailure(apiUrl, message, 'users', details);
+      recordFunnelcakeFailure(apiUrl, message, 'users', details);
+
+      expect(getFunnelcakeStatus(apiUrl, 'users').available).toBe(false);
+      expect(mockDebugError).toHaveBeenCalledTimes(1);
+      expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake circuit breaker opened', 'api', {
+        apiUrl, scope: 'users', lastError: message, ...details,
+      });
+      expect(mockCaptureMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['http', 'invalid-json', 'invalid-response'] as const)(
+    'still alerts Sentry when the circuit opens on %s failures',
+    (failure) => {
+      const details = { operation: 'categories', failure, elapsedMs: 250 } as const;
+      for (let i = 0; i < 3; i += 1) {
+        recordFunnelcakeFailure(apiUrl, `backend ${failure}`, 'feeds', details);
+      }
+
+      expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+      expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+        level: 'warning',
+        tags: { operation: 'categories', failure },
+        extra: { apiUrl, scope: 'feeds', lastError: `backend ${failure}`, elapsedMs: 250 },
+      });
+    },
+  );
+
+  it.each([
+    'Health check failed: Failed to fetch',
+    'Health check failed: Load failed',
+    'Health check failed: NetworkError when attempting to fetch resource.',
+    'Health check failed: signal timed out',
+    'Health check failed: The operation timed out.',
+  ])('skips Sentry for unstructured client network/timeout message %s', (message) => {
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(apiUrl, message);
+    }
+
+    expect(getFunnelcakeStatus(apiUrl).available).toBe(false);
+    expect(mockAddBreadcrumb).toHaveBeenLastCalledWith('Funnelcake circuit breaker opened', 'api', {
+      apiUrl,
+      lastError: message,
+    });
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it('still alerts Sentry with backend tags when a mixed streak ends on timeout or network', () => {
+    const httpDetails = { operation: 'userVideos', failure: 'http', elapsedMs: 310 } as const;
+    const timeoutDetails = { operation: 'userVideos', failure: 'timeout', elapsedMs: 5001 } as const;
+
+    recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users', httpDetails);
+    recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users', httpDetails);
+    recordFunnelcakeFailure(apiUrl, 'signal timed out', 'users', timeoutDetails);
+
+    expect(getFunnelcakeStatus(apiUrl, 'users').available).toBe(false);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      tags: { operation: 'userVideos', failure: 'http' },
+      extra: {
+        apiUrl,
+        scope: 'users',
+        lastError: 'signal timed out',
+        reportableError: 'HTTP 503',
+        elapsedMs: 310,
+      },
+    });
+  });
+
+  it('alerts Sentry on a subsequent backend outage after recovering from a suppressed timeout streak', () => {
+    const timeoutDetails = { operation: 'userProfile', failure: 'timeout', elapsedMs: 5001 } as const;
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(apiUrl, 'signal timed out', 'users', timeoutDetails);
+    }
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+
+    recordFunnelcakeSuccess(apiUrl, 'users');
+
+    const httpDetails = { operation: 'userProfile', failure: 'http', elapsedMs: 180 } as const;
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(apiUrl, 'HTTP 502', 'users', httpDetails);
+    }
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      tags: { operation: 'userProfile', failure: 'http' },
+      extra: { apiUrl, scope: 'users', lastError: 'HTTP 502', elapsedMs: 180 },
+    });
+  });
+
+  it('classifies checkFunnelcakeHealth aborts as timeout (suppressed) and 503s as http (reported)', async () => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      fetchSpy.mockImplementation((_input, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const abortErr = new DOMException('signal is aborted without reason', 'AbortError');
+          reject(abortErr);
+        });
+      }));
+
+      for (let i = 0; i < 3; i += 1) {
+        const pending = checkFunnelcakeHealth(apiUrl, 5000);
+        await vi.advanceTimersByTimeAsync(5000);
+        await expect(pending).resolves.toBe(false);
+      }
+
+      expect(getFunnelcakeStatus(apiUrl).available).toBe(false);
+      expect(mockCaptureMessage).not.toHaveBeenCalled();
+
+      resetAllFunnelcakeCircuits();
+      fetchSpy.mockResolvedValue(new Response(null, { status: 503 }));
+
+      for (let i = 0; i < 3; i += 1) {
+        await expect(checkFunnelcakeHealth(apiUrl, 5000)).resolves.toBe(false);
+      }
+
+      expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+      expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+        level: 'warning',
+        tags: { operation: 'health', failure: 'http' },
+        extra: { apiUrl, lastError: 'Health check returned 503', elapsedMs: 0 },
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the failed operation on the host-wide record when a scoped probe fails', () => {
