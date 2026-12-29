@@ -219,22 +219,37 @@ export function hydrateLoginFromCookie(): void {
   const JWT_EMAIL_KEY = 'keycast_email';
   const JWT_BUNKER_URL_KEY = 'keycast_bunker_url';
 
+  const parseStoredJson = <T>(key: string, fallback: T): T => {
+    const raw = localStorage.getItem(key);
+    if (!raw || raw === 'undefined') {
+      if (raw === 'undefined') {
+        localStorage.removeItem(key);
+      }
+      return fallback;
+    }
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      localStorage.removeItem(key);
+      return fallback;
+    }
+  };
+
   // useLocalStorage wraps values with JSON.stringify, so we parse them back
-  const rawJwt = localStorage.getItem(JWT_TOKEN_KEY);
-  const existingJwt = rawJwt ? JSON.parse(rawJwt) : null;
-  if (existingJwt) {
+  const existingJwt = parseStoredJson<string | null>(JWT_TOKEN_KEY, null);
+  if (typeof existingJwt === 'string' && existingJwt.length > 0) {
     // Already have JWT on this origin — keep cookie in sync
-    const expiration = localStorage.getItem(JWT_EXPIRATION_KEY);
-    const sessionStart = localStorage.getItem(JWT_SESSION_START_KEY);
-    if (expiration && sessionStart) {
+    const expiration = parseStoredJson<number | null>(JWT_EXPIRATION_KEY, null);
+    const sessionStart = parseStoredJson<number | null>(JWT_SESSION_START_KEY, null);
+    if (typeof expiration === 'number' && typeof sessionStart === 'number') {
       log('JWT: localStorage present, syncing cookie');
       setJwtCookie({
         token: existingJwt,
-        expiration: JSON.parse(expiration),
-        sessionStart: JSON.parse(sessionStart),
-        rememberMe: JSON.parse(localStorage.getItem(JWT_REMEMBER_ME_KEY) || 'false'),
-        email: JSON.parse(localStorage.getItem(JWT_EMAIL_KEY) || 'null') || undefined,
-        bunkerUrl: JSON.parse(localStorage.getItem(JWT_BUNKER_URL_KEY) || 'null') || undefined,
+        expiration,
+        sessionStart,
+        rememberMe: Boolean(parseStoredJson<boolean>(JWT_REMEMBER_ME_KEY, false)),
+        email: parseStoredJson<string | null>(JWT_EMAIL_KEY, null) || undefined,
+        bunkerUrl: parseStoredJson<string | null>(JWT_BUNKER_URL_KEY, null) || undefined,
       });
     }
   } else {

@@ -24,7 +24,13 @@ export function useLocalStorage<T>(
   const [state, setState] = useState<T>(() => {
     try {
       const item = localStorage.getItem(key);
-      return item ? deserialize(item) : defaultValue;
+      if (item === null || item === 'undefined') {
+        if (item === 'undefined') {
+          localStorage.removeItem(key);
+        }
+        return defaultValue;
+      }
+      return deserialize(item);
     } catch (error) {
       console.warn(`Failed to load ${key} from localStorage:`, error);
       return defaultValue;
@@ -40,11 +46,18 @@ export function useLocalStorage<T>(
       const serializedValue = serialize(valueToStore);
       stateRef.current = valueToStore;
       setState(valueToStore);
-      localStorage.setItem(key, serializedValue);
+      // JSON.stringify(undefined) returns undefined rather than a string;
+      // localStorage.setItem would coerce it to literal "undefined", which
+      // later crashes JSON.parse on reload.
+      if (serializedValue === undefined) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, serializedValue);
+      }
       window.dispatchEvent(new CustomEvent<LocalStorageChangeDetail>(LOCAL_STORAGE_CHANGE_EVENT, {
         detail: {
           key,
-          newValue: serializedValue,
+          newValue: serializedValue ?? null,
         },
       }));
     } catch (error) {
@@ -56,7 +69,10 @@ export function useLocalStorage<T>(
   useEffect(() => {
     const syncFromSerializedValue = (serializedValue: string | null) => {
       try {
-        const nextValue = serializedValue === null ? defaultValue : deserialize(serializedValue);
+        const nextValue =
+          serializedValue === null || serializedValue === 'undefined'
+            ? defaultValue
+            : deserialize(serializedValue);
         stateRef.current = nextValue;
         setState(nextValue);
       } catch (error) {

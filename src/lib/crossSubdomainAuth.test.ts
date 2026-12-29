@@ -434,6 +434,48 @@ describe('hydrateLoginFromCookie', () => {
 
     expect(localStorage.getItem('keycast_jwt_token')).toBeNull();
   });
+
+  it('self-heals literal "undefined" JWT metadata in localStorage without throwing', () => {
+    const expiration = Date.now() + 86400000;
+    const sessionStart = Date.now();
+    localStorage.setItem('keycast_jwt_token', JSON.stringify('eyJ0eXAiOiJKV1QifQ.valid'));
+    localStorage.setItem('keycast_jwt_expiration', JSON.stringify(expiration));
+    localStorage.setItem('keycast_session_start', JSON.stringify(sessionStart));
+    localStorage.setItem('keycast_remember_me', 'undefined');
+    localStorage.setItem('keycast_email', 'undefined');
+    localStorage.setItem('keycast_bunker_url', 'undefined');
+
+    expect(() => hydrateLoginFromCookie()).not.toThrow();
+
+    expect(localStorage.getItem('keycast_remember_me')).toBeNull();
+    expect(localStorage.getItem('keycast_email')).toBeNull();
+    expect(localStorage.getItem('keycast_bunker_url')).toBeNull();
+    expect(getJwtCookie()).toEqual({
+      token: 'eyJ0eXAiOiJKV1QifQ.valid',
+      expiration,
+      sessionStart,
+      rememberMe: false,
+    });
+  });
+
+  it('recovers from literal "undefined" JWT token by hydrating from valid cookie', () => {
+    const expiration = Date.now() + 86400000;
+    const sessionStart = Date.now();
+    const jwtData = {
+      token: 'eyJ0eXAiOiJKV1QifQ.fromcookie',
+      expiration,
+      sessionStart,
+      rememberMe: true,
+      email: 'recovered@divine.video',
+    };
+    localStorage.setItem('keycast_jwt_token', 'undefined');
+    cookieJar = `divine_jwt=${btoa(JSON.stringify(jwtData))}`;
+
+    expect(() => hydrateLoginFromCookie()).not.toThrow();
+
+    expect(JSON.parse(localStorage.getItem('keycast_jwt_token')!)).toBe(jwtData.token);
+    expect(JSON.parse(localStorage.getItem('keycast_email')!)).toBe('recovered@divine.video');
+  });
 });
 
 describe('JWT cookie functions', () => {
