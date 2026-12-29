@@ -15,9 +15,12 @@ export function isTimedRequest(method: string, url: string): boolean {
   try {
     const target = new URL(url);
     if (target.protocol !== 'https:' || !DIVINE_HOST.test(target.hostname)) return false;
-    const read = method === 'GET' && /^\/api\/users\/[^/]+\/(?:notifications|status)$/.test(target.pathname);
-    const markRead = method === 'POST' && /^\/api\/users\/[^/]+\/notifications\/read$/.test(target.pathname);
-    if (read || markRead) {
+    const read = method === 'GET'
+      && /^\/api\/users\/[^/]+\/(?:notifications|status|export\/(?:events|snapshot(?:\/status)?))$/.test(target.pathname);
+    const write = method === 'POST'
+      && (/^\/api\/users\/[^/]+\/notifications\/read$/.test(target.pathname)
+        || target.pathname === '/api/analytics/events');
+    if (read || write) {
       // Includes the production, staging and configured first-party aliases.
       return /^(?:api|relay)(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
         || target.origin === new URL(API_CONFIG.funnelcake.baseUrl).origin;

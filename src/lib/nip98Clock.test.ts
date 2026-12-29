@@ -213,6 +213,22 @@ describe('signed requests on a device with an inaccurate clock', () => {
   });
 
   it.each([
+    ['https://api.divine.video/api/analytics/events', 'POST', server],
+    ['https://api.staging.divine.video/api/analytics/events', 'POST', server],
+    ['https://api.divine.video/api/analytics/events', 'GET', local],
+    ['https://api.example.org/api/analytics/events', 'POST', local],
+    ['https://api.divine.video/api/users/test/export/events?limit=50', 'GET', server],
+    ['https://api.divine.video/api/users/test/export/snapshot', 'GET', server],
+    ['https://api.divine.video/api/users/test/export/snapshot/status', 'GET', server],
+    ['https://api.divine.video/api/users/test/export/events', 'POST', local],
+  ] as const)('uses edge time for signed analytics and account export requests (%s %s)', async (url, method, expected) => {
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, method);
+    expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(expected / 1000);
+  });
+
+  it.each([
     ['https://relay.staging.dvines.org', server],
     ['https://api.preview.divine.video/', server],
     ['https://relay.example.org', local],
