@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,20 @@ const row = (event: string) => ({
   id: event, pubkey: event, created_at: 12345, kind: 34236, sha256: event, d_tag: 'clip',
   video_url: 'https://media.divine.video/' + event, tags: [['d', 'clip']],
 });
+
+// A clip moderated or deleted after approval stops resolving on the next check.
+async function withdraw(...ids: number[]) {
+  controls.video.mockImplementation((_, event) =>
+    Promise.resolve(ids.some(i => event === id(i)) ? null : row(event)));
+  const calls = controls.manifest.mock.calls.length;
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await vi.waitFor(() => expect(controls.manifest.mock.calls.length).toBeGreaterThan(calls));
+  // Let the refetched clips resolve and render.
+  await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+}
 
 function preview() {
   const client = new QueryClient();
@@ -105,5 +119,33 @@ describe('Six at Six preview', () => {
       .mockResolvedValueOnce({ ...row(id(3)), sha256: id(4) });
     preview();
     expect(await screen.findByText('This edition is unavailable.')).toBeInTheDocument();
+  });
+
+  it('keeps a finished set finished when a clip is withdrawn', async () => {
+    preview();
+    expect(await screen.findByText('Artist 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('End clip'));
+    fireEvent.click(screen.getByText('End clip'));
+    await withdraw(1);
+    expect(screen.getByText('That’s the whole set.')).toBeInTheDocument();
+    expect(screen.queryByText('End clip')).toBeNull();
+  });
+
+  it('moves to the replacement when the current clip is withdrawn', async () => {
+    preview();
+    expect(await screen.findByText('Artist 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('End clip'));
+    await withdraw(2);
+    expect(await screen.findByText('Artist 3')).toBeInTheDocument();
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it('stays on the current clip when an earlier one is withdrawn', async () => {
+    preview();
+    expect(await screen.findByText('Artist 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('End clip'));
+    await withdraw(1);
+    expect(screen.getByText('Artist 2')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
   });
 });
