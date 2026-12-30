@@ -3,10 +3,9 @@
 // ABOUTME: Supports auto-refresh for home and recent feeds matching Flutter app behavior
 
 import { useNostr } from '@nostrify/react';
-import { useQuery } from '@tanstack/react-query';
+import { focusManager, useQuery } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useFollowList } from '@/hooks/useFollowList';
-import { useEffect } from 'react';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND, VIDEO_KINDS, REPOST_KIND, type ParsedVideoData } from '@/types/video';
 import type { NIP50Filter } from '@/types/nostr';
@@ -329,10 +328,14 @@ export function useVideoEvents(options: UseVideoEventsOptions = {}) {
   const { user } = useCurrentUser();
   const { filter, acceptedKinds, relayUrls, feedType = 'discovery', hashtag, pubkey, limit = 50, until, sortMode, enabled = true } = options;
 
-  // Get follow list for home feed - this is cached and auto-refetches
-  const { data: followList } = useFollowList();
+  const { data: follows } = useFollowList();
+  const followList = feedType === 'home' ? follows : undefined;
+  const eligible = enabled
+    && (feedType !== 'home' || Boolean(user?.pubkey && followList?.length))
+    && (feedType !== 'profile' || Boolean(pubkey));
+  const interval = feedType === 'recent' ? 30_000 : feedType === 'home' ? 600_000 : false;
 
-  const queryResult = useQuery({
+  return useQuery({
     queryKey: ['video-events', feedType, hashtag, pubkey, limit, until, sortMode, user?.pubkey, followList, filter, acceptedKinds, relayUrls],
     queryFn: async (context) => {
       const startTime = performance.now();
@@ -398,10 +401,10 @@ export function useVideoEvents(options: UseVideoEventsOptions = {}) {
         baseFilter.limit = limit;
       } else if (feedType === 'profile' && pubkey) {
         baseFilter.authors = [pubkey];
-      } else if (feedType === 'home' && user?.pubkey) {
+      } else if (feedType === 'home') {
         // Use cached follow list from useFollowList hook
         debugLog(`[useVideoEvents] Using follow list from cache/hook`);
-        if (!followList || followList.length === 0) {
+        if (!user?.pubkey || !followList?.length) {
           debugLog(`[useVideoEvents] WARNING: User has no follows, returning empty feed`);
           return [];
         }
@@ -514,36 +517,16 @@ export function useVideoEvents(options: UseVideoEventsOptions = {}) {
     },
     staleTime: 300000, // 5 minutes - reduce re-queries for better performance
     gcTime: 900000, // 15 minutes - keep data longer in cache
-    enabled: enabled && (feedType !== 'home' || !!user?.pubkey) && (feedType !== 'profile' || !!pubkey), // Only run home feed if user is logged in, and profile feed if pubkey is provided
-  });
-
-  // Auto-refresh logic matching Flutter app behavior
-  useEffect(() => {
-    if (!queryResult.data) return; // Don't start refresh until initial load
-
-    let intervalId: NodeJS.Timeout | null = null;
-
-    // Set up auto-refresh based on feed type
-    if (feedType === 'home') {
-      // Home feed: Refresh every 10 minutes (matching Flutter)
-      intervalId = setInterval(() => {
-        debugLog('[useVideoEvents] Auto-refreshing home feed (10 min interval)');
-        queryResult.refetch();
-      }, 10 * 60 * 1000); // 10 minutes
-    } else if (feedType === 'recent') {
-      // Recent feed: Refresh every 30 seconds (matching Flutter)
-      intervalId = setInterval(() => {
-        debugLog('[useVideoEvents] Auto-refreshing recent feed (30 sec interval)');
-        queryResult.refetch();
-      }, 30 * 1000); // 30 seconds
-    }
-
-    return () => {
-      if (intervalId) {
-        clearInterval(intervalId);
+    enabled: eligible,
+    refetchInterval: ({ state }) =>
+      state.data !== undefined && state.fetchStatus === 'idle' ? interval : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: ({ state }) => {
+      if (!interval || !focusManager.isFocused() || state.data === undefined || state.fetchStatus !== 'idle') {
+        return false;
       }
-    };
-  }, [feedType, queryResult.data, queryResult.refetch]);
-
-  return queryResult;
+      const lastAttempt = Math.max(state.dataUpdatedAt, state.errorUpdatedAt);
+      return Date.now() - lastAttempt >= interval ? 'always' : false;
+    },
+  });
 }

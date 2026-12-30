@@ -119,6 +119,14 @@ the dialog or restricting key handover unmounts the import and pairing UI.
 `FullscreenFeedContext` gives each feed a release callback for its own queue.
 Disabling a grid leaves the list’s newly registered pagination callback intact.
 
+When video navigation falls back to the relay, `useVideoEvents` lets TanStack
+Query poll Recent every 30 seconds and Home every 10 minutes. Home requires
+a signed-in viewer who follows at least one account. Only Home includes the
+follow list in its cache key. Disabled queries still expose cached rows for
+navigation and moderation. Polling pauses in hidden tabs and during a fetch.
+On return, the feed refreshes only if a full interval has passed since the
+last success or failure, independently of the five-minute stale time.
+
 `useCurrentUser()` only returns a user that can sign. While a saved sign-in is
 still loading (a hosted session resolving, or a saved browser-extension login
 waiting up to two seconds for the extension to load), it returns no user and
