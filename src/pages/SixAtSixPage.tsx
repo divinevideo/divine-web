@@ -10,7 +10,34 @@ import { getVideoShareUrl } from '@/lib/shareUtils';
 
 export default function SixAtSixPage() {
   const { date = '' } = useParams();
+  return <EditionView key={date} date={date} />;
+}
+
+type Ready = Extract<ReturnType<typeof useSixAtSix>, { state: 'ready' }>;
+type PlaybackPosition = { ids: string[]; index: number };
+
+// Refreshes can remove several clips at once, including an entire pair.
+// Keep the first surviving clip in the queue, then try newly promoted backups.
+// Remember the new queue so later withdrawals cannot revive a finished set.
+function nextPosition(
+  previous: PlaybackPosition | null,
+  ids: string[],
+  backups: Ready['edition']['backups'],
+): PlaybackPosition {
+  if (!previous) return { ids, index: 0 };
+  if (ids.length === previous.ids.length && ids.every((id, i) => id === previous.ids[i])) {
+    return previous;
+  }
+  const remaining = previous.ids.slice(previous.index);
+  const next = remaining.find(id => ids.includes(id))
+    ?? (remaining.length ? ids.find(id => !previous.ids.includes(id)
+      && backups.some(backup => backup.id === id)) : undefined);
+  return { ids, index: next ? ids.indexOf(next) : ids.length };
+}
+
+function EditionView({ date }: { date: string }) {
   const result = useSixAtSix(date);
+  const [position, setPosition] = useState<PlaybackPosition | null>(null);
   usePageContentReady(result.state === 'loading' ? null : result.state === 'ready' ? 'ready' : 'empty');
 
   if (result.state !== 'ready') {
@@ -24,33 +51,31 @@ export default function SixAtSixPage() {
   }
 
   const { edition, items } = result;
-  return <EditionPlayer key={date} edition={edition} items={items} />;
+  const ids = items.map(item => item.video.id);
+  const resolved = nextPosition(position, ids, edition.backups);
+  if (resolved !== position) setPosition(resolved);
+
+  return (
+    <EditionPlayer
+      edition={edition}
+      items={items}
+      index={resolved.index}
+      onIndexChange={index => setPosition({ ids, index })}
+    />
+  );
 }
 
-type Ready = Extract<ReturnType<typeof useSixAtSix>, { state: 'ready' }>;
-
-function EditionPlayer({ edition, items }: Pick<Ready, 'edition' | 'items'>) {
-  const ids = items.map(item => item.video.id);
-  const [position, setPosition] = useState(() => ({ ids, index: 0 }));
-  const [comments, setComments] = useState(false);
-  const setIndex = (next: number) => setPosition({ ids, index: next });
-
-  // Refreshes can remove several clips at once, including an entire pair.
-  // Keep the first surviving clip in the queue, then try newly promoted backups.
-  // Remember the new queue so later withdrawals cannot revive a finished set.
-  let index = position.index;
-  if (ids.length !== position.ids.length || ids.some((id, i) => id !== position.ids[i])) {
-    const remaining = position.ids.slice(index);
-    const next = remaining.find(id => ids.includes(id))
-      ?? (remaining.length ? ids.find(id => !position.ids.includes(id)
-        && edition.backups.some(backup => backup.id === id)) : undefined);
-    index = next ? ids.indexOf(next) : ids.length;
-    setPosition({ ids, index });
-    if (next !== remaining[0]) setComments(false);
-  }
+function EditionPlayer({
+  edition,
+  items,
+  index,
+  onIndexChange,
+}: Pick<Ready, 'edition' | 'items'> & { index: number; onIndexChange: (index: number) => void }) {
+  const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const url = 'https://divine.video/six/' + edition.date;
   const current = items[index];
+  const comments = !!current && commentsFor === current.video.id;
 
   async function copyLink() {
     try {
@@ -92,22 +117,22 @@ function EditionPlayer({ edition, items }: Pick<Ready, 'edition' | 'items'>) {
             video={current.video}
             index={index}
             showComments={comments}
-            onOpenComments={() => setComments(true)}
-            onCloseComments={() => setComments(false)}
+            onOpenComments={() => setCommentsFor(current.video.id)}
+            onCloseComments={() => setCommentsFor(null)}
             skipStatsFetch
             mode="auto-play"
             isPriority
             loopPlayback={comments}
-            onEnded={() => { if (!comments) setIndex(index + 1); }}
+            onEnded={() => { if (!comments) onIndexChange(index + 1); }}
           />
           <nav aria-label="Edition playback" className="flex items-center justify-between gap-2">
-            <Button variant="outline" disabled={!index} onClick={() => setIndex(index - 1)}>
+            <Button variant="outline" disabled={!index} onClick={() => onIndexChange(index - 1)}>
               <ArrowLeft aria-hidden /> Back
             </Button>
             <Button variant="link" asChild>
               <a href={'https://divine.video' + new URL(getVideoShareUrl(current.video, { eventId: current.video.id })).pathname}>Open clip</a>
             </Button>
-            <Button onClick={() => setIndex(index + 1)}>
+            <Button onClick={() => onIndexChange(index + 1)}>
               {index + 1 === items.length ? 'Finish' : 'Next'} <ArrowRight aria-hidden />
             </Button>
           </nav>
@@ -115,7 +140,7 @@ function EditionPlayer({ edition, items }: Pick<Ready, 'edition' | 'items'>) {
       ) : (
         <div className="space-y-5 py-14 text-center">
           <h2 role="status" className="font-display text-2xl font-bold">That’s the whole set.</h2>
-          <Button variant="sticker" onClick={() => setIndex(0)}>Watch again</Button>
+          <Button variant="sticker" onClick={() => onIndexChange(0)}>Watch again</Button>
           <Button variant="link" asChild><Link to="/discovery">Explore more</Link></Button>
         </div>
       )}

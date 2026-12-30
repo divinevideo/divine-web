@@ -6,12 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SixAtSixPage from '@/pages/SixAtSixPage';
 
 const controls = vi.hoisted(() => ({
-  blocked: new Set<string>(), ready: true, video: vi.fn(), manifest: vi.fn(), copy: vi.fn(),
+  blocked: new Set<string>(), ready: true, failed: false, isRenewingSession: false,
+  video: vi.fn(), manifest: vi.fn(), copy: vi.fn(),
 }));
 vi.mock('@/components/VideoCardWithMetrics', () => ({
   VideoCardWithMetrics: ({ onEnded }: { onEnded: () => void }) => <button onClick={onEnded}>End clip</button>,
 }));
-vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({}) }));
+vi.mock('@/hooks/useCurrentUser', () => ({
+  useCurrentUser: () => ({ isRenewingSession: controls.isRenewingSession }),
+}));
 vi.mock('@/hooks/useFeedBlocklist', () => ({ useFeedBlocklistState: () => controls }));
 vi.mock('@/hooks/useModeration', () => ({ useContentModeration: () => ({ checkContent: () => ({ shouldFilter: false }) }) }));
 vi.mock('@/lib/funnelcakeClient', () => ({ fetchVideoById: controls.video }));
@@ -60,6 +63,8 @@ describe('Six at Six preview', () => {
     controls.video.mockImplementation((_, event) => Promise.resolve(row(event)));
     controls.blocked.clear();
     controls.ready = true;
+    controls.failed = false;
+    controls.isRenewingSession = false;
   });
   afterEach(() => {
     cleanup();
@@ -186,5 +191,63 @@ describe('Six at Six preview', () => {
     expect(screen.queryByText('End clip')).toBeNull();
     fireEvent.click(screen.getByText('Watch again'));
     expect(screen.getByText('Artist 1')).toBeInTheDocument();
+  });
+
+  it('keeps a finished set finished across a temporary full outage', async () => {
+    preview();
+    fireEvent.click(await screen.findByText('End clip'));
+    fireEvent.click(screen.getByText('End clip'));
+    expect(screen.getByText('That’s the whole set.')).toBeInTheDocument();
+    await withdraw(1, 2, 3);
+    expect(screen.getByText('This edition is unavailable.')).toBeInTheDocument();
+    await withdraw();
+    expect(screen.getByText('That’s the whole set.')).toBeInTheDocument();
+    expect(screen.queryByText('End clip')).toBeNull();
+  });
+
+  it('keeps the viewer’s place across a temporary manifest parse error', async () => {
+    preview();
+    fireEvent.click(await screen.findByText('End clip'));
+    expect(screen.getByText('Artist 2')).toBeInTheDocument();
+    controls.manifest.mockImplementationOnce(() => Promise.resolve(new Response('{', { status: 200 })));
+    await withdraw();
+    expect(screen.getByText('This edition is unavailable.')).toBeInTheDocument();
+    await withdraw();
+    expect(screen.getByText('Artist 2')).toBeInTheDocument();
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it('keeps a finished set finished across session renewal and temporary blocklist failure', async () => {
+    const view = preview();
+    const client = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/six/' + date]}>
+          <Routes><Route path="/six/:date" element={<SixAtSixPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    view.rerender(tree());
+    fireEvent.click(await screen.findByText('End clip'));
+    fireEvent.click(screen.getByText('End clip'));
+    expect(screen.getByText('That’s the whole set.')).toBeInTheDocument();
+
+    controls.isRenewingSession = true;
+    view.rerender(tree());
+    expect(screen.getByText('Checking today’s picks…')).toBeInTheDocument();
+    controls.isRenewingSession = false;
+    view.rerender(tree());
+    expect(await screen.findByText('That’s the whole set.')).toBeInTheDocument();
+    expect(screen.queryByText('End clip')).toBeNull();
+
+    controls.failed = true;
+    controls.ready = false;
+    view.rerender(tree());
+    expect(screen.getByText('This edition is unavailable.')).toBeInTheDocument();
+    controls.failed = false;
+    controls.ready = true;
+    view.rerender(tree());
+    expect(await screen.findByText('That’s the whole set.')).toBeInTheDocument();
+    expect(screen.queryByText('End clip')).toBeNull();
   });
 });
