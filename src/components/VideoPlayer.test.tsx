@@ -1132,19 +1132,24 @@ describe('VideoPlayer', () => {
     });
 
     it('records a refused Divine segment under an alternate playlist', async () => {
-      const { getCachedBunnyPlaybackPaths } = await import('@/lib/bunnyPlayback');
-      const path = '/' + 'b2'.repeat(32) + '/hls/master.m3u8';
-      vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(new Set([path]));
-      hlsTestState.isSupported.mockReturnValue(true);
-      render(<VideoPlayer videoId="selected" src="https://example.com/direct.mp4"
-        hlsUrl={'https://media.divine.video' + path} isPriority />);
-      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
-      const hls = hlsTestState.instances[0];
-      expect(hls.loadSource).toHaveBeenCalledWith('https://media-bunny.divine.video' + path);
-      act(() => hls.handlers.hlsError[0]('hlsError', {
-        details: 'fragLoadError', response: { code: 403, url: 'https://media.divine.video/piece.ts' },
-      }));
-      expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('selected');
+      vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
+      try {
+        const { getCachedBunnyPlaybackPaths } = await import('@/lib/bunnyPlayback');
+        const path = '/' + 'b2'.repeat(32) + '/hls/master.m3u8';
+        vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(new Set([path]));
+        hlsTestState.isSupported.mockReturnValue(true);
+        render(<VideoPlayer videoId="selected" src="https://example.com/direct.mp4"
+          hlsUrl={'https://media.divine.video' + path} isPriority />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        const hls = hlsTestState.instances[0];
+        expect(hls.loadSource).toHaveBeenCalledWith('https://media-bunny.divine.video' + path);
+        act(() => hls.handlers.hlsError[0]('hlsError', {
+          details: 'fragLoadError', response: { code: 403, url: 'https://media.divine.video/piece.ts' },
+        }));
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('selected');
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it.each([true, false])('tries authenticated HLS once without signing a public poster (known refusal %s)', async known => {
@@ -2021,6 +2026,7 @@ describe('VideoPlayer', () => {
     });
 
     it('keeps an approved CDN copy when the canonical rendition is missing', async () => {
+      vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
       const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
       const { getCachedBunnyPlaybackPaths, BUNNY_PLAYBACK_HOST } = await import('@/lib/bunnyPlayback');
       const path = `/${'f4'.repeat(32)}`;
@@ -2036,6 +2042,7 @@ describe('VideoPlayer', () => {
         render(<VideoPlayer videoId="cdn-available" src={original} />);
         await waitFor(() => expect(srcValues[0]).toBe(`https://${BUNNY_PLAYBACK_HOST}${path}/720p.mp4`));
       } finally {
+        vi.unstubAllEnvs();
         fetchMissing.mockRestore();
         resetVideoPreloader();
       }

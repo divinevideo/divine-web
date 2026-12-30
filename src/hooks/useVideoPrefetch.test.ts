@@ -283,7 +283,33 @@ describe('useVideoPrefetch', () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(nextUrl, expect.anything());
   });
 
-  it('resolves Bunny playback paths before warming when resolveBunny is enabled', async () => {
+  it('skips /api/bunny-playback lookup by default even when resolveBunny is passed', async () => {
+    const hash = 'c'.repeat(64);
+    const original = `https://media.divine.video/${hash}`;
+    renderHook(() => useVideoPrefetch(
+      'video-1',
+      [
+        makeVideo({ id: 'video-1' }),
+        makeVideo({ id: 'archive-next', videoUrl: original, isVineMigrated: true }),
+      ],
+      'video-1',
+      { resolveBunny: true, prefetchCount: 3 },
+    ));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        original,
+        expect.objectContaining({ cache: 'default', mode: 'cors' }),
+      );
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      `https://media.divine.video/api/bunny-playback/${hash}`,
+      expect.anything(),
+    );
+  });
+
+  it('resolves Bunny playback paths before warming when resolveBunny and canary env are enabled', async () => {
+    vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
     const { resetBunnyPlaybackSelectionCache } = await import('@/lib/bunnyPlayback');
     resetBunnyPlaybackSelectionCache();
     const hash = 'b'.repeat(64);
@@ -322,22 +348,26 @@ describe('useVideoPrefetch', () => {
       };
     });
 
-    renderHook(() => useVideoPrefetch(
-      'video-1',
-      [
-        makeVideo({ id: 'video-1' }),
-        makeVideo({ id: 'archive-next', videoUrl: original, isVineMigrated: true }),
-      ],
-      'video-1',
-      { resolveBunny: true, prefetchCount: 3 },
-    ));
+    try {
+      renderHook(() => useVideoPrefetch(
+        'video-1',
+        [
+          makeVideo({ id: 'video-1' }),
+          makeVideo({ id: 'archive-next', videoUrl: original, isVineMigrated: true }),
+        ],
+        'video-1',
+        { resolveBunny: true, prefetchCount: 3 },
+      ));
 
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        `https://media-bunny.divine.video/${hash}/480p.mp4`,
-        expect.objectContaining({ cache: 'force-cache', mode: 'cors' }),
-      );
-    });
-    resetBunnyPlaybackSelectionCache();
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          `https://media-bunny.divine.video/${hash}/480p.mp4`,
+          expect.objectContaining({ cache: 'force-cache', mode: 'cors' }),
+        );
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      resetBunnyPlaybackSelectionCache();
+    }
   });
 });

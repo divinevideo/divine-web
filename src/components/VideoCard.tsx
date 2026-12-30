@@ -46,7 +46,13 @@ import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
 import { getInitialHlsUrl, isClassicVineVideo, isHlsUnavailable } from '@/lib/divineMediaUrls';
-import { applyBunnyHlsUrl, extractBunnyParentHash, getCachedBunnyPlaybackPaths, isBunnySelectionCircuitOpen } from '@/lib/bunnyPlayback';
+import {
+  applyBunnyHlsUrl,
+  extractBunnyParentHash,
+  getCachedBunnyPlaybackPaths,
+  isBunnyPlaybackSelectionEnabled,
+  isBunnySelectionCircuitOpen,
+} from '@/lib/bunnyPlayback';
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
@@ -106,6 +112,7 @@ const PLAYER_CONTROL_CLASS = 'bg-black/75 hover:bg-black/90 text-white hover:tex
 
 function canTryHlsFallback(url: string, ageRestricted: boolean | undefined): boolean {
   if (!isHlsUnavailable(url)) return true;
+  if (!isBunnyPlaybackSelectionEnabled()) return false;
   const parent = ageRestricted ? null : extractBunnyParentHash(url);
   if (!parent) return false;
   const paths = getCachedBunnyPlaybackPaths(parent);
