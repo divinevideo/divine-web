@@ -914,7 +914,7 @@ export async function fetchVideoById(
   signal?: AbortSignal,
   options?: {
     throwOnError?: boolean;
-    verifyArchiveMedia?: boolean;
+    verifyArchiveMedia?: boolean | 'reviewed-only';
     /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
     throwOnGone?: boolean;
     /** The profile window cannot establish that the direct resource changed. */
@@ -980,7 +980,7 @@ export async function fetchVideoById(
         const mediaDecision = verifyMedia
           ? await checkArchiveMedia(mediaHash, url => fetch(url, {
             signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
-          }))
+          }), options?.verifyArchiveMedia === 'reviewed-only' ? 'reviewed-only' : 'direct')
           : undefined;
         if (mediaDecision === 'blocked') return null;
         const moderationStatus = response.moderation_status ?? stats.moderation_status;

@@ -91,9 +91,12 @@ const ConversationPage = lazy(() => import("./pages/ConversationPage"));
 const CollabsPage = lazy(() => import("./pages/CollabsPage"));
 // import { UploadPage } from "./pages/UploadPage"; // DISABLED: Upload route is commented out
 
-// Dev-only: static preview surface for the brand system. The `lazy()` call
+// Dev-only previews for collections and the brand system. Each `lazy()` call
 // sits behind `import.meta.env.DEV` so Vite's dead-code elimination drops both
 // the route registration AND the async chunk reference from production builds.
+const SixAtSixPage = import.meta.env.DEV
+  ? lazy(() => import("./pages/SixAtSixPage"))
+  : null;
 const BrandPreview = import.meta.env.DEV
   ? lazy(() => import("./pages/_BrandPreview"))
   : null;
@@ -158,6 +161,9 @@ export function AppRouter() {
 
   const appShellRoutes = (
     <>
+      {import.meta.env.DEV && SixAtSixPage && (
+        <Route path="/six/:date" element={<SixAtSixPage />} />
+      )}
       {/* Public browsing routes - accessible without login */}
       <Route path="/discovery/new" element={<Navigate to="/discovery/hot" replace />} />
       <Route path="/discovery" element={<DiscoveryPage />} />

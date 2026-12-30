@@ -61,6 +61,15 @@ describe('archiveMediaHash', () => {
 describe('checkArchiveMedia', () => {
   const sha256 = 'a'.repeat(64);
   const unscanned = { sha256, status: 'unknown', moderated: false, blocked: false, age_restricted: false };
+  it('only permits an explicit safe verdict for reviewed collections', async () => {
+    const read = (action?: string) => checkArchiveMedia(sha256, async () => Response.json(action ? {
+      ...unscanned, moderated: true, status: action.toLowerCase(), action, quarantined: false, needs_review: action === 'REVIEW',
+    } : unscanned), 'reviewed-only');
+    await expect(read('SAFE')).resolves.toBe('public');
+    await expect(read('REVIEW')).resolves.toBe('blocked');
+    await expect(read()).resolves.toBe('blocked');
+  });
+
   const check = (overrides: object) => checkArchiveMedia(sha256, async () =>
     Response.json({ ...unscanned, ...overrides }));
 

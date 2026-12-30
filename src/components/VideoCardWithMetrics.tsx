@@ -27,6 +27,8 @@ interface VideoCardWithMetricsProps {
   onCloseComments: () => void;
   onEnterFullscreen?: () => void;
   onPlaybackStarted?: () => void;
+  onEnded?: () => void;
+  loopPlayback?: boolean;
   navigationContext?: VideoNavigationContext;
   accent?: CardAccent;
   skipStatsFetch?: boolean;
@@ -46,6 +48,8 @@ function VideoCardWithMetricsInner({
   onCloseComments,
   onEnterFullscreen,
   onPlaybackStarted,
+  onEnded,
+  loopPlayback,
   navigationContext,
   accent,
   skipStatsFetch = false,
@@ -142,6 +146,8 @@ function VideoCardWithMetricsInner({
       onCloseComments={onCloseComments}
       onEnterFullscreen={onEnterFullscreen}
       onPlaybackStarted={onPlaybackStarted}
+      onEnded={onEnded}
+      loopPlayback={loopPlayback}
       isLiked={userInteractions.data?.hasLiked || false}
       isReposted={userInteractions.data?.hasReposted || false}
       likeCount={Math.max(0, (video.likeCount ?? 0) + (socialMetrics.data?.likeCount ?? 0))}

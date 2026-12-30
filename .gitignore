@@ -66,3 +66,6 @@ scripts/.bonfire-campaign-snapshot.html
 
 # Anonymous performance audit reports
 performance-results/
+
+# Local editorial previews
+/six-preview/
