@@ -38,6 +38,7 @@ import {
   EMPTY_BUNNY_PATHS,
   extractBunnyParentHash,
   getCachedBunnyPlaybackPaths,
+  isBunnyPlaybackSelectionEnabled,
   isBunnyPlaybackUrl,
   isBunnySelectionCircuitOpen,
   selectBunnyPlaybackPaths,
@@ -366,7 +367,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const isKnownAgeRestricted = videoData?.ageRestricted === true || !!retryUrl;
 
     const bunnyParentHash = useMemo(() => {
-      if (isKnownAgeRestricted || requiresAuth) return null;
+      if (!isBunnyPlaybackSelectionEnabled() || isKnownAgeRestricted || requiresAuth) return null;
       // HLS attaches first whenever it is set, and only a canonical master playlist
       // has a Bunny copy, so an MP4 hash alone must not hold back a stream the
       // lookup cannot rewrite (such as the low-bandwidth 480p variant).

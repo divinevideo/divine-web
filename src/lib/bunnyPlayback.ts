@@ -18,6 +18,14 @@ const BUNNY_CANONICAL_PATH_RE = /^\/([0-9a-f]{64})(?:\/(?:720p|480p)\.mp4|\/hls\
 
 export const EMPTY_BUNNY_PATHS: ReadonlySet<string> = new Set<string>();
 
+/**
+ * Canonical media.divine.video runs on Bunny directly, so the separate
+ * media-bunny.divine.video canary lookup is disabled unless explicitly enabled.
+ */
+export function isBunnyPlaybackSelectionEnabled(): boolean {
+  return import.meta.env.VITE_BUNNY_PLAYBACK_CANARY_ENABLED === 'true';
+}
+
 interface CacheEntry {
   expiresAt: number;
   paths: ReadonlySet<string>;
@@ -235,6 +243,7 @@ export async function selectBunnyPlaybackPaths(
   parent: string,
   options: SelectBunnyPlaybackOptions = {},
 ): Promise<ReadonlySet<string>> {
+  if (!isBunnyPlaybackSelectionEnabled()) return EMPTY_BUNNY_PATHS;
   if (!LOWERCASE_HEX_HASH_RE.test(parent)) return EMPTY_BUNNY_PATHS;
 
   const nowFn = options.now ?? Date.now;
