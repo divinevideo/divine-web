@@ -148,4 +148,43 @@ describe('Six at Six preview', () => {
     expect(screen.getByText('Artist 2')).toBeInTheDocument();
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
   });
+
+  it('continues from the previous queue across successive withdrawals', async () => {
+    controls.manifest.mockImplementation(() => Promise.resolve(Response.json({
+      ...edition, picks: [1, 2, 3, 4].map(pick), backups: [],
+    })));
+    preview();
+    fireEvent.click(await screen.findByText('End clip'));
+    await withdraw(1);
+    expect(await screen.findByText('1 of 3')).toBeInTheDocument();
+    await withdraw(1, 2);
+    expect(await screen.findByText('1 of 2')).toBeInTheDocument();
+    expect(screen.getByText('Artist 3')).toBeInTheDocument();
+  });
+
+  it('advances past both halves when a pair loses its classic', async () => {
+    controls.manifest.mockImplementation(() => Promise.resolve(Response.json({
+      ...edition,
+      picks: [{ ...pick(1), kind: 'then' }, { ...pick(2), kind: 'now' }, pick(3)],
+      backups: [],
+    })));
+    controls.video.mockImplementation((_, event) =>
+      Promise.resolve({ ...row(event), classic: event === id(1) }));
+    preview();
+    fireEvent.click(await screen.findByText('End clip'));
+    expect(screen.getByText('Now · Artist 2')).toBeInTheDocument();
+    await withdraw(1);
+    expect(await screen.findByText('Artist 3')).toBeInTheDocument();
+  });
+
+  it('stays finished when a withdrawn final clip becomes available again', async () => {
+    preview();
+    fireEvent.click(await screen.findByText('End clip'));
+    await withdraw(2, 3);
+    expect(await screen.findByText('That’s the whole set.')).toBeInTheDocument();
+    await withdraw();
+    expect(screen.queryByText('End clip')).toBeNull();
+    fireEvent.click(screen.getByText('Watch again'));
+    expect(screen.getByText('Artist 1')).toBeInTheDocument();
+  });
 });

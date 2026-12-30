@@ -30,17 +30,24 @@ export default function SixAtSixPage() {
 type Ready = Extract<ReturnType<typeof useSixAtSix>, { state: 'ready' }>;
 
 function EditionPlayer({ edition, items }: Pick<Ready, 'edition' | 'items'>) {
-  // Follow the clip, not its slot. A refetch can withdraw a clip or promote a
-  // backup: the viewer keeps their place, a withdrawn current clip gives way to
-  // the one now in its slot, and a finished set stays finished until replay.
-  const [position, setPosition] = useState<{ id: string | null; index: number }>(
-    () => ({ id: items[0].video.id, index: 0 }),
-  );
-  const found = position.id === null ? -1 : items.findIndex(item => item.video.id === position.id);
-  const index = position.id === null ? items.length
-    : found >= 0 ? found : Math.min(position.index, items.length);
-  const setIndex = (next: number) => setPosition({ id: items[next]?.video.id ?? null, index: next });
+  const ids = items.map(item => item.video.id);
+  const [position, setPosition] = useState(() => ({ ids, index: 0 }));
   const [comments, setComments] = useState(false);
+  const setIndex = (next: number) => setPosition({ ids, index: next });
+
+  // Refreshes can remove several clips at once, including an entire pair.
+  // Keep the first surviving clip in the queue, then try newly promoted backups.
+  // Remember the new queue so later withdrawals cannot revive a finished set.
+  let index = position.index;
+  if (ids.length !== position.ids.length || ids.some((id, i) => id !== position.ids[i])) {
+    const remaining = position.ids.slice(index);
+    const next = remaining.find(id => ids.includes(id))
+      ?? (remaining.length ? ids.find(id => !position.ids.includes(id)
+        && edition.backups.some(backup => backup.id === id)) : undefined);
+    index = next ? ids.indexOf(next) : ids.length;
+    setPosition({ ids, index });
+    if (next !== remaining[0]) setComments(false);
+  }
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const url = 'https://divine.video/six/' + edition.date;
   const current = items[index];
