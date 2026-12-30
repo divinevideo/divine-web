@@ -216,6 +216,10 @@ routing resolves user profiles (e.g., `alice.divine.video/`) by reading the
 subdomain and loading the corresponding Nostr profile. Static hosts use
 `404.html` (copied from [`index.html`](./index.html) during build) as a
 catch-all fallback.
+The development-only [Six at Six preview](./src/pages/SixAtSixPage.tsx) at
+`/six/YYYY-MM-DD` loads an approved local edition after 6 pm local time. The
+[preview guide](./docs/six-at-six.md) covers the manifest and playback policy.
+The route is excluded from production builds.
 The `/settings/linked-accounts` route keeps its URL while a visitor signs in.
 Signed-out visitors see a login prompt. The protected settings page mounts
 after authentication, with the same session loading guard as other settings.
