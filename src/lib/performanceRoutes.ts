@@ -16,7 +16,7 @@ const routes = [
   '/archive', '/authenticity', '/privacy', '/privacy-policy', '/terms', '/open-source', '/proofmode', '/human-created',
   '/dmca', '/safety', '/family', '/family/:page', '/age-review', '/kids', '/download',
   '/exit/start', '/exit', '/account-portability', '/delete-account', '/support', '/faq',
-  '/get-embed', '/app/callback', '/auth/callback', '/six/:date', '/six/:date', '/__brand-preview', '/:nip19',
+  '/get-embed', '/app/callback', '/auth/callback', '/six/:date', '/__brand-preview', '/:nip19',
 ];
 
 export function getPerformanceRoute(value: string): string {
