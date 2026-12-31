@@ -14,6 +14,9 @@
  *      writes that would otherwise look fine.
  */
 
+import { msUntilDivineRenewal } from './divineLogin';
+import { getJWTExpiration } from './jwtDecode';
+
 const COOKIE_NAME = 'nostr_login';
 const JWT_COOKIE_NAME = 'divine_jwt';
 const PERSIST_ENDPOINT = '/api/auth/persist-cookie';
@@ -196,76 +199,185 @@ export function clearJwtCookie(): void {
   clearCookieOnServer(JWT_COOKIE_NAME);
 }
 
+// --- Restoring the login at start-up ---
+
+// hydrateLoginFromCookie runs once per page load, so this is low-volume
+// (a handful of info lines per load, not per render). It stays on in
+// production deliberately: the failure modes it diagnoses (Brave, Firefox
+// ETP-Strict, Safari ITP dropping cross-subdomain cookies) only reproduce in
+// real browsers, so prod is exactly where the diagnostics need to be visible.
+const log = (...args: unknown[]) => console.info('[crossSubdomainAuth]', ...args);
+
+// Key used by NostrLoginProvider (must match App.tsx)
+const STORAGE_KEY = 'nostr:login';
+
+// JWT keys used by useDivineSession (must match those constants)
+const JWT_TOKEN_KEY = 'keycast_jwt_token';
+const JWT_EXPIRATION_KEY = 'keycast_jwt_expiration';
+const JWT_SESSION_START_KEY = 'keycast_session_start';
+const JWT_REMEMBER_ME_KEY = 'keycast_remember_me';
+const JWT_EMAIL_KEY = 'keycast_email';
+const JWT_BUNKER_URL_KEY = 'keycast_bunker_url';
+
+// Sentry records warnings, so this shows whether saved values still get
+// damaged. Name the key, never the value.
+function removeDamaged(key: string): void {
+  console.warn('[crossSubdomainAuth] Removed an unreadable saved value:', key);
+  localStorage.removeItem(key);
+}
+
+// useLocalStorage wraps values with JSON.stringify, so these do the same
+function saveJson(key: string, value: unknown): void {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function readJson(key: string): unknown {
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // The text "undefined" ends up here too
+    removeDamaged(key);
+    return null;
+  }
+}
+
+function readText(key: string): string | undefined {
+  const value = readJson(key);
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+/**
+ * The saved expiry. One that can't be read is taken from the token, as saveSession
+ * does. If the token has none either, the session counts as expired.
+ */
+function readExpiration(token: string): number {
+  const saved = readJson(JWT_EXPIRATION_KEY);
+  if (typeof saved === 'number') return saved;
+  const expiration = getJWTExpiration(token) ?? Date.now();
+  saveJson(JWT_EXPIRATION_KEY, expiration);
+  return expiration;
+}
+
+/** The saved start time. One that can't be read starts over. */
+function readSessionStart(): number {
+  const saved = readJson(JWT_SESSION_START_KEY);
+  if (typeof saved === 'number') return saved;
+  const now = Date.now();
+  saveJson(JWT_SESSION_START_KEY, now);
+  return now;
+}
+
+/** The hosted session saved on this origin. */
+function readSavedSession(): JwtCookieData | null {
+  const token = readText(JWT_TOKEN_KEY);
+  if (!token) return null;
+  return {
+    token,
+    expiration: readExpiration(token),
+    sessionStart: readSessionStart(),
+    rememberMe: Boolean(readJson(JWT_REMEMBER_ME_KEY)),
+    email: readText(JWT_EMAIL_KEY),
+    bunkerUrl: readText(JWT_BUNKER_URL_KEY),
+  };
+}
+
+/** The hosted session in the shared cookie, unless it can't sign anyone in. */
+function readLiveJwtCookie(): JwtCookieData | null {
+  const cookie = getJwtCookie();
+  if (!cookie) {
+    log('JWT: no cookie');
+    return null;
+  }
+  if (!cookie.token || typeof cookie.expiration !== 'number') {
+    log('JWT: cookie present but missing token or expiration field');
+    return null;
+  }
+  if (cookie.expiration <= Date.now()) {
+    log('JWT: cookie present but expired', {
+      expiredSecAgo: Math.round((Date.now() - cookie.expiration) / 1000),
+    });
+    return null;
+  }
+  return cookie;
+}
+
+/** Whether an extension, bunker or nsec login is saved on this origin. */
+function hasNostrLogin(): boolean {
+  try {
+    const logins = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    return Array.isArray(logins) && logins.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Called on app startup (before React renders).
- * If localStorage has no login state but a cross-subdomain cookie exists,
+ * If localStorage has no usable login state but a cross-subdomain cookie exists,
  * hydrate localStorage so NostrLoginProvider picks it up.
+ *
+ * Never throws: React hasn't rendered yet, so an error here would leave the page
+ * blank.
  */
 export function hydrateLoginFromCookie(): void {
-  const STORAGE_KEY = 'nostr:login';
-  // hydrateLoginFromCookie runs once per page load, so this is low-volume
-  // (a handful of info lines per load, not per render). It stays on in
-  // production deliberately: the failure modes it diagnoses (Brave, Firefox
-  // ETP-Strict, Safari ITP dropping cross-subdomain cookies) only reproduce in
-  // real browsers, so prod is exactly where the diagnostics need to be visible.
-  const log = (...args: unknown[]) => console.info('[crossSubdomainAuth]', ...args);
-
-  // --- JWT session hydration ---
-  // JWT keys used by useDivineSession (must match those constants)
-  const JWT_TOKEN_KEY = 'keycast_jwt_token';
-  const JWT_EXPIRATION_KEY = 'keycast_jwt_expiration';
-  const JWT_SESSION_START_KEY = 'keycast_session_start';
-  const JWT_REMEMBER_ME_KEY = 'keycast_remember_me';
-  const JWT_EMAIL_KEY = 'keycast_email';
-  const JWT_BUNKER_URL_KEY = 'keycast_bunker_url';
-
-  // useLocalStorage wraps values with JSON.stringify, so we parse them back
-  const rawJwt = localStorage.getItem(JWT_TOKEN_KEY);
-  const existingJwt = rawJwt ? JSON.parse(rawJwt) : null;
-  if (existingJwt) {
-    // Already have JWT on this origin — keep cookie in sync
-    const expiration = localStorage.getItem(JWT_EXPIRATION_KEY);
-    const sessionStart = localStorage.getItem(JWT_SESSION_START_KEY);
-    if (expiration && sessionStart) {
-      log('JWT: localStorage present, syncing cookie');
-      setJwtCookie({
-        token: existingJwt,
-        expiration: JSON.parse(expiration),
-        sessionStart: JSON.parse(sessionStart),
-        rememberMe: JSON.parse(localStorage.getItem(JWT_REMEMBER_ME_KEY) || 'false'),
-        email: JSON.parse(localStorage.getItem(JWT_EMAIL_KEY) || 'null') || undefined,
-        bunkerUrl: JSON.parse(localStorage.getItem(JWT_BUNKER_URL_KEY) || 'null') || undefined,
-      });
-    }
-  } else {
-    // No JWT on this origin — check cookie
-    const jwtCookie = getJwtCookie();
-    if (!jwtCookie) {
-      log('JWT: no localStorage, no cookie');
-    } else if (!jwtCookie.token) {
-      log('JWT: cookie present but missing token field');
-    } else if (jwtCookie.expiration <= Date.now()) {
-      log('JWT: cookie present but expired', {
-        expiredSecAgo: Math.round((Date.now() - jwtCookie.expiration) / 1000),
-      });
-    } else {
-      log('JWT: hydrating localStorage from cookie', {
-        expiresInSec: Math.round((jwtCookie.expiration - Date.now()) / 1000),
-      });
-      localStorage.setItem(JWT_TOKEN_KEY, JSON.stringify(jwtCookie.token));
-      localStorage.setItem(JWT_EXPIRATION_KEY, JSON.stringify(jwtCookie.expiration));
-      localStorage.setItem(JWT_SESSION_START_KEY, JSON.stringify(jwtCookie.sessionStart));
-      localStorage.setItem(JWT_REMEMBER_ME_KEY, JSON.stringify(jwtCookie.rememberMe));
-      if (jwtCookie.email) {
-        localStorage.setItem(JWT_EMAIL_KEY, JSON.stringify(jwtCookie.email));
-      }
-      if (jwtCookie.bunkerUrl) {
-        localStorage.setItem(JWT_BUNKER_URL_KEY, JSON.stringify(jwtCookie.bunkerUrl));
-      }
+  // In this order, because the hosted session depends on which other logins are saved
+  for (const restore of [restoreNostrLogin, restoreHostedSession]) {
+    try {
+      restore();
+    } catch (error) {
+      console.error('[crossSubdomainAuth] Could not restore the saved login:', error);
     }
   }
+}
 
-  // --- Nostr login hydration (extension/bunker/nsec) ---
+function restoreHostedSession(): void {
+  const saved = readSavedSession();
+  const cookie = readLiveJwtCookie();
+
+  if (saved && saved.expiration > Date.now()) {
+    if (cookie && cookie.expiration > saved.expiration) {
+      log('JWT: localStorage present, keeping the newer cookie');
+      return;
+    }
+    // Already have JWT on this origin — keep cookie in sync
+    log('JWT: localStorage present, syncing cookie');
+    setJwtCookie(saved);
+    return;
+  }
+
+  if (!cookie) {
+    log('JWT: no usable localStorage either');
+    return;
+  }
+
+  // Leave an expired session alone if this origin has a refresh token (the app starts
+  // a renewal itself) or another saved login (the one in the cookie would replace it).
+  if (saved && (msUntilDivineRenewal() !== null || hasNostrLogin())) {
+    log('JWT: localStorage expired, not replacing it');
+    return;
+  }
+
+  log('JWT: hydrating localStorage from cookie', {
+    expiresInSec: Math.round((cookie.expiration - Date.now()) / 1000),
+  });
+  saveJson(JWT_TOKEN_KEY, cookie.token);
+  saveJson(JWT_EXPIRATION_KEY, cookie.expiration);
+  // The cookie can lack any of the others. Write them all the same, so that none
+  // of them keeps the value of an earlier session.
+  saveJson(JWT_SESSION_START_KEY, cookie.sessionStart ?? Date.now());
+  saveJson(JWT_REMEMBER_ME_KEY, cookie.rememberMe ?? false);
+  saveJson(JWT_EMAIL_KEY, cookie.email ?? null);
+  saveJson(JWT_BUNKER_URL_KEY, cookie.bunkerUrl ?? null);
+}
+
+/** Extension, bunker and nsec logins. */
+function restoreNostrLogin(): void {
+  // NostrLoginProvider throws on text it can't parse. "undefined" holds nothing,
+  // so remove it. Other text can hold the only copy of a private key, so leave it,
+  // unless an extension or bunker login in the cookie replaces it below.
+  if (localStorage.getItem(STORAGE_KEY) === 'undefined') removeDamaged(STORAGE_KEY);
 
   // Already logged in on this origin - sync cookie FROM localStorage instead
   const stored = localStorage.getItem(STORAGE_KEY);

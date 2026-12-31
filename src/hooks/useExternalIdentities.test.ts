@@ -272,14 +272,14 @@ describe('SUPPORTED_PLATFORMS', () => {
 
   it('generates correct GitHub create proof URL', () => {
     const config = SUPPORTED_PLATFORMS.github;
-    expect(config.createProofUrl?.('semisol', 'npub1test'))
+    expect(config.createProofUrl?.('npub1test'))
       .toBe('https://gist.github.com/');
   });
 
   it('generates correct Twitter intent URL with npub', () => {
     const config = SUPPORTED_PLATFORMS.twitter;
     const npub = 'npub1testkey';
-    const url = config.createProofUrl?.('alice', npub) ?? '';
+    const url = config.createProofUrl?.(npub) ?? '';
     expect(url).toContain('https://twitter.com/intent/tweet');
     expect(url).toContain(encodeURIComponent(npub));
   });
@@ -308,6 +308,8 @@ describe('SUPPORTED_PLATFORMS', () => {
   it('GitHub verification text includes npub', () => {
     const texts = SUPPORTED_PLATFORMS.github.verificationText('npub1abc');
     expect(texts.some((t) => t.includes('npub1abc'))).toBe(true);
+    expect(texts).toContain('My Divine public key is npub1abc');
+    expect(texts).toContain('verify connecting this account with my divine account: npub1abc');
     // Backward compat: still accepts the standard NIP-39 text
     expect(texts).toContainEqual('Verifying that I control the following Nostr public key: npub1abc');
   });

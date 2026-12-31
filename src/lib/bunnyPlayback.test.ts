@@ -7,6 +7,7 @@ import {
   extractBunnyCanonicalPath,
   extractBunnyParentHash,
   getCachedBunnyPlaybackPaths,
+  isBunnyPlaybackSelectionEnabled,
   isBunnyPlaybackUrl,
   isBunnySelectionCircuitOpen,
   parseBunnyPlaybackSelection,
@@ -32,6 +33,7 @@ describe('bunnyPlayback', () => {
 
   afterEach(() => {
     resetBunnyPlaybackSelectionCache();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -133,7 +135,20 @@ describe('bunnyPlayback', () => {
   });
 
   describe('selectBunnyPlaybackPaths', () => {
-    it('fetches without credentials, caches for 30s, and deduplicates concurrent callers', async () => {
+    it('is disabled by default and skips /api/bunny-playback requests', async () => {
+      expect(isBunnyPlaybackSelectionEnabled()).toBe(false);
+      const fetchFn = vi.fn();
+      const result = await selectBunnyPlaybackPaths(PARENT, { fetchFn });
+      expect(result.size).toBe(0);
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    describe('when VITE_BUNNY_PLAYBACK_CANARY_ENABLED is true', () => {
+      beforeEach(() => {
+        vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
+      });
+
+      it('fetches without credentials, caches for 30s, and deduplicates concurrent callers', async () => {
       let nowMs = 1_000;
       const fetchFn = vi.fn().mockResolvedValue(makeJsonResponse({
         version: 1,
@@ -247,6 +262,7 @@ describe('bunnyPlayback', () => {
 
       expect(isBunnySelectionCircuitOpen()).toBe(false);
       expect(notFoundFetch).toHaveBeenCalledTimes(4);
+    });
     });
   });
 });

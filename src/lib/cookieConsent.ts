@@ -1,7 +1,9 @@
-// ABOUTME: Cookie consent bridge between HubSpot banner and app analytics
-// ABOUTME: Gates Firebase Analytics behind user GDPR consent via HubSpot cookie banner API
+// ABOUTME: First-party analytics consent state backed by localStorage
+// ABOUTME: Gates Firebase Analytics behind explicit user consent without third-party scripts
 
 type ConsentCallback = (consented: boolean) => void;
+
+const STORAGE_KEY = 'divine_analytics_consent';
 
 let analyticsConsented: boolean | null = null;
 const listeners: ConsentCallback[] = [];
@@ -32,22 +34,35 @@ export function getAnalyticsConsent(): boolean | null {
 }
 
 /**
- * Initialize the HubSpot consent listener.
- * Call once at app startup, before initializeAnalytics().
+ * Persist and broadcast an explicit user analytics consent choice.
+ */
+export function setAnalyticsConsent(consented: boolean): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, consented ? 'granted' : 'denied');
+    } catch {
+      // Ignore storage errors (private browsing / restricted storage)
+    }
+  }
+  updateConsent(consented);
+}
+
+/**
+ * Load any previously stored first-party analytics consent choice.
+ * Defaults to null when no prior choice is stored.
  */
 export function initCookieConsent(): void {
   if (typeof window === 'undefined') return;
   if (initialized) return;
   initialized = true;
 
-  const _hsp = (window._hsp = window._hsp || []);
-
-  _hsp.push([
-    'addPrivacyConsentListener',
-    (consent: { categories: { analytics: boolean } }) => {
-      updateConsent(consent.categories.analytics);
-    },
-  ]);
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === 'granted') updateConsent(true);
+    else if (saved === 'denied') updateConsent(false);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function updateConsent(consented: boolean): void {

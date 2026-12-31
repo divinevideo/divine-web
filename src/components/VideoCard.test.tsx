@@ -1078,28 +1078,49 @@ describe('VideoCard', () => {
     first.unmount();
 
     markHlsUnavailable(hlsUrl);
-    await selectBunnyPlaybackPaths('5e'.repeat(32), {
-      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [] }))),
-    });
+    vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
+    try {
+      await selectBunnyPlaybackPaths('5e'.repeat(32), {
+        fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [] }))),
+      });
+      render(<VideoCard video={video} />);
+      fail();
+      expect(screen.queryByTestId(`video-player-${video.id}`)).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('skips a cached canonical HLS refusal immediately when Bunny canary selection is disabled', () => {
+    const hash = '5f'.repeat(32);
+    const videoUrl = `https://media.divine.video/${hash}`;
+    const hlsUrl = `${videoUrl}/hls/master.m3u8`;
+    markHlsUnavailable(hlsUrl);
+    const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
     render(<VideoCard video={video} />);
-    fail();
+    fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
     expect(screen.queryByTestId(`video-player-${video.id}`)).not.toBeInTheDocument();
   });
 
   it.each([['approved', 'ae'], ['unknown', 'bf']])('allows an HLS fallback when the Bunny selection is %s despite a cached canonical refusal', async (selection, hashByte) => {
-    const hash = hashByte.repeat(32);
-    const videoUrl = `https://media.divine.video/${hash}`;
-    const hlsUrl = `${videoUrl}/hls/master.m3u8`;
-    markHlsUnavailable(hlsUrl);
-    if (selection === 'approved') {
-      await selectBunnyPlaybackPaths(hash, {
-        fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [`/${hash}/hls/master.m3u8`] }))),
-      });
+    vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
+    try {
+      const hash = hashByte.repeat(32);
+      const videoUrl = `https://media.divine.video/${hash}`;
+      const hlsUrl = `${videoUrl}/hls/master.m3u8`;
+      markHlsUnavailable(hlsUrl);
+      if (selection === 'approved') {
+        await selectBunnyPlaybackPaths(hash, {
+          fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [`/${hash}/hls/master.m3u8`] }))),
+        });
+      }
+      const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
+      render(<VideoCard video={video} />);
+      fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
+      expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', hlsUrl);
+    } finally {
+      vi.unstubAllEnvs();
     }
-    const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
-    render(<VideoCard video={video} />);
-    fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
-    expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', hlsUrl);
   });
 
   it('renders the native playback total instead of raw loop count', () => {

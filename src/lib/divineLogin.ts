@@ -86,26 +86,32 @@ function readStoredReturnPath(state?: string): string | undefined {
   return returnPath;
 }
 
-export async function buildSignupRedirect(options?: { returnPath?: string }): Promise<DivineLoginRedirect> {
-  const client = createClient();
-  const { url } = await client.oauth.getAuthorizationUrl({
-    defaultRegister: true,
-  });
-  const state = readStateFromRedirect(url);
+export type LoginProvider = 'apple' | 'google';
 
-  storeReturnPath(state, options?.returnPath);
-
-  return { state, url };
+interface LoginOptions {
+  returnPath?: string;
+  provider?: LoginProvider;
 }
 
-export async function buildLoginRedirect(options?: { returnPath?: string }): Promise<DivineLoginRedirect> {
+async function buildHostedRedirect(register: boolean, options?: LoginOptions): Promise<DivineLoginRedirect> {
   const client = createClient();
-  const { url } = await client.oauth.getAuthorizationUrl({});
+  const { url } = await client.oauth.getAuthorizationUrl(register ? { defaultRegister: true } : {});
   const state = readStateFromRedirect(url);
-
   storeReturnPath(state, options?.returnPath);
+  if (!options?.provider) return { state, url };
 
-  return { state, url };
+  const hosted = new URL(url);
+  hosted.searchParams.set('prompt', 'login');
+  hosted.hash = `${options.provider}_signin`;
+  return { state, url: hosted.toString() };
+}
+
+export function buildSignupRedirect(options?: LoginOptions) {
+  return buildHostedRedirect(true, options);
+}
+
+export function buildLoginRedirect(options?: LoginOptions) {
+  return buildHostedRedirect(false, options);
 }
 
 export async function buildSecureAccountRedirect(

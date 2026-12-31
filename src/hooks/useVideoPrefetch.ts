@@ -10,6 +10,7 @@ import {
   applyBunnyPlaybackSelection,
   extractBunnyParentHash,
   getCachedBunnyPlaybackPaths,
+  isBunnyPlaybackSelectionEnabled,
   isBunnySelectionCircuitOpen,
   selectBunnyPlaybackPaths,
 } from '@/lib/bunnyPlayback';
@@ -54,6 +55,7 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[], discoveries: Readonl
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, video.fallbackVideoUrls ?? [], {
         isVineMigrated: video.isVineMigrated,
+        canonicalizeOriginal: true,
       });
       videoCandidates.push({
         canonicalUrl,
@@ -82,6 +84,9 @@ function selectBunnyWarmUrl(
 
 /** Rewrites canonical video URLs to warm Bunny equivalents right before warming starts. */
 function resolveWarmVideoUrls(candidates: PrefetchVideoCandidate[]): string[] {
+  if (!isBunnyPlaybackSelectionEnabled()) {
+    return candidates.map((candidate) => candidate.canonicalUrl);
+  }
   return candidates.map((candidate) => {
     const parentHash = extractBunnyParentHash(candidate.canonicalUrl);
     const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
@@ -138,7 +143,7 @@ export function useVideoPrefetch(
 ) {
   const discoveries = useDiscoveredAgeRestrictedIds();
   const prefetchCount = options?.prefetchCount ?? DEFAULT_PREFETCH_COUNT;
-  const resolveBunny = options?.resolveBunny ?? false;
+  const resolveBunny = isBunnyPlaybackSelectionEnabled() && (options?.resolveBunny ?? false);
   const { imageKey, videoKey } = useMemo(() => {
     const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
     const nextVideos = activeIndex === -1

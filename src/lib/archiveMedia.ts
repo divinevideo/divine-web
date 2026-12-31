@@ -96,6 +96,7 @@ export class MissingArchiveHashError extends ArchiveLookupRejectedError {}
 export async function checkArchiveMedia(
   hash: string | undefined,
   request: (url: string) => Promise<Response>,
+  policy: 'direct' | 'reviewed-only' = 'direct',
 ): Promise<'public' | 'age' | 'blocked'> {
   if (!hash) throw new MissingArchiveHashError('Archive media hash unavailable');
   const response = await request(`https://${MODERATION_HOST}/check-result/${hash}`);
@@ -120,6 +121,8 @@ export async function checkArchiveMedia(
   // blocked-media sync counts it as blocking too.
   if (result.blocked || result.quarantined || action === 'QUARANTINE' || action === 'PERMANENT_BAN'
     || action === 'DELETE') return 'blocked';
+
+  if (policy === 'reviewed-only' && (!result.moderated || action !== 'SAFE')) return 'blocked';
 
   // The public API distinguishes an unscanned blob from a failed lookup.
   // A matching unscanned response has no restriction on direct playback.

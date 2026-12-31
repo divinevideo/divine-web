@@ -2,8 +2,9 @@
 // ABOUTME: Pins that the typed handle, not the pasted URL or video id, lands in the NIP-39 identity slot
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { nip19 } from 'nostr-tools';
 import { MemoryRouter } from 'react-router-dom';
 import LinkedAccountsSettingsPage from './LinkedAccountsSettingsPage';
 
@@ -11,7 +12,14 @@ const { mockAdd, mockRemove, mockToast, state } = vi.hoisted(() => ({
   mockAdd: vi.fn().mockResolvedValue({ event: {}, signIn: null }),
   mockRemove: vi.fn(),
   mockToast: vi.fn(),
-  state: { identities: [] as unknown[], adding: false, removing: false },
+  state: {
+    identities: [] as unknown[],
+    metadata: undefined as { nip05: string } | undefined,
+    nip05State: 'idle',
+    pubkey: '0'.repeat(64),
+    adding: false,
+    removing: false,
+  },
 }));
 
 vi.mock('react-i18next', () => ({
@@ -22,7 +30,14 @@ vi.mock('react-i18next', () => ({
 vi.mock('@/lib/divineLoginOrigin', () => ({ DIVINE_LOGIN_ORIGIN: 'https://login.example' }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: '0'.repeat(64) }, metadata: undefined }),
+  useCurrentUser: () => ({ user: { pubkey: state.pubkey }, metadata: state.metadata }),
+}));
+
+vi.mock('@/hooks/useNip05Validation', () => ({
+  // Answers only for the signed-in key, as the real check does.
+  useNip05Validation: (nip05: string | undefined, pubkey: string) => ({
+    state: nip05 && pubkey === state.pubkey ? state.nip05State : 'idle',
+  }),
 }));
 
 vi.mock('@/hooks/useToast', () => ({
@@ -65,6 +80,9 @@ beforeEach(() => {
   // jsdom has no scrollIntoView; Edit scrolls the form into view 100ms later.
   Element.prototype.scrollIntoView = vi.fn();
   state.identities = [];
+  state.metadata = undefined;
+  state.nip05State = 'idle';
+  state.pubkey = '0'.repeat(64);
   state.adding = false;
   state.removing = false;
   mockAdd.mockClear();
@@ -421,6 +439,30 @@ describe('LinkedAccountsSettingsPage accounts named by their proof link', () => 
     });
   });
 
+  it.each([
+    ['Twitter / X', 'postOnTwitter'],
+    ['Bluesky', 'postOnBluesky'],
+  ])('keeps the %s composer and preview in sync with or without an invitation', async (label, action) => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByText(label));
+    const npub = nip19.npubEncode('0'.repeat(64));
+    const proof = 'My Divine public key is ' + npub;
+    const post = "I'm on Divine, bringing back six-second loops made by real people.\n\n"
+      + 'https://divine.video/profile/' + npub + '\n\n' + proof;
+    const composer = () => new URL(
+      screen.getByRole<HTMLAnchorElement>('link', { name: 'linkedAccountsSettings.' + action }).href,
+    ).searchParams.get('text');
+
+    expect(post.length).toBeLessThanOrEqual(280);
+    expect(screen.getByText(/I'm on Divine/).textContent).toBe(post);
+    expect(composer()).toBe(post);
+    await user.click(screen.getByRole('checkbox', { name: 'linkedAccountsSettings.includeInvite' }));
+    expect(screen.getByText(proof)).toBeInTheDocument();
+    expect(composer()).toBe(proof);
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
   it('does not take the "i" in an x.com/i/status link for an account', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -503,6 +545,131 @@ const BLUESKY_ROW = {
   profileUrl: '',
   proofUrl: '',
 };
+
+describe('LinkedAccountsSettingsPage proof post', () => {
+  const npub = nip19.npubEncode('0'.repeat(64));
+  const statement = `My Divine public key is ${npub}`;
+  const invitation = () => screen.getByRole('checkbox', { name: 'linkedAccountsSettings.includeInvite' });
+  const preview = () => screen.getByText(/My Divine public key is/);
+
+  it('copies the text on show, and stops saying "Copied" once that text changes', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+    expect(await navigator.clipboard.readText()).toBe(preview().textContent);
+    expect(await navigator.clipboard.readText()).toContain("I'm on Divine");
+    expect(screen.getByRole('button', { name: 'linkedAccountsSettings.copied' })).toBeInTheDocument();
+
+    // The clipboard still holds the invitation the person just left out.
+    await user.click(invitation());
+    await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+    expect(await navigator.clipboard.readText()).toBe(statement);
+  });
+
+  it('says "Copied" for two seconds after the latest copy', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      renderPage();
+
+      await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+      await pass(1500);
+      await user.click(invitation());
+      await user.click(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' }));
+
+      // The first copy's two seconds end here, and must not cut the second short.
+      await pass(1000);
+      expect(screen.getByRole('button', { name: 'linkedAccountsSettings.copied' })).toBeInTheDocument();
+      await pass(1500);
+      expect(screen.getByRole('button', { name: 'linkedAccountsSettings.copy' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the focus on Copy when the text changes under it', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'loading';
+    const { rerender } = renderPage();
+    const copy = screen.getByRole('button', { name: 'linkedAccountsSettings.copy' });
+    copy.focus();
+
+    state.nip05State = 'valid';
+    rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    expect(preview().textContent).toContain('https://alice.divine.video');
+    expect(copy).toHaveFocus();
+  });
+
+  it('keeps the English post left to right on right-to-left pages', () => {
+    renderPage();
+    expect(preview()).toHaveAttribute('dir', 'ltr');
+  });
+
+  it("links the creator's confirmed Divine address in the preview and the composer", async () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByText('Bluesky'));
+
+    const composer = screen.getByRole<HTMLAnchorElement>('link', { name: 'linkedAccountsSettings.postOnBluesky' });
+    expect(preview().textContent).toContain(`\n\nhttps://alice.divine.video\n\n${statement}`);
+    expect(new URL(composer.href).searchParams.get('text')).toBe(preview().textContent);
+  });
+
+  it('keeps a confirmed Divine address once the check goes stale, until the name is refused', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const { rerender } = renderPage();
+    const answer = (nip05State: string) => {
+      state.nip05State = nip05State;
+      rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    };
+
+    // A lookup stops counting as valid after five minutes, and nothing repeats it.
+    answer('idle');
+    expect(preview().textContent).toContain('https://alice.divine.video');
+
+    answer('invalid');
+    expect(preview().textContent).not.toContain('alice');
+    answer('idle');
+    expect(preview().textContent).not.toContain('alice');
+  });
+
+  it('does not carry a confirmation over to another name', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const { rerender } = renderPage();
+
+    state.metadata = { nip05: '_@bob.divine.video' };
+    state.nip05State = 'loading';
+    rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    expect(preview().textContent).toContain(`https://divine.video/profile/${npub}`);
+  });
+
+  it('does not carry a confirmation over to another account claiming the same name', () => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = 'valid';
+    const { rerender } = renderPage();
+
+    state.pubkey = 'f'.repeat(64);
+    state.nip05State = 'idle';
+    rerender(<MemoryRouter><LinkedAccountsSettingsPage /></MemoryRouter>);
+    expect(preview().textContent).toContain(`https://divine.video/profile/${nip19.npubEncode(state.pubkey)}`);
+  });
+
+  // The name may have been released, or belong to someone else by now.
+  it.each(['loading', 'invalid', 'idle'])('links the profile by its key while the Divine address is %s', (nip05State) => {
+    state.metadata = { nip05: '_@alice.divine.video' };
+    state.nip05State = nip05State;
+    renderPage();
+
+    expect(preview().textContent).toContain(`\n\nhttps://divine.video/profile/${npub}\n\n${statement}`);
+    expect(preview().textContent).not.toContain('alice');
+  });
+});
 
 it('asks for a proof link instead of offering the sign-in marker as one', async () => {
   const user = userEvent.setup();

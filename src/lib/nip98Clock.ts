@@ -1,4 +1,5 @@
 import { API_CONFIG } from '@/config/api';
+import { getLightningAddressApiUrl } from '@/config/wallet';
 
 const SAMPLE_LIFETIME_MS = 5 * 60_000;
 const MAX_SKEW_MS = 60 * 60_000;
@@ -14,12 +15,24 @@ export function isTimedRequest(method: string, url: string): boolean {
   try {
     const target = new URL(url);
     if (target.protocol !== 'https:' || !DIVINE_HOST.test(target.hostname)) return false;
-    const read = method === 'GET' && /^\/api\/users\/[^/]+\/(?:notifications|status)$/.test(target.pathname);
-    const markRead = method === 'POST' && /^\/api\/users\/[^/]+\/notifications\/read$/.test(target.pathname);
-    if (read || markRead) {
+    const read = method === 'GET'
+      && /^\/api\/users\/[^/]+\/(?:notifications|status|export\/(?:events|snapshot(?:\/status)?))$/.test(target.pathname);
+    const write = method === 'POST'
+      && (/^\/api\/users\/[^/]+\/notifications\/read$/.test(target.pathname)
+        || target.pathname === '/api/analytics/events');
+    if (read || write) {
       // Includes the production, staging and configured first-party aliases.
       return /^(?:api|relay)(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
         || target.origin === new URL(API_CONFIG.funnelcake.baseUrl).origin;
+    }
+    const lightningWallet = target.pathname === '/api/lightning/wallet'
+      && (method === 'GET' || method === 'PUT' || method === 'DELETE');
+    const lightningQuotes = (target.pathname === '/api/lightning/quotes' && method === 'GET')
+      || (target.pathname === '/api/lightning/quotes/collected' && method === 'POST');
+    if (lightningWallet || lightningQuotes) {
+      const configuredLightning = getLightningAddressApiUrl();
+      return /^names(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
+        || (configuredLightning !== null && target.origin === configuredLightning);
     }
     const { baseUrl, endpoints } = API_CONFIG.supportersService;
     return (method === 'GET' && url === baseUrl + endpoints.me)

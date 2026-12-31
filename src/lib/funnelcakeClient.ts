@@ -914,7 +914,7 @@ export async function fetchVideoById(
   signal?: AbortSignal,
   options?: {
     throwOnError?: boolean;
-    verifyArchiveMedia?: boolean;
+    verifyArchiveMedia?: boolean | 'reviewed-only';
     /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
     throwOnGone?: boolean;
     /** The profile window cannot establish that the direct resource changed. */
@@ -980,7 +980,7 @@ export async function fetchVideoById(
         const mediaDecision = verifyMedia
           ? await checkArchiveMedia(mediaHash, url => fetch(url, {
             signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
-          }))
+          }), options?.verifyArchiveMedia === 'reviewed-only' ? 'reviewed-only' : 'direct')
           : undefined;
         if (mediaDecision === 'blocked') return null;
         const moderationStatus = response.moderation_status ?? stats.moderation_status;
@@ -1490,7 +1490,8 @@ export async function fetchBulkUsers(
 export async function fetchBulkVideoStats(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   eventIds: string[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: { healthReadOnly?: boolean } = {},
 ): Promise<FunnelcakeBulkStatsResponse> {
   // Return early for empty input
   if (eventIds.length === 0) {
@@ -1518,7 +1519,7 @@ export async function fetchBulkVideoStats(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'Unknown error');
-      recordErrorResponse(apiUrl, response.status, `HTTP ${response.status}`, endpoint, start, false, 'videos', 'POST');
+      if (!options.healthReadOnly) recordErrorResponse(apiUrl, response.status, `HTTP ${response.status}`, endpoint, start, false, 'videos', 'POST');
       throw new FunnelcakeApiError(
         `Funnelcake bulk stats error: ${response.status} ${response.statusText}`,
         response.status,
@@ -1542,7 +1543,7 @@ export async function fetchBulkVideoStats(
 
     debugLog(`[FunnelcakeClient] Got ${statsArray.length} stats, ${data.missing?.length || 0} missing`);
 
-    recordFunnelcakeSuccess(apiUrl, 'videos');
+    if (!options.healthReadOnly) recordFunnelcakeSuccess(apiUrl, 'videos');
     return {
       stats: statsArray,
       missing: data.missing || [],
@@ -1552,7 +1553,7 @@ export async function fetchBulkVideoStats(
       err, { caller: signal, timeout: timeoutSignal, combined: combinedSignal },
     );
     if (cancelled) {
-      releaseFunnelcakeProbe(apiUrl, 'videos');
+      if (!options.healthReadOnly) releaseFunnelcakeProbe(apiUrl, 'videos');
       throw err;
     }
 
@@ -1562,7 +1563,7 @@ export async function fetchBulkVideoStats(
 
     const message = err instanceof Error ? err.message : 'Unknown error';
     const failure = bulkFailure(err, timedOut, decoded);
-    recordFunnelcakeFailure(apiUrl, message, 'videos', failureDetails(endpoint, start, failure, 'POST'));
+    if (!options.healthReadOnly) recordFunnelcakeFailure(apiUrl, message, 'videos', failureDetails(endpoint, start, failure, 'POST'));
     debugError(`[FunnelcakeClient] fetchBulkVideoStats failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }

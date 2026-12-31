@@ -119,6 +119,7 @@ function selectionResponse(paths: string[], status = 200): Response {
 
 describe('VideoPlayer Bunny playback integration', () => {
   beforeEach(async () => {
+    vi.stubEnv('VITE_BUNNY_PLAYBACK_CANARY_ENABLED', 'true');
     resetBunnyPlaybackSelectionCache();
     resetVideoPreloader();
     hlsMockState.instances.length = 0;
@@ -132,7 +133,27 @@ describe('VideoPlayer Bunny playback integration', () => {
   afterEach(() => {
     resetBunnyPlaybackSelectionCache();
     resetVideoPreloader();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+
+  it('plays canonical media.divine.video directly without calling /api/bunny-playback when canary is off', async () => {
+    vi.unstubAllEnvs();
+    const hash = '0'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(
+      <VideoPlayer videoId="bunny-disabled" src={canonicalOriginal} isPriority />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+
+    await waitFor(() => {
+      expect(video.src).toBe(canonicalOriginal);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('plays approved 720p Bunny URL and falls back to canonical 720p on error without poisoning canonical', async () => {

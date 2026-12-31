@@ -219,3 +219,13 @@ describe('unavailable HLS playlists', () => {
     expect(isHlsUnavailable(url, 0)).toBe(false);
   });
 });
+
+it('unifies only exact public MP4 originals for preload and playback', () => {
+  const base = `https://media.divine.video/${hashOf('a')}`;
+  const alias = base + '.mp4';
+  const distinct = [alias + '?token=fixture', alias + '#t=5', base + '/480p.mp4',
+    alias.replace('media.divine.video', 'example.org')];
+  expect(buildPlaybackUrls(alias, [base, ...distinct], { canonicalizeOriginal: true }))
+    .toEqual([base, ...distinct]);
+  expect(buildPlaybackUrls(alias)).toEqual([alias]);
+});

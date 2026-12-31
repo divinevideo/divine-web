@@ -18,12 +18,14 @@ import {
 import { debugError } from '@/lib/debug';
 
 interface ViewerTargetedLists {
+  resolved: boolean;
   mutersOfViewer: string[];
   blockersOfViewer: string[];
   ownLegacyBlockedPubkeys: string[];
 }
 
 const EMPTY_LISTS: ViewerTargetedLists = {
+  resolved: false,
   mutersOfViewer: [],
   blockersOfViewer: [],
   ownLegacyBlockedPubkeys: [],
@@ -51,15 +53,19 @@ const EMPTY_BLOCKLIST: ReadonlySet<string> = new Set();
  * unfiltered rather than blank.
  */
 export function useFeedBlocklist(): ReadonlySet<string> {
+  return useFeedBlocklistState().blocked;
+}
+
+export function useFeedBlocklistState() {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const viewerPubkey = user?.pubkey;
 
   // Own kind 10000 mutes come from useMuteList so mute/unmute mutations
   // (which invalidate ['mute-list']) update the feed filter immediately.
-  const { data: muteList } = useMuteList();
+  const { data: muteList, isError: muteError } = useMuteList();
 
-  const { data: targeted = EMPTY_LISTS } = useQuery({
+  const { data: targeted = EMPTY_LISTS, isSuccess } = useQuery({
     queryKey: ['feed-blocklist', viewerPubkey],
     queryFn: async (context): Promise<ViewerTargetedLists> => {
       if (!viewerPubkey) return EMPTY_LISTS;
@@ -103,6 +109,7 @@ export function useFeedBlocklist(): ReadonlySet<string> {
           : [];
         const events = [...candidateEvents, ...latestEvents];
         return {
+          resolved: true,
           mutersOfViewer: parseMutersOfViewer(events, viewerPubkey),
           blockersOfViewer: parseBlockersOfViewer(events, viewerPubkey),
           ownLegacyBlockedPubkeys: parseOwnLegacyBlockedPubkeys(events, viewerPubkey),
@@ -119,7 +126,7 @@ export function useFeedBlocklist(): ReadonlySet<string> {
     retry: false,
   });
 
-  return useMemo(() => {
+  const blocked = useMemo(() => {
     if (!viewerPubkey) return EMPTY_BLOCKLIST;
     const ownMutedPubkeys = (muteList ?? [])
       .filter(item => item.type === MuteType.USER)
@@ -132,4 +139,8 @@ export function useFeedBlocklist(): ReadonlySet<string> {
       blockersOfViewer: targeted.blockersOfViewer,
     });
   }, [viewerPubkey, muteList, targeted]);
+
+  const ready = !viewerPubkey || (!!targeted.resolved && !!muteList && !muteError);
+  const failed = !!viewerPubkey && (muteError || (isSuccess && !targeted.resolved));
+  return { blocked, ready, failed };
 }

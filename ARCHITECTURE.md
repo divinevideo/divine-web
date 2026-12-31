@@ -106,8 +106,26 @@ contexts (`AppContext`, `VideoPlaybackContext`, `FullscreenFeedContext`,
 and subscriptions against Nostr relays. Auth uses `@divinevideo/login` with
 `NostrLoginProvider`, hydrated from cross-subdomain cookies.
 
+The provider shortcuts in both tabs open the hosted OAuth page at the
+selected provider’s control. The provider still requires a click there.
+The general sign-in and registration buttons keep the usual session behavior.
+Under “Use Nostr instead”, NIP-46 pairing uses a short-lived client and
+a private QR link. After confirmation it stores the same bunker login as
+a pasted URI, keeping the client key for future signing requests.
+Key imports accept nsec, hex and password-encrypted NIP-49 keys. A worker
+unlocks encrypted keys locally before the existing nsec login flow. Closing
+the dialog or restricting key handover unmounts the import and pairing UI.
+
 `FullscreenFeedContext` gives each feed a release callback for its own queue.
 Disabling a grid leaves the list’s newly registered pagination callback intact.
+
+When video navigation falls back to the relay, `useVideoEvents` lets TanStack
+Query poll Recent every 30 seconds and Home every 10 minutes. Home requires
+a signed-in viewer who follows at least one account. Only Home includes the
+follow list in its cache key. Disabled queries still expose cached rows for
+navigation and moderation. Polling pauses in hidden tabs and during a fetch.
+On return, the feed refreshes only if a full interval has passed since the
+last success or failure, independently of the five-minute stale time.
 
 `useCurrentUser()` only returns a user that can sign. While a saved sign-in is
 still loading (a hosted session resolving, or a saved browser-extension login
@@ -122,7 +140,9 @@ when it names the same account as the last one (the audience of keycast's UCAN
 access token). An expired hosted session is kept, so the account's minor status
 still fails closed (a "not protected" answer stops counting once the token
 expires), but its token is no longer sent: the status check and the hosted signer
-both stop until a renewal brings a new one. The hosted signer checks the token
+both stop until a renewal brings a new one. At start-up, a valid session in the
+shared cookie replaces an expired one if that origin has no refresh token and no
+other saved login. The hosted signer checks the token
 before every RPC request, including retries after a rate limit. One timeout
 covers the whole RPC, including backoff and reading the response. A refused
 request fails with the login server's own reason. A 401 asks the person to sign
@@ -199,6 +219,10 @@ catch-all fallback.
 FAQ links in the app and prerendered pages point to `/faq`. Both hosts serve
 the local FAQ so direct visits and links to `/faq#vine-account-recovery`
 reach the same creator support instructions.
+The development-only [Six at Six preview](./src/pages/SixAtSixPage.tsx) at
+`/six/YYYY-MM-DD` loads an approved local edition after 6 pm local time. The
+[preview guide](./docs/six-at-six.md) covers the manifest and playback policy.
+The route is excluded from production builds.
 The `/settings/linked-accounts` route keeps its URL while a visitor signs in.
 Signed-out visitors see a login prompt. The protected settings page mounts
 after authentication, with the same session loading guard as other settings.
@@ -551,10 +575,12 @@ boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
 `/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
 On the apex and creator subdomains, `GET /api/auth/time` returns an uncached
-edge timestamp in milliseconds. Notification, account status and supporter
-reads share this time for up to five minutes when signing NIP-98 requests.
-The same sample timestamps the POST that marks notifications read and the
-PATCH that changes supporter recognition. Other writes use device time.
+edge timestamp in milliseconds. Notification, account status, supporter,
+Lightning address and account export/snapshot reads share this time for up to
+five minutes when signing NIP-98 requests. The same sample timestamps the POST
+that marks notifications read, the POST that flushes signed product analytics,
+the PATCH that changes supporter recognition, and the Lightning address wallet
+registration, removal and collected-quote writes. Other writes use device time.
 A device clock change or sleep that separates wall time from elapsed time
 invalidates the sample. If the clock request fails, or its answer is more than
 an hour from device time, signing uses device time.
@@ -883,7 +909,7 @@ Tests use `*.test.ts(x)` next to the file under test. Utilities use
 Nostr relays are configured in [`src/config/relays.ts`](./src/config/relays.ts).
 Firebase Analytics and product analytics remain inactive without explicit
 consent; the public app does not load a cookie banner or tracking script at
-startup. HubSpot email forms load after a visitor requests one. Sentry handles
+startup. First-party newsletter signup forms post directly to `newsletter.divine.video`. Sentry handles
 error tracking. Media assets come from cdn.divine.video. Content moderation
 uses moderation-api.divine.video.
 

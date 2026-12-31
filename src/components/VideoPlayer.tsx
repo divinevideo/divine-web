@@ -38,6 +38,7 @@ import {
   EMPTY_BUNNY_PATHS,
   extractBunnyParentHash,
   getCachedBunnyPlaybackPaths,
+  isBunnyPlaybackSelectionEnabled,
   isBunnyPlaybackUrl,
   isBunnySelectionCircuitOpen,
   selectBunnyPlaybackPaths,
@@ -292,9 +293,18 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         ? [ssrHandoffUrl, ...fallbacks]
         : fallbacks;
     }, [fallbackUrlsKey, ssrHandoffUrl]);
+    // The server may already be playing the .mp4 alias. Keep the exact URL
+    // through adoption, even after React claims and clears the handoff.
+    const [handoffOriginal] = useState(() => {
+      const handoff = isPriority ? peekSsrVideoHandoff() : null;
+      const urls = [src ?? '', ...effectiveFallbackUrls];
+      return findMatchingSsrHandoffIndex(handoff, urls, videoId) >= 0 ? handoff?.src : undefined;
+    });
+    const canonicalizeOriginal = !videoData?.ageRestricted && !videoData?.inheritedAgeRestriction &&
+      !(handoffOriginal && (handoffOriginal === src || effectiveFallbackUrls.includes(handoffOriginal)));
     const baseUrls = useMemo(
-      () => buildPlaybackUrls(src, effectiveFallbackUrls, { isVineMigrated: videoData?.isVineMigrated }),
-      [src, effectiveFallbackUrls, videoData?.isVineMigrated]
+      () => buildPlaybackUrls(src, effectiveFallbackUrls, { isVineMigrated: videoData?.isVineMigrated, canonicalizeOriginal }),
+      [src, effectiveFallbackUrls, videoData?.isVineMigrated, canonicalizeOriginal]
     );
 
     const [initialSsrMatch] = useState(() => {
@@ -357,7 +367,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const isKnownAgeRestricted = videoData?.ageRestricted === true || !!retryUrl;
 
     const bunnyParentHash = useMemo(() => {
-      if (isKnownAgeRestricted || requiresAuth) return null;
+      if (!isBunnyPlaybackSelectionEnabled() || isKnownAgeRestricted || requiresAuth) return null;
       // HLS attaches first whenever it is set, and only a canonical master playlist
       // has a Bunny copy, so an MP4 hash alone must not hold back a stream the
       // lookup cannot rewrite (such as the low-bandwidth 480p variant).
@@ -401,9 +411,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const confirmedBaseUrls = buildPlaybackUrls(src, effectiveFallbackUrls, {
         isVineMigrated: videoData?.isVineMigrated,
         confirmedPaths: activeBunnyPaths,
+        canonicalizeOriginal,
       });
       return applyBunnyPlaybackSelection(confirmedBaseUrls, activeBunnyPaths);
-    }, [baseUrls, activeBunnyPaths, src, effectiveFallbackUrls, videoData?.isVineMigrated]);
+    }, [baseUrls, activeBunnyPaths, src, effectiveFallbackUrls, videoData?.isVineMigrated, canonicalizeOriginal]);
     const availableHlsUrl = useMemo(
       () => (bunnyHlsFailed ? hlsUrl : applyBunnyHlsUrl(hlsUrl, activeBunnyPaths)),
       [bunnyHlsFailed, hlsUrl, activeBunnyPaths]

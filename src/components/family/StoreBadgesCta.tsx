@@ -2,7 +2,7 @@
 // ABOUTME: Optional signup variant keeps the newsletter form BELOW the badges
 
 import { trackEvent } from "@/lib/analytics";
-import { HubSpotSignup } from "@/components/HubSpotSignup";
+import { NewsletterSignup } from "@/components/NewsletterSignup";
 import { MAILING_LIST_BLURB } from "@/lib/constants/mailingListCopy";
 import { APP_STORE_URL } from "@/lib/mobileStoreLinks";
 
@@ -88,7 +88,7 @@ export function StoreBadgesCta({
       {withSignup && (
         <div className="mt-6 max-w-md">
           <p className="text-sm text-muted-foreground mb-2">{MAILING_LIST_BLURB}</p>
-          <HubSpotSignup />
+          <NewsletterSignup source="divine_web_family" />
         </div>
       )}
     </div>

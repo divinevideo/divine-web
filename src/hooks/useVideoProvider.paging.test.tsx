@@ -13,6 +13,7 @@ const QUERY_KEY = ['video-provider-paging-test'];
 const control = vi.hoisted(() => ({
   pageRequests: [] as number[],
   heldPage: null as number | null,
+  failedPage: null as number | null,
   release: null as null | (() => void),
 }));
 
@@ -38,6 +39,7 @@ vi.mock('@/hooks/useInfiniteVideosFunnelcake', () => ({
     getNextPageParam: (_lastPage: unknown, pages: unknown[]) => (pages.length < 5 ? pages.length : undefined),
     queryFn: async ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) => {
       control.pageRequests.push(pageParam);
+      if (control.failedPage === pageParam) throw new Error('unavailable');
       if (control.heldPage === pageParam) {
         await new Promise<void>((resolve, reject) => {
           control.release = resolve;
@@ -83,20 +85,45 @@ vi.mock('@/hooks/useRelayCapabilities', () => ({
   useResolvedRelayCapabilities: () => ({ supportsVideoSorts: true }),
 }));
 
-function renderProvider() {
+function renderProvider(creatorPreview = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const view = renderHook(() => useVideoProvider({ feedType: 'profile', pubkey: AUTHOR }), { wrapper });
+  const view = renderHook(() => useVideoProvider({ feedType: 'profile', pubkey: AUTHOR, creatorPreview }), { wrapper });
   return { client, ...view };
 }
 
 describe('useVideoProvider fetchNextPage', () => {
   beforeEach(() => {
     control.pageRequests = [];
+    control.failedPage = null;
     control.heldPage = null;
     control.release = null;
+  });
+
+  it('keeps moderated profile results when a continuation fails', async () => {
+    control.failedPage = 1;
+    const { result } = renderProvider(true);
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
+    act(() => { result.current.fetchNextPage(); });
+    await waitFor(() => expect(result.current.error?.message).toBe('unavailable'));
+    expect(result.current.dataSource).toBe('funnelcake');
+    expect(result.current.data?.pages[0].videos[0].id).toBe('page-0');
+  });
+
+  it('still falls back when the initial profile request fails', async () => {
+    control.failedPage = 0;
+    const { result } = renderProvider(true);
+    await waitFor(() => expect(result.current.dataSource).toBe('websocket'));
+  });
+
+  it('still switches to the relay when ordinary profile pagination fails', async () => {
+    control.failedPage = 1;
+    const { result } = renderProvider();
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
+    act(() => { result.current.fetchNextPage(); });
+    await waitFor(() => expect(result.current.dataSource).toBe('websocket'));
   });
 
   // InfiniteScroll only re-arms next() when dataLength grows, so a call that

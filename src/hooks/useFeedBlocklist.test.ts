@@ -6,7 +6,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
-import { useFeedBlocklist } from './useFeedBlocklist';
+import { useFeedBlocklist, useFeedBlocklistState } from './useFeedBlocklist';
 import { MuteType } from '@/types/moderation';
 
 const VIEWER = 'v'.repeat(64);
@@ -79,6 +79,14 @@ describe('useFeedBlocklist', () => {
     mockQuery.mockReset();
     mockUser = { pubkey: VIEWER };
     mockMuteList = [];
+  });
+
+  it('distinguishes an empty resolved blocklist from an unavailable one', async () => {
+    mockQuery.mockResolvedValueOnce([]);
+    const { result } = renderHook(() => useFeedBlocklistState(), { wrapper: createWrapper() });
+    expect(result.current.ready).toBe(false);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.blocked.size).toBe(0);
   });
 
   it('returns an empty set without querying when logged out', async () => {
