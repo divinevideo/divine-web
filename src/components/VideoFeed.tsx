@@ -269,16 +269,6 @@ export function VideoFeed({
   const feedActiveVideoId = activeVideoId?.startsWith('fullscreen:') ? null : activeVideoId;
   useVideoPrefetch(feedActiveVideoId, filteredVideos);
 
-  // Auto-navigate to discovery if home feed is empty
-  useEffect(() => {
-    // Only navigate if we have empty filtered videos but we're done loading
-    const noFilteredVideos = !filteredVideos || filteredVideos.length === 0;
-    const allFiltered = allVideos && allVideos.length > 0 && filteredVideos.length === 0;
-    if (!isLoading && feedType === 'home' && noFilteredVideos && !allFiltered) {
-      navigate('/discovery/');
-    }
-  }, [isLoading, feedType, filteredVideos, allVideos, navigate]);
-
   // Log video data when it changes
   useEffect(() => {
     const filtered = filteredVideos.length;
@@ -300,8 +290,6 @@ export function VideoFeed({
     }
   }, [filteredVideos, allVideos, feedType]);
 
-  // Check if we have videos but they're all filtered (before early return)
-  const allFiltered = allVideos && allVideos.length > 0 && (!filteredVideos || filteredVideos.length === 0);
   const currentSurface = `${location.pathname}${location.search}`;
   const compilationUrl = filteredVideos.length > 0
     ? buildCompilationPlaybackUrl(currentSurface, {
@@ -345,13 +333,6 @@ export function VideoFeed({
       {isFetchingNextPage ? t('profilePage.loadingMore') : t('uiPagination.goToNext')}
     </Button>
   ) : null;
-
-  // Redirect empty home feed to discovery (must be before ALL early returns)
-  useEffect(() => {
-    if (!isLoading && feedType === 'home' && !allFiltered && (!filteredVideos || filteredVideos.length === 0)) {
-      navigate('/discovery/');
-    }
-  }, [isLoading, feedType, allFiltered, navigate, filteredVideos]);
 
   // Register videos for fullscreen mode
   useCompilationFullscreen({
@@ -515,7 +496,7 @@ export function VideoFeed({
                         : allFiltered
                         ? "All videos filtered"
                         : feedType === 'home'
-                        ? "Your feed is empty"
+                        ? t('indexPage.emptyTitle')
                         : feedType === 'hashtag'
                         ? `No videos with #${hashtag}`
                         : feedType === 'profile'
@@ -530,7 +511,7 @@ export function VideoFeed({
                         : allFiltered
                         ? "All videos from this feed match your filters. Adjust your viewing preferences in moderation settings to see them."
                         : feedType === 'home'
-                        ? "Follow some creators to see their videos here!"
+                        ? t('indexPage.emptyDescription')
                         : feedType === 'hashtag'
                         ? "Be the first to post with this hashtag!"
                         : feedType === 'profile'
@@ -538,6 +519,11 @@ export function VideoFeed({
                         : "Check back soon for new videos"}
                     </p>
                   </div>
+                  {feedType === 'home' && !allFiltered && (
+                    <Button onClick={() => navigate('/discovery')}>
+                      {t('indexPage.exploreVideos')}
+                    </Button>
+                  )}
                 </>
               )}
             </div>

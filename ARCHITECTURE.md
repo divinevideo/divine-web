@@ -76,7 +76,12 @@ react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,
 `<Outlet />` (and an outer boundary for standalone routes) so lazy transitions
 keep the app shell mounted. Add new routes there.
 
-On the main site, `Index` links the homepage to the 2026 awards countdown
+On the main site, the desktop sidebar and mobile navigation both offer Home
+at `/` to signed-in and signed-out visitors. Signed-out visitors see the
+discovery feed at that URL. An empty Home feed offers Explore Videos and
+a failed request offers a retry. Neither one navigates away automatically.
+
+`Index` links the homepage to the 2026 awards countdown
 at `https://badges.divine.video/2026`. The link stays off the separate
 `/play` entry point and individual profile subdomains.
 
