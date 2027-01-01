@@ -164,6 +164,25 @@ describe('VideoFeed', () => {
     });
   });
 
+  it('stays on an empty Home feed until the viewer chooses to explore', () => {
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [] }] }, fetchedCount: 0 });
+    render(<MemoryRouter><VideoFeed feedType="home" /></MemoryRouter>);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Explore Videos' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/discovery');
+  });
+
+  it('keeps a failed Home request on the page for retry', () => {
+    const refetch = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: undefined, error: new Error('offline'), refetch });
+    render(<MemoryRouter><VideoFeed feedType="home" /></MemoryRouter>);
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps popularity order while excluding watched logical identities', () => {
     const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
     const videos = [

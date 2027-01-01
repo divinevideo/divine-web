@@ -245,7 +245,7 @@ export function AppSidebar({ className }: { className?: string }) {
             isActive={isActive('/search')}
           />
 
-          {user && (
+          {(!subdomainUser || user) && (
             <NavItem
               icon={<Home className="h-[18px] w-[18px]" weight={isActive('/') ? 'fill' : 'bold'} />}
               label={t('nav.home')}

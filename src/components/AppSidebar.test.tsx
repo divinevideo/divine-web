@@ -138,6 +138,12 @@ describe('AppSidebar', () => {
     } else expect(screen.queryByRole('button', { name: 'Chat de la comunidad' })).not.toBeInTheDocument();
   });
 
+  it('lets signed-out visitors return Home from Discover', () => {
+    renderSidebar('/discovery/classics');
+    fireEvent.click(screen.getByRole('button', { name: 'Inicio' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
   it('renders translated shell labels and a translated DMCA action', () => {
     render(
       <MemoryRouter>
