@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { createHead, UnheadProvider } from '@unhead/react/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,7 @@ function renderApp(initialPath: string) {
       <MemoryRouter initialEntries={[initialPath]}>
         <Routes>
           <Route path="/" element={<Index />} />
+          <Route path="/play" element={<Index />} />
           <Route path="/discovery/:tab" element={<DiscoveryPage />} />
         </Routes>
         <LocationProbe onChange={(path) => { currentPath = path; }} />
@@ -63,6 +64,18 @@ describe('homepage SEO for signed-out visitors', () => {
     document.head.innerHTML = '';
     document.title = '';
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('links the homepage to the year-end countdown', () => {
+    renderApp('/');
+    expect(screen.getByRole('link', { name: /Diviner of the Year 2026/ })).toHaveAttribute(
+      'href', 'https://badges.divine.video/2026',
+    );
+  });
+
+  it('keeps the playback entry point free of the homepage link', () => {
+    renderApp('/play');
+    expect(screen.queryByRole('link', { name: /Diviner of the Year 2026/ })).toBeNull();
   });
 
   it('keeps signed-out homepage visitors at / with the homepage canonical and title', async () => {
