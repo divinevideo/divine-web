@@ -351,14 +351,6 @@ is_table_route() {
   return 1
 }
 
-# Cloudflare Pages deployments (production and previews) are served on *.pages.dev.
-is_cloudflare_target() {
-  local host="${BASE_URL#*://}"
-  host="${host%%/*}"
-  host="${host%%:*}"
-  [[ "$host" == *.pages.dev ]]
-}
-
 # Run one route against the given User-Agent labels, honoring UA_ONLY.
 audit_route() {
   local path="$1" description="$2" assertions="$3"
@@ -439,14 +431,6 @@ main() {
     # Mirror the build: unset falls back to .env.production (on), while any
     # value that is set, a blank one included, overrides it.
     if [[ "$table_path" == "/discovery/classics/restored" && "${VITE_POPULAR_RESTORATIONS_ENABLED-true}" != "true" ]]; then
-      continue
-    fi
-    if [[ "$table_path" == "/faq" ]] && is_cloudflare_target; then
-      # Cloudflare redirects /faq to about.divine.video/faqs/ (public/_redirects)
-      # while Fastly serves the prerendered page. That host split is a separate
-      # change (#726 design, Non-goals); only Fastly has a /faq preview.
-      echo
-      echo "-- fixed page /faq: skipped on Cloudflare (deferred /faq host split) --"
       continue
     fi
     audit_route "$table_path" "fixed page" "og_title_not_brand && og_url_matches_path" \

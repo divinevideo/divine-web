@@ -369,7 +369,7 @@ describe('AppSidebar', () => {
     );
   });
 
-  it('links to the services directory from the footer Divine links', async () => {
+  it('links to the FAQ and services directory from the footer Divine links', async () => {
     render(
       <MemoryRouter>
         <AppSidebar />
@@ -380,6 +380,7 @@ describe('AppSidebar', () => {
 
     const link = await screen.findByRole('link', { name: 'Services' });
     expect(link).toHaveAttribute('href', '/services');
+    expect(screen.getByRole('link', { name: 'Preguntas frecuentes' })).toHaveAttribute('href', '/faq');
   });
 
   it('links to Divine TV from the main navigation and the footer Divine links', async () => {

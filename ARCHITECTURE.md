@@ -225,6 +225,9 @@ routing resolves user profiles (e.g., `alice.divine.video/`) by reading the
 subdomain and loading the corresponding Nostr profile. Static hosts use
 `404.html` (copied from [`index.html`](./index.html) during build) as a
 catch-all fallback.
+FAQ links in the app and prerendered pages point to `/faq`. Both hosts serve
+the local FAQ so direct visits and links to `/faq#vine-account-recovery`
+reach the same creator support instructions.
 The development-only [Six at Six preview](./src/pages/SixAtSixPage.tsx) at
 `/six/YYYY-MM-DD` loads an approved local edition after 6 pm local time. The
 [preview guide](./docs/six-at-six.md) covers the manifest and playback policy.

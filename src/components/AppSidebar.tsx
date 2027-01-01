@@ -552,14 +552,12 @@ export function AppSidebar({ className }: { className?: string }) {
               >
                 {t('menu.blog')}
               </a>
-              <a
-                href="https://about.divine.video/faqs/"
-                target="_blank"
-                rel="noopener noreferrer"
+              <SmartLink
+                to="/faq"
                 className="transition-colors hover:text-primary"
               >
                 {t('menu.faq')}
-              </a>
+              </SmartLink>
               <a
                 href="https://about.divine.video/media-resources/"
                 target="_blank"

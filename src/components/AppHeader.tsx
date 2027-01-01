@@ -203,7 +203,7 @@ export function AppHeader({ className }: AppHeaderProps) {
               </DropdownMenuItem>
 
               <DropdownMenuItem
-                onClick={() => window.open('https://about.divine.video/faqs/', '_blank')}
+                onClick={() => navigate('/faq')}
                 className="cursor-pointer hover:bg-muted focus:bg-muted"
               >
                 <HelpCircle className="mr-2 h-4 w-4" />

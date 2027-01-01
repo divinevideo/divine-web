@@ -117,6 +117,9 @@ describe('AppHeader', () => {
 
     fireEvent.click(screen.getByRole('button', { name: moreOptionsLabel }));
 
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Preguntas frecuentes' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/faq');
+
     const dmcaItem = screen.getByRole('menuitem', { name: 'DMCA y derechos de autor' });
     expect(dmcaItem).toBeVisible();
 

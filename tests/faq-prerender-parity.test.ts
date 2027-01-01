@@ -17,6 +17,11 @@ function countTags(source: string, pattern: RegExp) {
 }
 
 describe('prerendered FAQ parity', () => {
+  it('keeps direct visits and prerendered navigation on the Divine FAQ', () => {
+    expect(readSource('public/_redirects')).not.toMatch(/^\/faq\/?\s+/m);
+    expect(readSource('scripts/prerender-legal.mjs')).toContain('href="/faq"');
+  });
+
   // `npm run build` writes dist/faq/index.html from faq-content.html, so that
   // file — not FAQPage.tsx — is the document a visitor, a crawler, or a
   // deep link from the mobile app receives at /faq. An answer added to the

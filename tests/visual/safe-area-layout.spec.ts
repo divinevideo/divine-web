@@ -139,7 +139,7 @@ for (const width of [320, 360, 390, 768, 1505]) {
       await page.evaluate(() => document.fonts.ready);
       expect(await header.locator('a').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual([
         '/', 'https://about.divine.video/', 'https://about.divine.video/blog/',
-        'https://about.divine.video/faqs/', 'https://about.divine.video/news/', '/merch', '/discovery',
+        '/faq', 'https://about.divine.video/news/', 'https://tv.divine.video', '/merch', '/discovery',
       ]);
       const geometry = await header.evaluate((element) => {
         const links = [...element.querySelectorAll('a')].map((link) => ({

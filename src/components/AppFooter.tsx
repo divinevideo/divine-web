@@ -46,9 +46,9 @@ export function AppFooter() {
                   About
                 </a>
                 <span>•</span>
-                <a href="https://about.divine.video/faqs/" className="hover:text-brand-off-white transition-colors">
+                <SmartLink to="/faq" className="hover:text-brand-off-white transition-colors">
                   FAQ
-                </a>
+                </SmartLink>
                 <span>•</span>
                 <SmartLink to="/authenticity" className="hover:text-brand-off-white transition-colors">
                   Our Mission
