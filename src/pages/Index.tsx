@@ -6,8 +6,8 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useFollowList } from '@/hooks/useFollowList';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Users } from '@phosphor-icons/react';
-import { useNavigate } from 'react-router-dom';
+import { ArrowUpRight, Trophy, Users } from '@phosphor-icons/react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import DiscoveryPage from './DiscoveryPage';
 
 const Index = () => {
@@ -28,15 +28,33 @@ const Index = () => {
     link: [{ rel: 'canonical', href: 'https://divine.video/' }],
   });
 
+  const { pathname } = useLocation();
+  const awards = pathname === '/' && (
+    <div className="container mx-auto px-4 pt-4">
+      <a
+        href="https://badges.divine.video/2026"
+        className="mx-auto flex max-w-2xl items-center gap-3 rounded-2xl border-2 border-brand-dark-green bg-brand-light-green px-4 py-3 text-brand-dark-green transition-colors hover:bg-brand-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
+      >
+        <Trophy weight="fill" className="size-8 shrink-0" aria-hidden="true" />
+        <span className="flex-1">
+          <span className="block font-display text-lg font-extrabold leading-tight">{t('indexPage.awards2026')}</span>
+          <span className="text-sm">{t('indexPage.watchCountdown')}</span>
+        </span>
+        <ArrowUpRight weight="bold" className="size-5 shrink-0" aria-hidden="true" />
+      </a>
+    </div>
+  );
+
   // Show discovery feed for non-logged-in users (no interstitial landing page)
   if (!user) {
-    return <DiscoveryPage />;
+    return <>{awards}<DiscoveryPage /></>;
   }
 
   // Show message if user has no follows
   if (!isLoadingFollows && followList && followList.length === 0) {
     return (
       <div className="min-h-screen bg-background">
+        {awards}
         <main className="container py-6">
           <div className="max-w-2xl mx-auto">
             <header className="mb-6">
@@ -76,6 +94,7 @@ const Index = () => {
   // When logged in and has follows, show home feed (videos from people you follow)
   return (
     <div className="min-h-screen bg-background">
+      {awards}
       <main className="container py-6">
         <div className="max-w-2xl mx-auto">
           <header className="mb-6">

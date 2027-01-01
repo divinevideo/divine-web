@@ -76,6 +76,10 @@ react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,
 `<Outlet />` (and an outer boundary for standalone routes) so lazy transitions
 keep the app shell mounted. Add new routes there.
 
+On the main site, `Index` links the homepage to the 2026 awards countdown
+at `https://badges.divine.video/2026`. The link stays off the separate
+`/play` entry point and individual profile subdomains.
+
 ## Source Layout
 
 ```
