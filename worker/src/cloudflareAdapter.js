@@ -293,13 +293,26 @@ export function createCloudflareContentCache(cache = getDefaultCache()) {
 function buildAssetRequest(pathname, incomingRequest) {
   const headers = new Headers(incomingRequest?.headers || {});
   headers.delete('host');
+  // Strip conditional validators so env.ASSETS never returns 304 to internal
+  // existence/prerendered-page/well-known checks that expect a 200 payload.
+  headers.delete('if-none-match');
+  headers.delete('if-modified-since');
   const method = incomingRequest?.method === 'HEAD' ? 'HEAD' : 'GET';
   return new Request(`https://assets.local${pathname}`, { method, headers });
 }
 
-function hasFileExtension(pathname) {
+const STATIC_ASSET_EXTENSIONS = new Set([
+  'js', 'mjs', 'cjs', 'css', 'map', 'html', 'htm', 'json', 'webmanifest',
+  'xml', 'txt', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'ico', 'webp',
+  'avif', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'wasm', 'mp4', 'webm',
+  'mp3', 'ogg', 'wav', 'zip',
+]);
+
+function getFileExtension(pathname) {
   const lastSegment = pathname.split('/').pop() || '';
-  return lastSegment.includes('.') && !lastSegment.startsWith('.');
+  const dotIdx = lastSegment.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === lastSegment.length - 1) return null;
+  return lastSegment.slice(dotIdx + 1).toLowerCase();
 }
 
 /**
@@ -324,12 +337,19 @@ async function serveCloudflareStaticRequest(assetsBinding, request) {
     return resp && resp.status !== 404 ? resp : null;
   }
 
-  // Direct file with extension (e.g., /embed.html, /index.html, /favicon.png, /iconic-classics.json)
-  // Note: video routes like /video/34236:pubkey:d.tag carry dots in coordinates, so allow SPA fallback there.
-  const isVideoRoute = /^\/(?:video|v)\/[^/]+\/?$/.test(pathname);
-  if (hasFileExtension(pathname) && !isVideoRoute) {
+  // Direct file with extension (e.g., /embed.html, /index.html, /favicon.png, /iconic-classics.json).
+  // Try ASSETS first; on 404, only return null for known static asset extensions so dotted SPA
+  // routes (/@alice.smith, /t/v2.0, /video/34236:pubkey:d.tag, /list/30005:pubkey:my.list) still
+  // fall back to index.html.
+  const ext = getFileExtension(pathname);
+  if (ext) {
     const resp = await assetsBinding.fetch(buildAssetRequest(pathname, request));
-    return resp && resp.status !== 404 ? resp : null;
+    if (resp && resp.status !== 404) {
+      return resp;
+    }
+    if (STATIC_ASSET_EXTENSIONS.has(ext)) {
+      return null;
+    }
   }
 
   // Extensionless routes (e.g., /faq, /terms, /privacy, /family, /discovery/classics/restored):

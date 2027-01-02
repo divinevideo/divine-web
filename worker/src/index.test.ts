@@ -48,9 +48,13 @@ function createMockAssets(overrides: Record<string, { body: string; contentType:
     if (!entry) {
       return new Response('Not Found', { status: 404 });
     }
+    const etag = `"etag-${pathname}"`;
+    if (req.headers.get('If-None-Match') === etag) {
+      return new Response(null, { status: 304, headers: { ETag: etag } });
+    }
     return new Response(entry.body, {
       status: entry.status ?? 200,
-      headers: { 'Content-Type': entry.contentType },
+      headers: { 'Content-Type': entry.contentType, ETag: etag },
     });
   });
 
@@ -601,12 +605,100 @@ describe('Cloudflare Worker unified divine-web + divine-router handler', () => {
       expect(nodeinfo.status).toBe(200);
       expect(apBinding.fetch).toHaveBeenCalledTimes(1);
     });
+
+    it('ignores untrusted X-Divine-Client-Class headers so clients cannot poison the browser SSR cache', async () => {
+      const ctx1 = createCtx();
+      const spoofed = await worker.fetch(
+        new Request('https://divine.video/', {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 Chrome/126.0',
+            'X-Divine-Client-Class': 'social',
+          },
+        }),
+        env,
+        ctx1,
+      );
+      await ctx1.flush();
+      expect(spoofed.status).toBe(200);
+      expect(spoofed.headers.get('X-Divine-Edge')).toBe('template');
+
+      const nextBrowser = await worker.fetch(
+        new Request('https://divine.video/', {
+          headers: { 'User-Agent': 'Mozilla/5.0 Chrome/126.0' },
+        }),
+        env,
+        createCtx(),
+      );
+      expect(nextBrowser.status).toBe(200);
+      expect(nextBrowser.headers.get('X-Divine-Cache')).toBe('HIT');
+      expect(nextBrowser.headers.get('X-Divine-Edge')).toBe('template');
+    });
+
+    it('falls back to SPA index.html for dotted SPA routes while returning 404 no-store for missing static assets', async () => {
+      for (const spaPath of ['/@alice.smith', '/t/v2.0', '/list/30005:pubkey:my.list']) {
+        const res = await worker.fetch(new Request(`https://divine.video${spaPath}`), env, createCtx());
+        expect(res.status, spaPath).toBe(200);
+        expect(res.headers.get('Content-Type')).toContain('text/html');
+        expect(await res.text()).toContain('<div id="root"></div>');
+      }
+
+      for (const missingAsset of ['/assets/missing-chunk.js', '/missing-image.png', '/missing-data.json', '/.well-known/missing']) {
+        const res = await worker.fetch(new Request(`https://divine.video${missingAsset}`), env, createCtx());
+        expect(res.status, missingAsset).toBe(404);
+        expect(res.headers.get('Cache-Control')).toContain('no-store');
+      }
+    });
+
+    it('handles conditional If-None-Match requests without turning prerendered pages or well-known files into 404s', async () => {
+      const faqFirst = await worker.fetch(new Request('https://divine.video/faq'), env, createCtx());
+      const faqEtag = faqFirst.headers.get('ETag')!;
+      expect(faqFirst.status).toBe(200);
+
+      const faqReval = await worker.fetch(
+        new Request('https://divine.video/faq', { headers: { 'If-None-Match': faqEtag } }),
+        env,
+        createCtx(),
+      );
+      expect(faqReval.status).toBe(200);
+      expect(await faqReval.text()).toContain('<title>FAQ - Divine</title>');
+
+      const assetlinksFirst = await worker.fetch(new Request('https://divine.video/.well-known/assetlinks.json'), env, createCtx());
+      const assetlinksEtag = assetlinksFirst.headers.get('ETag')!;
+      const assetlinksReval = await worker.fetch(
+        new Request('https://divine.video/.well-known/assetlinks.json', { headers: { 'If-None-Match': assetlinksEtag } }),
+        env,
+        createCtx(),
+      );
+      expect(assetlinksReval.status).toBe(200);
+      expect(assetlinksReval.headers.get('Content-Type')).toBe('application/json');
+    });
+
+    it('blocks AI scrapers with uncacheable 403 before SSR cache while exempting legal/info pages', async () => {
+      for (const ua of ['GPTBot/1.0', 'ClaudeBot/1.0', 'Bytespider']) {
+        const res = await worker.fetch(
+          new Request('https://divine.video/', { headers: { 'User-Agent': ua } }),
+          env,
+          createCtx(),
+        );
+        expect(res.status, ua).toBe(403);
+        expect(res.headers.get('Cache-Control')).toContain('no-store');
+        expect(await res.text()).toBe('Forbidden\n');
+      }
+
+      const faqAllowed = await worker.fetch(
+        new Request('https://divine.video/faq', { headers: { 'User-Agent': 'GPTBot/1.0' } }),
+        env,
+        createCtx(),
+      );
+      expect(faqAllowed.status).toBe(200);
+    });
   });
 
   describe('wrangler.worker.toml cost & safety guardrails', () => {
-    it('does not set global run_worker_first = true and bypasses immutable static assets', () => {
+    it('does not set global run_worker_first = true, enables global_fetch_strictly_public, and bypasses immutable static assets', () => {
       const config = readFileSync('wrangler.worker.toml', 'utf8');
       expect(config).not.toMatch(/^\s*run_worker_first\s*=\s*true\b/m);
+      expect(config).toContain('global_fetch_strictly_public');
       expect(config).toContain('html_handling = "none"');
       expect(config).toContain('not_found_handling = "none"');
       expect(config).toContain('"!/assets/*"');

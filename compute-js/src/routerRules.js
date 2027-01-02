@@ -56,6 +56,161 @@ export const SOCIAL_CRAWLER_PATTERNS = [
   'ia_archiver',
 ];
 
+// Mirrors BLOCKED_SCRAPER_USER_AGENTS in divine-router/src/main.rs.
+export const BLOCKED_SCRAPER_USER_AGENTS = [
+  'gptbot',
+  'claudebot',
+  'anthropic-ai',
+  'bytespider',
+  'amazonbot',
+  'meta-externalagent',
+  'facebookbot',
+  'googleother',
+  'googleother-image',
+  'googleother-video',
+  'ccbot',
+  'petalbot',
+  'semrushbot',
+  'ahrefsbot',
+  'mj12bot',
+  'dotbot',
+  'dataforseobot',
+  'blexbot',
+  'diffbot',
+  'applebot-extended',
+  'scrapy',
+  'imagesiftbot',
+  'youbot',
+  'cohere-ai',
+  'cohere-training-data-crawler',
+  'ai2bot',
+  'ai2bot-dolma',
+  'timpibot',
+  'omgilibot',
+  'webzio-extended',
+  'deepseekbot',
+  'pangubot',
+];
+
+const BLOCKED_SCRAPER_SET = new Set(BLOCKED_SCRAPER_USER_AGENTS);
+
+// Mirrors ASSISTANT_GUIDE_ONLY_USER_AGENTS in divine-router/src/main.rs.
+export const ASSISTANT_GUIDE_ONLY_USER_AGENTS = [
+  'chatgpt-user',
+  'oai-searchbot',
+  'claude-web',
+  'claude-user',
+  'claude-searchbot',
+  'meta-externalfetcher',
+  'perplexitybot',
+];
+
+const ASSISTANT_GUIDE_ONLY_SET = new Set(ASSISTANT_GUIDE_ONLY_USER_AGENTS);
+
+// Mirrors STATIC_PUBLIC_INFO_PATHS in divine-router/src/main.rs.
+export const STATIC_PUBLIC_INFO_PATHS = new Set([
+  '/safety',
+  '/terms',
+  '/privacy',
+  '/dmca',
+  '/delete-account',
+  '/about',
+  '/press',
+  '/news',
+  '/media-resources',
+  '/news/vine-revisited',
+  '/faq',
+  '/services',
+  '/support',
+  '/authenticity',
+  '/human-created',
+  '/proofmode',
+  '/open-source',
+  '/kids',
+  '/age-review',
+  '/download',
+  '/exit',
+  '/account-portability',
+  '/get-embed',
+  '/merch',
+  '/supporters',
+  '/family',
+  '/family/talking-to-your-teen',
+  '/family/media-plan',
+  '/family/when-something-goes-wrong',
+  '/family/safety-tools',
+]);
+
+function userAgentMatchesAnyToken(userAgent, tokenSet) {
+  const segments = String(userAgent || '').split(/[^a-zA-Z0-9_-]+/);
+  for (const seg of segments) {
+    if (seg && tokenSet.has(seg.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isBlockedScraperUserAgent(userAgent) {
+  const ua = String(userAgent || '');
+  if (!ua) return false;
+  if (ua.toLowerCase().includes('reflectionbot')) return true;
+  return userAgentMatchesAnyToken(ua, BLOCKED_SCRAPER_SET);
+}
+
+export function isAssistantGuideOnlyUserAgent(userAgent) {
+  const ua = String(userAgent || '');
+  if (!ua) return false;
+  return userAgentMatchesAnyToken(ua, ASSISTANT_GUIDE_ONLY_SET);
+}
+
+function isOwnedWebHost(hostname) {
+  const normalized = normalizeHostname(hostname);
+  const bare = normalized.startsWith('www.') ? normalized.slice(4) : normalized;
+  return isOwnedApexDomain(bare);
+}
+
+function isStaticPublicInfoPath(pathname) {
+  const trimmed = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  return STATIC_PUBLIC_INFO_PATHS.has(trimmed);
+}
+
+export function isScraperExemptPath(host, pathname) {
+  if (String(pathname || '').split('/').includes('..')) {
+    return false;
+  }
+  const hostname = normalizeHostname(host);
+  const hostClass = classifyHost(hostname);
+  return pathname.startsWith('/.well-known/')
+    || (pathname === '/robots.txt' && hostClass.kind !== 'Username')
+    || (isOwnedApexDomain(hostname) && isActivityPubPath(pathname))
+    || (isOwnedWebHost(hostname) && isStaticPublicInfoPath(pathname));
+}
+
+export function shouldBlockScraperForHost(host, method, pathname, userAgent) {
+  const upperMethod = String(method || 'GET').toUpperCase();
+  if (upperMethod === 'OPTIONS' || isScraperExemptPath(host, pathname)) {
+    return false;
+  }
+  if (!userAgent) return false;
+  if (isBlockedScraperUserAgent(userAgent)) {
+    return true;
+  }
+  if (isAssistantGuideOnlyUserAgent(userAgent)) {
+    const isAssistantGuideReq = pathname === '/llms.txt' && (upperMethod === 'GET' || upperMethod === 'HEAD');
+    const hostClass = classifyHost(host);
+    return !isAssistantGuideReq || hostClass.kind === 'Username';
+  }
+  return false;
+}
+
+export function blockedScraperResponse() {
+  return uncacheableHostResponse('Forbidden\n', 403, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Vary': 'User-Agent',
+  });
+}
+
 /**
  * Lowercase hostname, strip numeric :port and trailing DNS root dot.
  */

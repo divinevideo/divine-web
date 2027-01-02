@@ -2,7 +2,12 @@
 // ABOUTME: Absorbs divine-router web/profile/wildcard/identity routing and shares edgeHandler with Fastly.
 
 import { createEdgeHandler } from '../../compute-js/src/edgeHandler.js';
-import { classifyClientClass } from '../../compute-js/src/routerRules.js';
+import {
+  blockedScraperResponse,
+  classifyClientClass,
+  shouldBlockScraperForHost,
+} from '../../compute-js/src/routerRules.js';
+import { HOST_VARY_HEADERS, mergeVary } from '../../compute-js/src/hostCachePolicy.js';
 import {
   createCloudflareRuntime,
   resolveCloudflareHostname,
@@ -62,11 +67,19 @@ function buildSsrCacheKey(hostname, request, url) {
 export function createCloudflareWorker(options = {}) {
   return {
     async fetch(request, env = {}, ctx = null) {
+      const url = new URL(request.url);
+      const hostname = resolveCloudflareHostname(request, url, env);
+
+      // Block AI training / aggressive SEO scrapers before touching edge cache or origin.
+      if (shouldBlockScraperForHost(hostname, request.method, url.pathname, request.headers.get('User-Agent'))) {
+        const resp = blockedScraperResponse();
+        const headers = mergeVary(new Headers(resp.headers), [...HOST_VARY_HEADERS, 'Host', 'User-Agent']);
+        return new Response(resp.body, { status: resp.status, headers });
+      }
+
       const runtime = createCloudflareRuntime(env, ctx, options);
       const handleRequest = createEdgeHandler(runtime);
       const edgeCache = options.cache !== undefined ? options.cache : getDefaultEdgeCache();
-      const url = new URL(request.url);
-      const hostname = resolveCloudflareHostname(request, url, env);
 
       const canUseEdgeCache = Boolean(edgeCache) && shouldAttemptSsrCache(request, url);
       const cacheKey = canUseEdgeCache ? buildSsrCacheKey(hostname, request, url) : null;

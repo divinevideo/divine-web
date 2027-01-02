@@ -4,6 +4,9 @@
 name = "divine-web-worker"
 main = "worker/src/index.js"
 compatibility_date = "2026-01-01"
+# Required so any fallback same-zone fetch() routes through the public edge/Workers
+# instead of bypassing Workers to the DNS origin.
+compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
 
 [assets]
@@ -84,7 +87,12 @@ service = "divine-moderation-service"
 # binding = "SHORTENER"
 # service = "divine-link-shortener"
 
-# Production custom routes (keep commented until DNS cutover so default deploys stay safely on workers.dev):
+# Production custom routes (keep commented until DNS cutover so default deploys stay safely on workers.dev).
+# Cutover prerequisites:
+#   1. Remove overlapping more-specific routes (e.g. divine.video/.well-known/* on divine-name-server
+#      and divine.video/ap/* on divine-activity-pub) so divine.video/* owns apex routing.
+#   2. Add a zone Cache/Transform Rule scoped to HTTP 200 responses for /assets/* setting
+#      Cache-Control: public, max-age=31536000, immutable (do not use public/_headers, which applies to 404s).
 # [env.production]
 # workers_dev = false
 # routes = [

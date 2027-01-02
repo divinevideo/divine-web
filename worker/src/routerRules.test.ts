@@ -3,20 +3,25 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  blockedScraperResponse,
   buildAtprotoDidResponse,
   buildWebFingerJrd,
   classifyClientClass,
   classifyHost,
   isActivityPubPath,
+  isAssistantGuideOnlyUserAgent,
+  isBlockedScraperUserAgent,
   isLnurlpPath,
   isLnurlpRoute,
   isOwnedApexDomain,
   isRetiredSystemSubdomain,
+  isScraperExemptPath,
   isShortLinkRoute,
   normalizeHostname,
   parseWebFingerResource,
   percentDecodePath,
   retiredSystemResponse,
+  shouldBlockScraperForHost,
 } from '../../compute-js/src/routerRules.js';
 
 describe('normalizeHostname & classifyHost', () => {
@@ -163,5 +168,50 @@ describe('WebFinger, ATProto DID, Short links, ActivityPub, and Client Class', (
     expect(classifyClientClass('Mozilla/5.0 (compatible; Googlebot/2.1)')).toBe('search');
     expect(classifyClientClass('Twitterbot/1.0')).toBe('social');
     expect(classifyClientClass('Mozilla/5.0 Chrome/126.0')).toBe('browser');
+  });
+});
+
+describe('AI scraper and aggressive SEO bot blocking (divine-router parity)', () => {
+  it('blocks known AI training and SEO scrapers on catalog routes while allowing search and social bots', () => {
+    for (const ua of ['GPTBot/1.0', 'ClaudeBot/1.0', 'Bytespider', 'Mozilla/5.0 Reflectionbot/1.0', 'AhrefsBot/7.0']) {
+      expect(isBlockedScraperUserAgent(ua), ua).toBe(true);
+      expect(shouldBlockScraperForHost('divine.video', 'GET', '/', ua), ua).toBe(true);
+      expect(shouldBlockScraperForHost('alice.divine.video', 'GET', '/', ua), ua).toBe(true);
+    }
+
+    for (const ua of ['Googlebot/2.1', 'Twitterbot/1.0', 'Slackbot-LinkExpanding 1.0', 'Mozilla/5.0 Chrome/126.0']) {
+      expect(isBlockedScraperUserAgent(ua), ua).toBe(false);
+      expect(shouldBlockScraperForHost('divine.video', 'GET', '/', ua), ua).toBe(false);
+    }
+  });
+
+  it('exempts legal/info pages, robots.txt (non-subdomain), /.well-known/*, and OPTIONS', () => {
+    expect(isScraperExemptPath('divine.video', '/terms')).toBe(true);
+    expect(isScraperExemptPath('divine.video', '/privacy/')).toBe(true);
+    expect(isScraperExemptPath('divine.video', '/robots.txt')).toBe(true);
+    expect(isScraperExemptPath('alice.divine.video', '/robots.txt')).toBe(false);
+    expect(isScraperExemptPath('divine.video', '/.well-known/nostr.json')).toBe(true);
+    expect(isScraperExemptPath('divine.video', '/terms/../secret')).toBe(false);
+
+    expect(shouldBlockScraperForHost('divine.video', 'GET', '/terms', 'GPTBot/1.0')).toBe(false);
+    expect(shouldBlockScraperForHost('divine.video', 'OPTIONS', '/', 'GPTBot/1.0')).toBe(false);
+  });
+
+  it('allows assistant fetchers only on GET/HEAD /llms.txt (non-subdomain) and exempt paths', () => {
+    expect(isAssistantGuideOnlyUserAgent('ChatGPT-User/1.0')).toBe(true);
+    expect(shouldBlockScraperForHost('divine.video', 'GET', '/llms.txt', 'ChatGPT-User/1.0')).toBe(false);
+    expect(shouldBlockScraperForHost('divine.video', 'HEAD', '/llms.txt', 'ChatGPT-User/1.0')).toBe(false);
+    expect(shouldBlockScraperForHost('divine.video', 'POST', '/llms.txt', 'ChatGPT-User/1.0')).toBe(true);
+    expect(shouldBlockScraperForHost('alice.divine.video', 'GET', '/llms.txt', 'ChatGPT-User/1.0')).toBe(true);
+    expect(shouldBlockScraperForHost('divine.video', 'GET', '/discovery/hot', 'ChatGPT-User/1.0')).toBe(true);
+    expect(shouldBlockScraperForHost('divine.video', 'GET', '/privacy', 'ChatGPT-User/1.0')).toBe(false);
+  });
+
+  it('builds uncacheable 403 Forbidden response with Vary: User-Agent', async () => {
+    const resp = blockedScraperResponse();
+    expect(resp.status).toBe(403);
+    expect(resp.headers.get('Cache-Control')).toContain('no-store');
+    expect((resp.headers.get('Vary') || '').toLowerCase()).toContain('user-agent');
+    expect(await resp.text()).toBe('Forbidden\n');
   });
 });

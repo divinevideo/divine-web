@@ -55,6 +55,7 @@ import { canPreviewFeedVideo } from './templates/components.js';
 import { feedPagePath, renderCategoryPage, renderFeedPage, renderVideoPage, renderProfilePage, renderSearchPage } from './templates/pages.js';
 import { isSearchCrawler, isSearchFeedPath, searchFeedFallbackTab, searchFeedPathname, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 import {
+  blockedScraperResponse,
   buildAtprotoDidResponse,
   buildWebFingerJrd,
   classifyHost,
@@ -66,6 +67,7 @@ import {
   normalizeHostname,
   parseWebFingerResource,
   retiredSystemResponse,
+  shouldBlockScraperForHost,
   usernameLookupUnavailableResponse,
   webFingerBadRequestResponse,
   webFingerNotFoundResponse,
@@ -196,14 +198,23 @@ export function createEdgeHandler(runtime) {
       || normalizedHost.endsWith('.edgecompute.app')
       || (isPreviewHost && !normalizedHost.includes('.'));
     const isApexOrPreview = isApexDomain || (isPreviewHost && hostClass?.kind === 'Apex' && !hostClass?.apexDomain);
-    const isSearchEngine = isSearchRequest(request);
+    const isSearchEngine = isSearchRequest(request, { trustClientClassHeader: !enableRouterFeatures });
     const serveSearchFeed = isApexOrPreview && (
-      getClientClass(request) !== null
+      !enableRouterFeatures && getClientClass(request) !== null
         ? isSearchEngine && isSearchFeedPath(url.pathname)
         : shouldServeFeedToSearchCrawler(url.pathname, request.headers.get('User-Agent') || '')
     );
 
     console.log('Request hostname:', url.hostname, 'resolved:', hostnameToUse, 'path:', url.pathname);
+
+    // 0. Block AI training and aggressive SEO scrapers before any routing/origin calls
+    // (mirrors divine-router src/main.rs).
+    if (
+      enableRouterFeatures
+      && shouldBlockScraperForHost(normalizedHost, request.method, url.pathname, request.headers.get('User-Agent'))
+    ) {
+      return blockedScraperResponse();
+    }
 
     // 0a. Retired system subdomains (invite.divine.video, stream.divine.video, etc.) -> 410 Gone
     if (enableRouterFeatures && hostClass?.kind === 'System' && isRetiredSystemSubdomain(hostClass.subdomain)) {
@@ -305,7 +316,7 @@ export function createEdgeHandler(runtime) {
       console.log('Handling @username profile for:', username);
       // Social unfurlers get compact OG cards; search engines get the full
       // edge-rendered profile HTML with video links for crawling.
-      if (isSocialMediaCrawler(request) && !isSearchEngine) {
+      if (isSocialMediaCrawler(request, { trustClientClassHeader: !enableRouterFeatures }) && !isSearchEngine) {
         try {
           const ogResponse = await handleAtUsernameOgWithRuntime(username, url, runtime);
           if (ogResponse) return ogResponse;
@@ -374,7 +385,7 @@ export function createEdgeHandler(runtime) {
     // Serve full video pages to browsers and search crawlers, except browser
     // contextual feed links (?source=...) where the SPA reconciles source-feed
     // moderation and viewer filters before rendering media.
-    const isCrawler = isSocialMediaCrawler(request);
+    const isCrawler = isSocialMediaCrawler(request, { trustClientClassHeader: !enableRouterFeatures });
     const isContextualFeedBrowserRequest = !isCrawler && Boolean(url.searchParams.get('source'));
     const useVideoPageTemplate = (!isCrawler && !isContextualFeedBrowserRequest) || isSearchEngine;
     const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
@@ -474,7 +485,7 @@ export function createEdgeHandler(runtime) {
     const isSearchPage = isApexOrPreview && url.pathname === '/search';
     const shouldRenderFeedPage = isApexLanding || discoveryFeedType;
 
-    if (isApexLanding && isSocialMediaCrawler(request) && !serveSearchFeed) {
+    if (isApexLanding && isSocialMediaCrawler(request, { trustClientClassHeader: !enableRouterFeatures }) && !serveSearchFeed) {
       const ogResponse = await handleApexOgTags();
       if (ogResponse) return ogResponse;
     }
@@ -1890,14 +1901,14 @@ function getFeedApiUrl(feedType) {
   }
 }
 
-function isSearchRequest(request) {
-  const clientClass = getClientClass(request);
+function isSearchRequest(request, { trustClientClassHeader = true } = {}) {
+  const clientClass = trustClientClassHeader ? getClientClass(request) : null;
   if (clientClass !== null) return clientClass === 'search';
   return isSearchCrawler(request.headers.get('User-Agent') || '');
 }
 
-function isSocialMediaCrawler(request) {
-  const clientClass = getClientClass(request);
+function isSocialMediaCrawler(request, { trustClientClassHeader = true } = {}) {
+  const clientClass = trustClientClassHeader ? getClientClass(request) : null;
   if (clientClass !== null) {
     return clientClass === 'social' || clientClass === 'search';
   }
