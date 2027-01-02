@@ -138,6 +138,15 @@ export function createEdgeHandler(runtime) {
     }
   }
 
+  const shouldCompressHtml = runtime.compressHtml !== false;
+
+  function respondHtml(html, request, headers, status = 200) {
+    if (!shouldCompressHtml) {
+      return new Response(String(html), { status, headers: new Headers(headers) });
+    }
+    return compressHtmlResponse(html, request, headers, status);
+  }
+
   function applyFinalHostVary(response) {
     const varied = withHostVary(response);
     if (extraVaryHeaders.length === 0) return varied;
@@ -1111,11 +1120,23 @@ export function createEdgeHandler(runtime) {
       return usernameLookupUnavailableResponse();
     }
     if (lookup.status !== 'ok' || !lookup.user) {
+      if (enableRouterFeatures) {
+        return uncacheableHostResponse(JSON.stringify({ names: {} }), 200, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        });
+      }
       return uncacheableHostResponse('Not Found', 404);
     }
 
     const userData = lookup.user;
     if (userData.status !== 'active') {
+      if (enableRouterFeatures) {
+        return uncacheableHostResponse(JSON.stringify({ names: {} }), 200, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        });
+      }
       return uncacheableHostResponse('Not Found', 404);
     }
 
@@ -1238,7 +1259,7 @@ export function createEdgeHandler(runtime) {
       canonicalUrl,
     });
 
-    return compressHtmlResponse(
+    return respondHtml(
       profileHtml,
       request,
       createEdgeTemplateHeaders({
@@ -1457,7 +1478,7 @@ export function createEdgeHandler(runtime) {
       }),
       renderVideoPage,
       createHeaders: createEdgeTemplateHeaders,
-      createResponse: (html, headers) => compressHtmlResponse(html, request, headers),
+      createResponse: (html, headers) => respondHtml(html, request, headers),
       waitUntil: typeof event?.waitUntil === 'function' ? (p) => event.waitUntil(p) : undefined,
     });
   }
@@ -1493,7 +1514,7 @@ export function createEdgeHandler(runtime) {
         ) {
           if (age < CACHE_TTL) {
             console.log(`Feed page cache hit, type: ${feedType}, age: ${age}s`);
-            return compressHtmlResponse(
+            return respondHtml(
               parsed.html,
               event?.request,
               createEdgeTemplateHeaders({
@@ -1549,7 +1570,7 @@ export function createEdgeHandler(runtime) {
       event.waitUntil(refreshFeedPage(true).catch((e) => {
         console.error(`Background feed page refresh failed for ${pathname}:`, e.message);
       }));
-      return compressHtmlResponse(
+      return respondHtml(
         staleHtml,
         event?.request,
         createEdgeTemplateHeaders({
@@ -1563,7 +1584,7 @@ export function createEdgeHandler(runtime) {
       return null;
     }
 
-    return compressHtmlResponse(
+    return respondHtml(
       html,
       event?.request,
       createEdgeTemplateHeaders({
@@ -1591,7 +1612,7 @@ export function createEdgeHandler(runtime) {
       const html = renderSearchPage({ query, results, staticAssets });
       console.log('Rendered search page, query:', query, 'results:', results.length);
 
-      return compressHtmlResponse(
+      return respondHtml(
         html,
         request,
         createEdgeTemplateHeaders({
@@ -1641,7 +1662,7 @@ export function createEdgeHandler(runtime) {
     const EMPTY_TTL = 300;
     const assetKey = getStaticAssetCacheKey(staticAssets);
     const contentStore = runtime.getContentCache();
-    const respond = (html) => compressHtmlResponse(html, request, createEdgeTemplateHeaders({
+    const respond = (html) => respondHtml(html, request, createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=300, stale-while-revalidate=300',
     }));
 
@@ -1739,7 +1760,7 @@ export function createEdgeHandler(runtime) {
       injectUser: false,
     });
 
-    return compressHtmlResponse(html, request, createEdgeTemplateHeaders({
+    return respondHtml(html, request, createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=300, stale-while-revalidate=300',
       noindex: videos.length === 0,
     }));

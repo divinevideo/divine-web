@@ -293,8 +293,11 @@ describe('Cloudflare Worker unified divine-web + divine-router handler', () => {
       expect(unknownProfile.headers.get('Cache-Control')).toContain('no-store');
 
       const unknownNip05 = await worker.fetch(new Request('https://nobody.divine.video/.well-known/nostr.json?name=_'), env, createCtx());
-      expect(unknownNip05.status).toBe(404);
+      expect(unknownNip05.status).toBe(200);
+      expect(unknownNip05.headers.get('Content-Type')).toBe('application/json');
+      expect(unknownNip05.headers.get('Access-Control-Allow-Origin')).toBe('*');
       expect(unknownNip05.headers.get('Cache-Control')).toContain('no-store');
+      expect(await unknownNip05.json()).toEqual({ names: {} });
 
       const brokenProfile = await worker.fetch(new Request('https://broken.divine.video/'), env, createCtx());
       expect(brokenProfile.status).toBe(503);
@@ -496,6 +499,107 @@ describe('Cloudflare Worker unified divine-web + divine-router handler', () => {
       expect(twitter.status).toBe(200);
       expect(twitter.headers.get('X-Divine-Cache')).toBeNull();
       expect(await twitter.text()).toContain('og:title');
+    });
+
+    it('returns uncompressed UTF-8 HTML on Accept-Encoding: gzip so Cloudflare edge handles compression cleanly', async () => {
+      const ctx = createCtx();
+      const first = await worker.fetch(
+        new Request('https://divine.video/', {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 Chrome/126.0',
+            'Accept-Encoding': 'gzip, deflate, br',
+          },
+        }),
+        env,
+        ctx,
+      );
+      await ctx.flush();
+      expect(first.status).toBe(200);
+      expect(first.headers.get('Content-Encoding')).toBeNull();
+      const body1 = await first.text();
+      expect(body1.trimStart().toLowerCase()).toContain('<!doctype html');
+
+      const cached = await worker.fetch(
+        new Request('https://divine.video/', {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 Chrome/126.0',
+            'Accept-Encoding': 'gzip',
+          },
+        }),
+        env,
+        createCtx(),
+      );
+      expect(cached.status).toBe(200);
+      expect(cached.headers.get('X-Divine-Cache')).toBe('HIT');
+      expect(cached.headers.get('Content-Encoding')).toBeNull();
+      expect((await cached.text()).trimStart().toLowerCase()).toContain('<!doctype html');
+    });
+
+    it('prefers NAME_SERVER, ACTIVITYPUB, and MODERATION_SERVICE Service Bindings when bound', async () => {
+      const nameServerBinding = {
+        fetch: vi.fn(async (input, init) => {
+          // Cloudflare workerd throws on redirect: 'error'; enforce workerd-compatible mode.
+          expect(init?.redirect).not.toBe('error');
+          const reqUrl = typeof input === 'string' ? input : input.url;
+          if (reqUrl.includes('/api/username/lookup/bounduser')) {
+            return Response.json({
+              username_canonical: 'bounduser',
+              pubkey: 'b'.repeat(64),
+              status: 'active',
+              relays: ['wss://relay.divine.video'],
+            });
+          }
+          if (reqUrl.includes('/.well-known/lnurlp/bounduser')) {
+            return Response.json({ tag: 'payRequest', callback: 'https://names.divine.video/cb' });
+          }
+          return Response.json({ ok: false }, { status: 404 });
+        }),
+      };
+      const moderationBinding = {
+        fetch: vi.fn(async () => Response.json({ status: 'safe', blocked: false })),
+      };
+      const apBinding = {
+        fetch: vi.fn(async () => Response.json({ version: '2.0' })),
+      };
+
+      const boundEnv = {
+        ...env,
+        NAME_SERVER: nameServerBinding,
+        MODERATION_SERVICE: moderationBinding,
+        ACTIVITYPUB: apBinding,
+      };
+
+      const nip05 = await worker.fetch(
+        new Request('https://bounduser.divine.video/.well-known/nostr.json?name=_'),
+        boundEnv,
+        createCtx(),
+      );
+      expect(nip05.status).toBe(200);
+      expect(await nip05.json()).toMatchObject({ names: { _: 'b'.repeat(64) } });
+
+      const lnurlp = await worker.fetch(
+        new Request('https://divine.video/.well-known/lnurlp/bounduser'),
+        boundEnv,
+        createCtx(),
+      );
+      expect(lnurlp.status).toBe(200);
+      expect(nameServerBinding.fetch).toHaveBeenCalledTimes(2);
+
+      const mod = await worker.fetch(
+        new Request(`https://divine.video/api/moderation/check-result/${'c'.repeat(64)}`),
+        boundEnv,
+        createCtx(),
+      );
+      expect(mod.status).toBe(200);
+      expect(moderationBinding.fetch).toHaveBeenCalledTimes(1);
+
+      const nodeinfo = await worker.fetch(
+        new Request('https://divine.video/.well-known/nodeinfo'),
+        boundEnv,
+        createCtx(),
+      );
+      expect(nodeinfo.status).toBe(200);
+      expect(apBinding.fetch).toHaveBeenCalledTimes(1);
     });
   });
 

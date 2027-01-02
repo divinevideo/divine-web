@@ -3,7 +3,6 @@
 
 import { createEdgeHandler } from '../../compute-js/src/edgeHandler.js';
 import { classifyClientClass } from '../../compute-js/src/routerRules.js';
-import { acceptsGzip } from '../../compute-js/src/templateCachePolicy.js';
 import {
   createCloudflareRuntime,
   resolveCloudflareHostname,
@@ -54,9 +53,8 @@ function shouldAttemptSsrCache(request, url) {
 
 function buildSsrCacheKey(hostname, request, url) {
   const clientClass = classifyClientClass(request.headers.get('User-Agent'));
-  const encoding = acceptsGzip(request) ? 'gzip' : 'identity';
   return new Request(
-    `https://ssr-cache.internal.divine.video/__ssr__/${encodeURIComponent(hostname)}/${clientClass}/${encoding}${url.pathname}${url.search}`,
+    `https://ssr-cache.internal.divine.video/__ssr__/${encodeURIComponent(hostname)}/${clientClass}${url.pathname}${url.search}`,
     { method: 'GET' },
   );
 }

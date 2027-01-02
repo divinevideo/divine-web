@@ -24,6 +24,10 @@ function parseArgs(argv) {
       opts.target = arg.slice('--target='.length);
     } else if (arg === '--target' && argv[i + 1]) {
       opts.target = argv[++i];
+    } else if (arg.startsWith('--worker-url=')) {
+      opts.target = arg.slice('--worker-url='.length);
+    } else if (arg === '--worker-url' && argv[i + 1]) {
+      opts.target = argv[++i];
     } else if (arg.startsWith('--user=')) {
       opts.user = arg.slice('--user='.length);
     } else if (arg === '--user' && argv[i + 1]) {
@@ -101,6 +105,7 @@ async function probeEndpoint(url, headers, timeoutMs) {
       vary: resp.headers.get('vary') || '',
       divineTime: resp.headers.get('x-divine-time') || '',
       csp: resp.headers.get('content-security-policy') || '',
+      bodyText: text,
       bodyPreview: text.slice(0, 512),
     };
   } catch (err) {
@@ -114,6 +119,7 @@ async function probeEndpoint(url, headers, timeoutMs) {
       vary: '',
       divineTime: '',
       csp: '',
+      bodyText: '',
       bodyPreview: '',
     };
   } finally {
@@ -149,8 +155,15 @@ function compareCase(testCase, fastly, cf) {
       issues.push(`missing no-store on CF Cache-Control="${cf.cacheControl}"`);
     }
 
-    if (testCase.expectBodyIncludes && !cf.bodyPreview.includes(testCase.expectBodyIncludes)) {
+    if (testCase.expectBodyIncludes && !cf.bodyText.includes(testCase.expectBodyIncludes)) {
       issues.push(`CF body missing "${testCase.expectBodyIncludes}"`);
+    }
+
+    if (cf.status === 200 && cf.contentType === 'text/html') {
+      const lowerHead = cf.bodyPreview.trimStart().toLowerCase();
+      if (!lowerHead.includes('<!doctype html') && !lowerHead.includes('<html')) {
+        issues.push('CF 200 text/html body does not look like valid uncompressed HTML');
+      }
     }
 
     if (testCase.path === '/api/auth/time' && !cf.divineTime) {

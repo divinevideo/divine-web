@@ -61,6 +61,19 @@ NAME_SERVER_ORIGIN = "https://names.divine.video"
 SHORTENER_ORIGIN = "https://vaguely-robust-ant.edgecompute.app"
 ACTIVITYPUB_ORIGIN = "https://divine-activity-pub.protestnet.workers.dev"
 
+# Same-account Cloudflare Service Bindings (zero-hop, avoids Cloudflare same-account Worker fetch Error 1042):
+[[services]]
+binding = "NAME_SERVER"
+service = "divine-name-server"
+
+[[services]]
+binding = "ACTIVITYPUB"
+service = "divine-activity-pub"
+
+[[services]]
+binding = "MODERATION_SERVICE"
+service = "divine-moderation-service"
+
 # Required Worker Secrets (configure via `wrangler secret put --config wrangler.worker.toml`):
 #   - ZENDESK_SUBDOMAIN
 #   - ZENDESK_API_EMAIL

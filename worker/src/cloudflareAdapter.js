@@ -120,6 +120,9 @@ export async function lookupUsernameFromNameServer(
   const origin = (env.NAME_SERVER_ORIGIN || DEFAULT_NAME_SERVER_ORIGIN).replace(/\/+$/, '');
   const lookupUrl = `${origin}/api/username/lookup/${encodeURIComponent(normalized)}`;
   const cacheKey = new Request(lookupUrl, { method: 'GET' });
+  const nameServerFetch = env?.NAME_SERVER && typeof env.NAME_SERVER.fetch === 'function'
+    ? (input, init) => env.NAME_SERVER.fetch(input, init)
+    : fetcher;
 
   if (cache) {
     try {
@@ -139,10 +142,12 @@ export async function lookupUsernameFromNameServer(
   }
 
   try {
-    const response = await fetcher(lookupUrl, {
+    // Cloudflare workerd only supports redirect: 'follow' | 'manual' (throws on 'error').
+    // Using 'manual' prevents following redirects; any 3xx fails the 200/404 status check below.
+    const response = await nameServerFetch(lookupUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      redirect: 'error',
+      redirect: 'manual',
       signal: buildAbortSignal(USERNAME_LOOKUP_TIMEOUT_MS),
     });
 
@@ -407,6 +412,7 @@ export function createCloudflareRuntime(env = {}, ctx = null, options = {}) {
 
   return {
     platform: 'cloudflare',
+    compressHtml: false,
     enableRouterFeatures: true,
     apexDomains: OWNED_APEX_DOMAINS,
     extraVaryHeaders: ['Host'],
@@ -458,12 +464,15 @@ export function createCloudflareRuntime(env = {}, ctx = null, options = {}) {
       return index;
     },
 
-    fetchBackend(_backendName, url, init = {}) {
+    fetchBackend(backendName, url, init = {}) {
       const { backend: _ignored, ...rest } = init || {};
       const headers = new Headers(rest.headers || {});
       // Cloudflare Workers rejects or ignores mismatched Host overrides on external fetch;
       // the target URL already carries the authoritative upstream host.
       headers.delete('Host');
+      if (backendName === 'archive-moderation' && env?.MODERATION_SERVICE && typeof env.MODERATION_SERVICE.fetch === 'function') {
+        return env.MODERATION_SERVICE.fetch(url, { ...rest, headers });
+      }
       return fetcher(url, { ...rest, headers });
     },
 
@@ -495,12 +504,18 @@ export function createCloudflareRuntime(env = {}, ctx = null, options = {}) {
 
     proxyActivityPub(request, url, originalHost) {
       const origin = (env?.ACTIVITYPUB_ORIGIN || DEFAULT_ACTIVITYPUB_ORIGIN).replace(/\/+$/, '');
-      return proxyUpstream(request, `${origin}${url.pathname}${url.search}`, originalHost, fetcher);
+      const apFetcher = env?.ACTIVITYPUB && typeof env.ACTIVITYPUB.fetch === 'function'
+        ? (req) => env.ACTIVITYPUB.fetch(req)
+        : fetcher;
+      return proxyUpstream(request, `${origin}${url.pathname}${url.search}`, originalHost, apFetcher);
     },
 
     proxyLnurlp(request, url, originalHost) {
       const origin = (env?.NAME_SERVER_ORIGIN || DEFAULT_NAME_SERVER_ORIGIN).replace(/\/+$/, '');
-      return proxyUpstream(request, `${origin}${url.pathname}${url.search}`, originalHost, fetcher);
+      const nsFetcher = env?.NAME_SERVER && typeof env.NAME_SERVER.fetch === 'function'
+        ? (req) => env.NAME_SERVER.fetch(req)
+        : fetcher;
+      return proxyUpstream(request, `${origin}${url.pathname}${url.search}`, originalHost, nsFetcher);
     },
   };
 }
