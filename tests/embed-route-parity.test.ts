@@ -28,6 +28,7 @@ import {
 const GENERATOR = readFileSync('src/pages/GetEmbedPage.tsx', 'utf8');
 const REDIRECTS = readFileSync('public/_redirects', 'utf8');
 const HEADERS = readFileSync('public/_headers', 'utf8');
+const EDGE_HANDLER = readFileSync('compute-js/src/edgeHandler.js', 'utf8');
 const FASTLY_WORKER = readFileSync('compute-js/src/index.js', 'utf8');
 
 describe('embed route parity', () => {
@@ -59,13 +60,14 @@ describe('embed route parity', () => {
 
   it('the Fastly worker rewrites /embed to the widget', () => {
     // Fastly serves production and never reads _redirects, so the rewrite has
-    // to exist here independently. Nothing executes this worker before it is
-    // deployed, so wiring is all a test can check from here.
+    // to exist in the shared edge handler that Fastly and Cloudflare Workers
+    // both invoke.
+    expect(FASTLY_WORKER).toContain("from './edgeHandler.js'");
     expect(
-      FASTLY_WORKER,
+      EDGE_HANDLER,
       'compute-js must route the bare /embed path through isEmbedWidgetPath',
     ).toContain('isEmbedWidgetPath(url.pathname)');
-    expect(FASTLY_WORKER).toContain("from './embedWidget.js'");
+    expect(EDGE_HANDLER).toContain("from './embedWidget.js'");
   });
 
   it('the rewrite target actually ships', () => {

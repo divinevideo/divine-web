@@ -1,0 +1,85 @@
+# ABOUTME: Cloudflare Workers + Static Assets configuration for unified divine-web + divine-router migration
+# ABOUTME: Immutable static assets bypass the Worker at $0; dynamic routes, SSR, subdomains, and /.well-known/* hit the Worker
+
+name = "divine-web-worker"
+main = "worker/src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# Disable built-in HTML canonicalization and SPA auto-fallback so:
+#  - /embed serves /embed.html cleanly without a 308 redirect loop to /embed
+#  - /faq and other prerendered pages serve dist/<route>/index.html directly
+#  - missing /assets/* and /.well-known/* files return true uncacheable 404s
+html_handling = "none"
+not_found_handling = "none"
+
+# CRITICAL COST RULE: Never set global `run_worker_first = true`.
+# Negative patterns take precedence over "/*", so immutable static assets are
+# served directly by Cloudflare Static Assets at $0 without invoking the Worker.
+# Dynamic/HTML routes, /embed, /sw.js, /.well-known/*, /api/*, /l/*, and /feed*
+# still invoke the Worker first.
+run_worker_first = [
+  "/*",
+  "!/assets/*",
+  "!/icons/*",
+  "!/images/*",
+  "!/fonts/*",
+  "!/brand-assets/*",
+  "!/logos/*",
+  "!/screenshots/*",
+  "!/social-icons/*",
+  "!/store-badges/*",
+  "!/thumbnails/*",
+  "!/ui-icons/*",
+  "!/favicon*",
+  "!/manifest.webmanifest",
+  "!/browserconfig.xml",
+  "!/robots.txt",
+  "!/sitemap*.xml",
+  "!/llms.txt",
+  "!/embed-styles.css",
+  "!/embed-viewer.js",
+  "!/hashtag-thumbnails.json",
+  "!/top_1000_hashtags.json",
+  "!/*.png",
+  "!/*.jpg",
+  "!/*.jpeg",
+  "!/*.avif",
+  "!/*.webp",
+  "!/*.svg",
+  "!/*.ico",
+  "!/*.woff",
+  "!/*.woff2",
+  "!/*.pdf",
+]
+
+[vars]
+NAME_SERVER_ORIGIN = "https://names.divine.video"
+SHORTENER_ORIGIN = "https://vaguely-robust-ant.edgecompute.app"
+ACTIVITYPUB_ORIGIN = "https://divine-activity-pub.protestnet.workers.dev"
+
+# Required Worker Secrets (configure via `wrangler secret put --config wrangler.worker.toml`):
+#   - ZENDESK_SUBDOMAIN
+#   - ZENDESK_API_EMAIL
+#   - ZENDESK_API_TOKEN
+
+# Optional Service Binding for zero-hop link shortener cutover (uncomment once divine-link-shortener is live on Cloudflare):
+# [[services]]
+# binding = "SHORTENER"
+# service = "divine-link-shortener"
+
+# Production custom routes (keep commented until DNS cutover so default deploys stay safely on workers.dev):
+# [env.production]
+# workers_dev = false
+# routes = [
+#   { pattern = "divine.video/*", zone_name = "divine.video" },
+#   { pattern = "www.divine.video/*", zone_name = "divine.video" },
+#   { pattern = "*.divine.video/*", zone_name = "divine.video" },
+#   { pattern = "dvines.org/*", zone_name = "dvines.org" },
+#   { pattern = "*.dvines.org/*", zone_name = "dvines.org" },
+#   { pattern = "dvine.video/*", zone_name = "dvine.video" },
+#   { pattern = "*.dvine.video/*", zone_name = "dvine.video" },
+# ]

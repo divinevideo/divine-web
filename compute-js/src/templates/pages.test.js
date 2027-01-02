@@ -84,7 +84,7 @@ describe('edge page templates', () => {
     expect(feedPagePath('/index.html')).toBe('/');
     expect(feedPagePath('/')).toBe('/');
     expect(feedPagePath('/discovery/hot')).toBe('/discovery/hot');
-    expect(readFileSync('compute-js/src/index.js', 'utf8')).toContain('const CACHE_KEY = `page:feed:${feedPagePath(pathname)}`;');
+    expect(readFileSync('compute-js/src/edgeHandler.js', 'utf8')).toContain('const CACHE_KEY = `page:feed:${feedPagePath(pathname)}`;');
   });
 
   it('refuses to render a feed without its path instead of defaulting to the homepage', () => {
