@@ -44,7 +44,7 @@ describe('isSearchCrawler', () => {
   });
 
   it('is the only search-engine list: the worker reuses it rather than repeating it', () => {
-    const worker = readFileSync('compute-js/src/index.js', 'utf8');
+    const worker = readFileSync('compute-js/src/edgeHandler.js', 'utf8');
 
     expect(worker).toContain('if (isSearchCrawler(userAgent)) return true;');
     for (const crawler of ['googlebot', 'bingbot', 'yandexbot', 'duckduckbot', 'baiduspider', 'applebot']) {
@@ -67,15 +67,15 @@ describe('searchFeedFallbackTab', () => {
   });
 
   it('is what the worker falls back to when the feed page does not render', () => {
-    const worker = readFileSync('compute-js/src/index.js', 'utf8');
-    // handleRequest needs the Fastly runtime, so pin the exact block: the tab
-    // comes from the helper and the response is returned, after the feed page.
+    const worker = readFileSync('compute-js/src/edgeHandler.js', 'utf8');
+    // Pin the exact block: the tab comes from the helper and the response is
+    // returned, after the feed page.
     const fallbackBlock = [
-      '  const searchFallbackTab = serveSearchFeed ? searchFeedFallbackTab(url.pathname) : null;',
-      '  if (searchFallbackTab) {',
-      '    const ogResponse = await handleDiscoveryOgTags(searchFallbackTab);',
-      '    if (ogResponse) return ogResponse;',
-      '  }',
+      '    const searchFallbackTab = serveSearchFeed ? searchFeedFallbackTab(url.pathname) : null;',
+      '    if (searchFallbackTab) {',
+      '      const ogResponse = await handleDiscoveryOgTags(searchFallbackTab);',
+      '      if (ogResponse) return ogResponse;',
+      '    }',
     ].join('\n');
     const feedPage = worker.indexOf('const feedPageResponse = await handleFeedPage(');
 

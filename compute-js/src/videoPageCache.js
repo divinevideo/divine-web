@@ -2,7 +2,7 @@
 // ABOUTME: Purges cached entries on definite 404/410 takedowns while serving stale only on transient errors
 
 import { needsVideoPageCheck } from './videoMetadata.js';
-import { getStaticAssetCacheKey } from './staticContent.js';
+import { getStaticAssetCacheKey } from './staticAssets.js';
 
 const VIDEO_PAGE_CACHE_TTL_SECONDS = 300;
 const VIDEO_PAGE_STALE_MAX_AGE_SECONDS = 3600;
